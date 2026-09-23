@@ -191,6 +191,22 @@ The final choice will be made in M6 after measuring TTFT with each approach.
 Audio is configurable (`audio.input` / `audio.output`: `pi` | `stackchan`). See HARDWARE.md for the three options. Lip-sync always uses a
 mouth amplitude or viseme stream to the StackChan, or local playback analysis when audio plays on the StackChan.
 
+## Physical interconnects
+
+All external peripherals attach to the CoreS3's HY2.0-4P ports (PORT.A I²C, PORT.B GPIO,
+PORT.C UART) with **Seeed Studio Grove cables**. The connectors are mechanically compatible, the
+cables latch (important on a moving head), and the colour convention is the same everywhere
+(black GND, red 5 V, yellow/white signals).
+
+| Link | Port | Cable |
+|---|---|---|
+| LD2450 radar (fixed base) → StackChan head | PORT.C, UART G17/G18 | [Grove - 4 pin Male Jumper to Grove 4 pin Conversion Cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) into the radar's supplied Dupont cable |
+| Future Grove sensors | PORT.A / PORT.B | [Grove Universal 4 Pin Buckled Cable](https://www.seeedstudio.com/Grove-Universal-4-Pin-Buckled-20cm-Cable-5-PCs-pack.html) (20 / 30 / 50 cm) |
+| StackChan ↔ Raspberry Pi 5 | none (Wi-Fi) | no cable; WebSocket over the LAN |
+
+Exact pin mapping, cable routing across the servo joints and the radar's non-standard wire colours
+are in [HARDWARE.md](HARDWARE.md#ld2450-connection-portc).
+
 ## Extensibility (later, not now)
 
 These hooks are left open:

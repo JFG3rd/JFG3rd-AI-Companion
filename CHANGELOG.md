@@ -15,6 +15,7 @@ Protocol changes are always listed explicitly.
 - ROADMAP M3: expressive-eyes goal and a desktop face simulator.
 - HARDWARE: detailed LD2450 wiring (PORT.C location on the head with official images, LD2450 socket/header pinout and pitches, connector mismatch, wire-by-wire mapping, cable routing across the servo joints).
 - HARDWARE: our LD2450 V1.1 unit's supplied cable, verified from the silkscreen (black = 5V, red = RX, white = TX, yellow = GND; 2.54 mm female Dupont ends), with photos in `docs/wiring/`, a full colour-to-colour wiring table and bring-up step 0.
+- Docs: recommend Seeed Studio Grove cables (with purchase links) for all CoreS3 port connections: LD2450 cable choice and assembly steps (HARDWARE), physical interconnects section (ARCHITECTURE), cable row and wiring warning (README).
 
 ### Fixed
 - README PlatformIO badge URL (shields.io returned "badge not found"); added a license badge.

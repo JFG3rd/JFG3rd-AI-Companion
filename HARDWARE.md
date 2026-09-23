@@ -10,7 +10,7 @@
 | Part | Role | Notes |
 |---|---|---|
 | M5Stack StackChan (official "Kawaii" body, FCC ID 2AN3QM5ARXKCHN) with CoreS3 (ESP32-S3, 16 MB flash, 8 MB PSRAM) | Embodiment: face, eyes, head, radar reflex loop | Body adds 2 SCS0009 serial servos, 550 mAh battery, 12 RGB LEDs, IR, 3-zone touch, NFC, INA226 |
-| HLK-LD2450 24 GHz mmWave radar | Real-time position of up to 3 people | UART, on CoreS3 **PORT.C** |
+| HLK-LD2450 24 GHz mmWave radar | Real-time position of up to 3 people | UART, on CoreS3 **PORT.C**, via a [Seeed Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) |
 | Raspberry Pi 5 | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan over Wi-Fi (WebSocket) |
 | Microphone + speaker | Voice I/O | Location configurable, see [Audio architecture](#microphone--audio-architecture) |
 
@@ -91,15 +91,43 @@ connector; the socket end is marked "HLHN"). It came with:
 > power off. Each wire should beep against the matching labelled pad in the board-edge row
 > **GND · PA9 · RX · TX · DP · DM**, or against the header pin labelled **5V**.
 
-**Connecting to the StackChan:** the supplied cable ends in female Dupont plugs, so you only
-need a **Grove (HY2.0-4P) to male-jumper cable**, for example Seeed Studio's "Grove - 4 pin Male
-Jumper to Grove 4 pin Conversion Cable". Plug its Grove end into the blue PORT.C socket and
-join the jumpers by *function*, as shown in the next table. On the adapter, the Grove-side colours
-follow the convention (black = GND, red = 5 V, yellow = G17, white = G18), but check that too.
+### Recommended cable: Seeed Studio Grove
+
+**Use Seeed Studio Grove cables for every connection to the StackChan's ports.**
+PORT.C is an M5Stack HY2.0-4P socket, which is mechanically identical to Seeed's Grove
+connector (4 pins, 2.0 mm pitch, latching). Seeed cables:
+- latch firmly into PORT.C, so they cannot shake loose while the head moves;
+- use the standard Grove colours: black = GND, red = VCC (5 V on PORT.C), and yellow and white = signals.
+  On PORT.C, yellow = G17 (TX) and white = G18 (RX).
+
+For the LD2450, buy the cable with **male jumper pins on one end**. Its pins plug straight
+into the female Dupont plugs of the radar's supplied cable: no soldering or crimping.
+
+| Use | Seeed Studio product | Buy |
+|---|---|---|
+| **StackChan PORT.C → LD2450 cable (recommended)** | Grove - 4 pin Male Jumper to Grove 4 pin Conversion Cable (5 pcs, SKU 110990210) | [seeedstudio.com](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) |
+| Future Grove modules (sensors etc.) on PORT.A/B/C | Grove - Universal 4 Pin Buckled Cable, 20 / 30 / 50 cm (5 pcs) | [20 cm](https://www.seeedstudio.com/Grove-Universal-4-Pin-Buckled-20cm-Cable-5-PCs-pack.html) · [30 cm](https://www.seeedstudio.com/Grove-Universal-4-Pin-Buckled-30cm-Cable-5-PCs-Pack.html) · [50 cm](https://www.seeedstudio.com/Grove-Universal-4-Pin-Buckled-50cm-Cable-5-PCs-Pack.html) |
+
+Background: [Seeed Grove system overview](https://wiki.seeedstudio.com/Grove_System/).
+
+Not suitable for the LD2450 on its own:
+- **Grove to female jumper:** both ends are female. It would need male-to-male header pins in between, which is fiddly and loosens with head motion.
+- **Grove to Grove:** only works if you cut one end off and crimp or solder pins.
+
+**Length:** the radar sits on the fixed base, and PORT.C is on top of the moving head. The run is
+the Seeed cable plus the radar's own supplied cable. Measure it with the head at its extremes
+(yaw ±60°, pitch 0–45°) before fixing anything in place (see [Cable routing](#cable-routing-head-to-fixed-base)).
+
+**Assembly:**
+1. Tape-label the radar cable's plugs: black = 5V, red = RX, white = TX, yellow = GND.
+2. Join the Seeed cable's male pins to them **by function, not colour**, using the table below.
+   Yellow (G17) goes to the radar's **red** RX wire, not to yellow.
+3. Secure the four joints so they can't pull apart, for example with heat-shrink over the joints or a dab of hot glue.
+4. With the power off, plug the Grove end into the **blue PORT.C** socket on top of the head.
 
 ### Wire-by-wire mapping
 
-| StackChan PORT.C / adapter wire | CoreS3 signal | Direction | LD2450 pin | Our LD2450 cable wire |
+| StackChan PORT.C / Seeed Grove cable wire | CoreS3 signal | Direction | LD2450 pin | Our LD2450 cable wire |
 |---|---|---|---|---|
 | Black | GND | ─ | **GND** | **Yellow** |
 | Red | 5 V | → | **5V** | **Black** |
@@ -109,7 +137,7 @@ follow the convention (black = GND, red = 5 V, yellow = G17, white = G18), but c
 TX goes to RX in both directions (crossover). Nothing else is connected.
 
 ```
-StackChan head, blue PORT.C (Grove adapter)     HLK-LD2450 V1.1 supplied cable
+StackChan PORT.C (Seeed Grove male-jumper)     HLK-LD2450 V1.1 supplied cable
   black  GND        ─────────────────────────   yellow  GND
   red    5V         ─────────────────────────   black   5V
   yellow G17 (TX)   ────────────────────────►   red     RX
