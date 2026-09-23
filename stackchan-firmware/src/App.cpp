@@ -1,0 +1,425 @@
+#include "App.h"
+
+#include <M5StackChan.h>
+#include <esp_log.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "Config.h"
+#include "Credentials.h"
+#include "HardwareInit.h"
+
+static const char* TAG = "App";
+
+namespace {
+
+constexpr int kMaxInboundPerTick = 8;
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "status_view", "ota"};
+
+MotionConfig motionConfig()
+{
+    MotionConfig c;
+    c.limits           = {config::HEAD_YAW_MIN_DEG, config::HEAD_YAW_MAX_DEG, config::HEAD_PITCH_MIN_DEG,
+                          config::HEAD_PITCH_MAX_DEG};
+    c.neutral          = {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG};
+    c.deadzone_deg     = config::HEAD_DEADZONE_DEG;
+    c.head_update_hz   = config::HEAD_UPDATE_RATE_HZ;
+    c.selftest_speed   = config::SELFTEST_SPEED;
+    c.selftest_step_ms = config::SELFTEST_STEP_MS;
+    return c;
+}
+
+GazeConfig gazeConfig()
+{
+    GazeConfig g;
+    g.field_yaw_deg   = config::GAZE_FIELD_YAW_DEG;
+    g.field_pitch_deg = config::GAZE_FIELD_PITCH_DEG;
+    g.neutral         = {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG};
+    return g;
+}
+
+}  // namespace
+
+App::App()
+    : _radar_port(config::RADAR_UART_NUM),
+      _motion(_actuator, motionConfig()),
+      _gaze(gazeConfig()),
+      _rate_radar_read(config::RADAR_READ_RATE_HZ),
+      _rate_radar_process(config::RADAR_PROCESS_RATE_HZ),
+      _rate_presence_occupied(config::PRESENCE_TELEMETRY_OCCUPIED_RATE_HZ),
+      _rate_presence_empty(config::PRESENCE_TELEMETRY_EMPTY_RATE_HZ),
+      _rate_gaze(config::GAZE_UPDATE_RATE_HZ),
+      _rate_display(config::DISPLAY_UPDATE_RATE_HZ),
+      _rate_ws_telemetry(config::WEBSOCKET_TELEMETRY_RATE_HZ),
+      _rate_link_ping(1000.0f / config::LINK_PING_INTERVAL_MS),
+      _rate_radar_log(1000.0f / config::RADAR_LOG_INTERVAL_MS)
+{
+}
+
+void App::begin()
+{
+    hw::begin();
+
+    const uint64_t mac = ESP.getEfuseMac();
+    std::snprintf(_device_id, sizeof(_device_id), "%s-%06lx", config::DEVICE_ID_PREFIX,
+                  static_cast<unsigned long>((mac >> 24) & 0xFFFFFF));
+    ESP_LOGI(TAG, "StackChan firmware %s, device %s", config::FIRMWARE_VERSION, _device_id);
+
+    _view.begin(M5.Display, config::RADAR_PLOT_RANGE_MM);
+
+    RadarSerialConfig rc;
+    rc.port               = &_radar_port;
+    rc.rx_pin             = config::RADAR_RX_PIN;
+    rc.tx_pin             = config::RADAR_TX_PIN;
+    rc.baud               = config::RADAR_BAUD;
+    rc.serial_config      = SERIAL_8N1;
+    rc.rx_buffer_bytes    = config::RADAR_RX_BUFFER_BYTES;
+    rc.max_bytes_per_poll = config::RADAR_MAX_BYTES_PER_POLL;
+    rc.stale_after_ms     = config::RADAR_STALE_MS;
+    _radar.begin(rc);
+
+    BridgeConfig bc;
+    bc.wifi_ssid             = WIFI_SSID;
+    bc.wifi_password         = WIFI_PASSWORD;
+    bc.hostname              = _device_id;
+    bc.host                  = PI_HOST;
+    bc.port                  = PI_PORT;
+    bc.path                  = config::WS_PATH;
+    bc.reconnect_min_ms      = config::WS_RECONNECT_MIN_MS;
+    bc.reconnect_max_ms      = config::WS_RECONNECT_MAX_MS;
+    bc.heartbeat_interval_ms = config::WS_HEARTBEAT_INTERVAL_MS;
+    bc.heartbeat_timeout_ms  = config::WS_HEARTBEAT_TIMEOUT_MS;
+    bc.heartbeat_failures    = config::WS_HEARTBEAT_FAILURES;
+    bc.tx_ring_bytes         = config::WS_TX_RING_BYTES;
+    bc.rx_ring_bytes         = config::WS_RX_RING_BYTES;
+    bc.max_message_bytes     = proto::kMaxMessage;
+    bc.ota_password          = OTA_PASSWORD;
+    bc.ota_port              = config::OTA_PORT;
+    bc.task_core             = config::NET_TASK_CORE;
+    bc.task_stack            = config::NET_TASK_STACK;
+    bc.task_priority         = config::NET_TASK_PRIORITY;
+    _bridge.begin(bc);
+
+#if BOOT_SERVO_SELF_TEST
+    ESP_LOGW(TAG, "BOOT_SERVO_SELF_TEST=1: running servo self-test");
+    _motion.startSelfTest(millis());
+#else
+    ESP_LOGI(TAG, "servos idle (torque off) until the first command");
+#endif
+}
+
+void App::tick()
+{
+    const uint32_t now = millis();
+
+    handleOta(now);
+    handleNetworkEvents(now);
+
+    if (_rate_radar_read.due(now)) {
+        _radar.poll(now);
+    }
+    if (_rate_radar_process.due(now)) {
+        _radar.process(now);
+    }
+
+    // Gaze -> head. MANUAL_GAZE is the only gaze source in M1; radar-driven
+    // AUTO_TRACK arrives in M2 (until then AUTO_TRACK holds the current pose).
+    if (_rate_gaze.due(now) && _motion.owner() == MotionOwner::ManualGaze) {
+        _motion.submit(MotionOwner::ManualGaze, _gaze.headPoseFor(_gaze.target()), config::GAZE_SPEED);
+    }
+    _motion.tick(now);
+
+    if (_session) {
+        const bool occupied = _radar.snapshot().count > 0;
+        if ((occupied && _rate_presence_occupied.due(now)) || (!occupied && _rate_presence_empty.due(now))) {
+            sendPresence(now);
+        }
+        if (_rate_ws_telemetry.due(now)) {
+            sendState(now);
+            sendDiag(now, nullptr);
+        }
+        if (_rate_link_ping.due(now)) {
+            sendLinkPing(now);
+        }
+    }
+
+    if (_rate_radar_log.due(now)) {
+        logRadar(now);
+    }
+    if (_rate_display.due(now)) {
+        renderStatus();
+    }
+
+    delay(1);  // yield to lower-priority tasks on this core
+}
+
+void App::handleOta(uint32_t now)
+{
+    (void)now;
+    const bool ota = _bridge.status().ota_active;
+    if (ota == _ota_active) {
+        return;
+    }
+    _ota_active = ota;
+    // OTA must not fight the radar or servos: stop reading the UART and stop
+    // writing servo targets (the head holds its current pose).
+    _radar.setPaused(ota);
+    _motion.setSuspended(ota);
+    ESP_LOGW(TAG, "OTA %s", ota ? "started: radar paused, motion suspended" : "ended");
+}
+
+void App::handleNetworkEvents(uint32_t now)
+{
+    if (_bridge.takeDisconnectedEvent()) {
+        _session = false;
+        _rtt_ms  = -1;
+    }
+    if (_bridge.takeConnectedEvent()) {
+        _session = false;
+        sendHello(now);
+    }
+    for (int i = 0; i < kMaxInboundPerTick; ++i) {
+        size_t len = 0;
+        if (!_bridge.receive(_rx, sizeof(_rx), len)) {
+            break;
+        }
+        proto::Inbound in;
+        const proto::ParseResult r = proto::parse(_rx, len, in);
+        if (r != proto::ParseResult::Ok) {
+            ESP_LOGW(TAG, "dropping inbound message (%s)", r == proto::ParseResult::Malformed ? "malformed" : "no type");
+            continue;
+        }
+        handleInbound(in, now);
+    }
+}
+
+void App::handleInbound(const proto::Inbound& in, uint32_t now)
+{
+    using proto::InType;
+    switch (in.type) {
+        case InType::HelloAck:
+            _session = in.accepted;
+            if (in.accepted) {
+                ESP_LOGI(TAG, "session established (protocol v%d)", in.proto);
+                sendState(now);
+                sendDiag(now, nullptr);
+            } else {
+                ESP_LOGE(TAG, "Pi rejected hello (protocol mismatch?)");
+            }
+            break;
+
+        case InType::Ping: {
+            const size_t n = proto::encodePong(_tx, sizeof(_tx), in.request_id, in.t_ms, ++_seq, now);
+            transmit(n);
+            break;
+        }
+        case InType::Pong:
+            if (in.echo_t_ms != 0) {
+                _rtt_ms = static_cast<int32_t>(now - in.echo_t_ms);
+            }
+            break;
+
+        case InType::Look:
+            if (!in.valid) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _gaze.setTarget({in.x, in.y});
+            _motion.setOwner(MotionOwner::ManualGaze);
+            ESP_LOGI(TAG, "look x=%.2f y=%.2f -> MANUAL_GAZE", in.x, in.y);
+            sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::Head:
+            if (!in.valid) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _motion.setOwner(MotionOwner::ManualHead);
+            _motion.submit(MotionOwner::ManualHead, {in.yaw_deg, in.pitch_deg}, in.speed);
+            ESP_LOGI(TAG, "head yaw=%.1f pitch=%.1f speed=%.2f -> MANUAL_HEAD", in.yaw_deg, in.pitch_deg, in.speed);
+            sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::Auto:
+            _motion.setOwner(MotionOwner::AutoTrack);
+            ESP_LOGI(TAG, "-> AUTO_TRACK");
+            sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::SelfTest: {
+            const bool ok = _motion.startSelfTest(now);
+            ESP_LOGI(TAG, "selftest %s", ok ? "started" : "refused");
+            sendAck(in, ok, ok ? nullptr : "busy_or_suspended", now);
+            break;
+        }
+        case InType::GetDiag:
+            sendDiag(now, in.request_id);
+            break;
+
+        case InType::Reserved:
+        case InType::Unknown:
+        default:
+            // Forward compatibility: never an error, never a disconnect.
+            ++_unknown_msgs;
+            if (now - _last_unknown_log_ms > 5000) {
+                _last_unknown_log_ms = now;
+                ESP_LOGI(TAG, "ignoring '%s' (not supported by this firmware; %lu ignored so far)", in.type_name,
+                         static_cast<unsigned long>(_unknown_msgs));
+            }
+            sendAck(in, false, "unsupported", now);
+            break;
+    }
+}
+
+bool App::transmit(size_t len)
+{
+    if (len == 0) {
+        ESP_LOGW(TAG, "encode failed (buffer too small)");
+        return false;
+    }
+    return _bridge.send(_tx, len);
+}
+
+void App::sendHello(uint32_t now)
+{
+    proto::HelloInfo info;
+    info.device_id  = _device_id;
+    info.firmware   = config::FIRMWARE_VERSION;
+    info.caps       = kCaps;
+    info.caps_count = sizeof(kCaps) / sizeof(kCaps[0]);
+    transmit(proto::encodeHello(_tx, sizeof(_tx), info, ++_seq, now));
+}
+
+void App::sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now)
+{
+    if (!in.hasRequestId()) {
+        return;  // request/response correlation only when the sender asked for it
+    }
+    transmit(proto::encodeAck(_tx, sizeof(_tx), in.request_id, in.type_name, ok, error, ++_seq, now));
+}
+
+void App::sendLinkPing(uint32_t now)
+{
+    char rid[16];
+    std::snprintf(rid, sizeof(rid), "sc-%lu", static_cast<unsigned long>(++_ping_counter));
+    transmit(proto::encodePing(_tx, sizeof(_tx), rid, ++_seq, now));
+}
+
+void App::sendPresence(uint32_t now)
+{
+    const RadarSnapshot& s = _radar.snapshot();
+    proto::PresenceReport p;
+    p.count       = s.count;
+    p.active      = static_cast<int8_t>(s.active);
+    p.provisional = true;
+    for (int i = 0; i < 3; ++i) {
+        const auto& t = s.frame.targets[i];
+        p.targets[i]  = {t.valid, static_cast<int16_t>(t.x_mm * config::RADAR_X_SIGN), t.y_mm, t.speed_cm_s,
+                         t.resolution_mm};
+    }
+    transmit(proto::encodePresence(_tx, sizeof(_tx), p, ++_seq, now));
+}
+
+void App::sendState(uint32_t now)
+{
+    const BridgeStatus bs = _bridge.status();
+    proto::StateReport st;
+    st.owner           = toString(_motion.owner());
+    st.tracking        = false;  // becomes true when M2 radar tracking drives the head
+    st.speaking        = false;
+    st.selftest_active = _motion.selfTestActive();
+    st.ota_active      = _ota_active;
+    st.head_yaw_deg    = _motion.commanded().yaw_deg;
+    st.head_pitch_deg  = _motion.commanded().pitch_deg;
+    st.torque_enabled  = _motion.torqueEnabled();
+    st.wifi_rssi       = bs.rssi;
+    st.uptime_ms       = now;
+    st.free_heap       = ESP.getFreeHeap();
+    transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
+}
+
+proto::RadarDiagReport App::radarDiag() const
+{
+    const RadarSnapshot& s = _radar.snapshot();
+    proto::RadarDiagReport r;
+    r.status                = ld2450::toString(s.status);
+    r.bytes_received        = s.stats.bytes_received;
+    r.valid_frames          = s.stats.valid_frames;
+    r.invalid_frames        = s.stats.invalid_frames;
+    r.resync_count          = s.stats.resync_count;
+    r.last_frame_age_ms     = s.last_frame_age_ms;
+    r.frame_rate_hz         = s.frame_rate_hz;
+    r.detected_target_count = s.count;
+    return r;
+}
+
+void App::sendDiag(uint32_t now, const char* request_id)
+{
+    const BridgeStatus bs = _bridge.status();
+    proto::LinkDiagReport link;
+    link.ws_connects = bs.ws_connects;
+    link.rtt_ms      = _rtt_ms;
+    link.tx_dropped  = bs.tx_dropped;
+    link.rx_dropped  = bs.rx_dropped;
+    transmit(proto::encodeDiag(_tx, sizeof(_tx), radarDiag(), link, request_id, ++_seq, now));
+}
+
+void App::logRadar(uint32_t now)
+{
+    (void)now;
+    const RadarSnapshot& s = _radar.snapshot();
+    const proto::RadarDiagReport r = radarDiag();
+    if (s.active >= 0) {
+        const auto& t = s.frame.targets[s.active];
+        ESP_LOGI(TAG,
+                 "radar %s %.1fHz bytes=%lu valid=%lu invalid=%lu resync=%lu age=%ldms targets=%u active=#%d "
+                 "x=%d y=%d v=%d",
+                 r.status, r.frame_rate_hz, (unsigned long)r.bytes_received, (unsigned long)r.valid_frames,
+                 (unsigned long)r.invalid_frames, (unsigned long)r.resync_count, (long)r.last_frame_age_ms, s.count,
+                 s.active, t.x_mm * config::RADAR_X_SIGN, t.y_mm, t.speed_cm_s);
+    } else {
+        ESP_LOGI(TAG, "radar %s %.1fHz bytes=%lu valid=%lu invalid=%lu resync=%lu age=%ldms targets=0", r.status,
+                 r.frame_rate_hz, (unsigned long)r.bytes_received, (unsigned long)r.valid_frames,
+                 (unsigned long)r.invalid_frames, (unsigned long)r.resync_count,
+                 r.last_frame_age_ms == UINT32_MAX ? -1L : (long)r.last_frame_age_ms);
+    }
+}
+
+void App::renderStatus()
+{
+    const BridgeStatus bs  = _bridge.status();
+    const RadarSnapshot& s = _radar.snapshot();
+
+    StatusModel m;
+    m.firmware       = config::FIRMWARE_VERSION;
+    m.device_id      = _device_id;
+    m.wifi           = bs.wifi_connected;
+    m.ip             = bs.ip;
+    m.rssi           = bs.rssi;
+    m.ws             = bs.ws_connected;
+    m.session        = _session;
+    m.rtt_ms         = _rtt_ms;
+    m.radar_status   = ld2450::toString(s.status);
+    m.radar_hz       = s.frame_rate_hz;
+    m.radar_valid    = s.stats.valid_frames;
+    m.radar_invalid  = s.stats.invalid_frames;
+    m.radar_bytes    = s.stats.bytes_received;
+    m.radar_resyncs  = s.stats.resync_count;
+    m.target_count   = s.count;
+    m.active         = static_cast<int8_t>(s.active);
+    m.radar_x_sign   = config::RADAR_X_SIGN;
+    for (int i = 0; i < 3; ++i) {
+        m.targets[i] = {s.frame.targets[i].valid, s.frame.targets[i].x_mm, s.frame.targets[i].y_mm};
+    }
+    m.owner          = toString(_motion.owner());
+    m.head_yaw       = _motion.commanded().yaw_deg;
+    m.head_pitch     = _motion.commanded().pitch_deg;
+    m.head_commanded = _motion.hasCommanded();
+    m.torque         = _motion.torqueEnabled();
+    m.selftest       = _motion.selfTestActive();
+    m.ota            = bs.ota_active;
+    m.ota_progress   = bs.ota_progress;
+    _view.render(m);
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:ack",
+  "title": "ack (StackChan -> Pi)",
+  "description": "Result of a command that carried a request_id.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "request_id",
+    "for",
+    "ok"
+  ],
+  "properties": {
+    "type": {
+      "const": "ack"
+    },
+    "for": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+// App: wires the modules together and runs the cooperative main loop.
+// Owns no hardware logic itself: radar, motion, networking and rendering live
+// in their libraries; App only routes data between them at configured rates.
+#pragma once
+
+#include <Arduino.h>
+
+#include "GazeController.h"
+#include "MotionController.h"
+#include "Protocol.h"
+#include "RadarTracker.h"
+#include "RateLimiter.h"
+#include "StackChanHeadActuator.h"
+#include "StatusView.h"
+#include "WebSocketBridge.h"
+
+class App {
+public:
+    App();
+    void begin();
+    void tick();
+
+private:
+    void handleNetworkEvents(uint32_t now);
+    void handleInbound(const proto::Inbound& in, uint32_t now);
+    void handleOta(uint32_t now);
+    void sendHello(uint32_t now);
+    void sendPresence(uint32_t now);
+    void sendState(uint32_t now);
+    void sendDiag(uint32_t now, const char* request_id);
+    void sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now);
+    void sendLinkPing(uint32_t now);
+    void logRadar(uint32_t now);
+    void renderStatus();
+    bool transmit(size_t len);
+
+    proto::RadarDiagReport radarDiag() const;
+
+    HardwareSerial _radar_port;
+    RadarTracker _radar;
+    StackChanHeadActuator _actuator;
+    MotionController _motion;
+    GazeController _gaze;
+    WebSocketBridge _bridge;
+    StatusView _view;
+
+    RateLimiter _rate_radar_read;
+    RateLimiter _rate_radar_process;
+    RateLimiter _rate_presence_occupied;
+    RateLimiter _rate_presence_empty;
+    RateLimiter _rate_gaze;
+    RateLimiter _rate_display;
+    RateLimiter _rate_ws_telemetry;
+    RateLimiter _rate_link_ping;
+    RateLimiter _rate_radar_log;
+
+    char _device_id[24] = "";
+    char _tx[proto::kMaxMessage];
+    char _rx[proto::kMaxMessage];
+    uint32_t _seq = 0;
+
+    bool _session          = false;  // hello_ack accepted
+    bool _ota_active       = false;
+    int32_t _rtt_ms        = -1;
+    uint32_t _ping_counter = 0;
+    uint32_t _unknown_msgs = 0;
+    uint32_t _last_unknown_log_ms = 0;
+};

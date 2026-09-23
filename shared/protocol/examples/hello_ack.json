@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "hello_ack",
+  "seq": 1,
+  "t_ms": 12,
+  "accepted": true,
+  "proto": 1,
+  "server": "pi-companion",
+  "server_version": "0.1.0"
+}

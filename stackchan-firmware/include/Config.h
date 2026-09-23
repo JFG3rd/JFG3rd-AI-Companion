@@ -1,0 +1,91 @@
+// Central hardware + behaviour configuration for the StackChan firmware.
+// Every pin, baud rate, rate and threshold lives here. Do not scatter
+// hardware constants through the source. Pin changes must be reflected in
+// HARDWARE.md (pin ownership table) in the same commit.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+// Build-flag overridable (platformio.ini: -DBOOT_SERVO_SELF_TEST=1)
+#ifndef BOOT_SERVO_SELF_TEST
+#define BOOT_SERVO_SELF_TEST 0
+#endif
+
+namespace config {
+
+// ------------------------------------------------------------------ identity
+constexpr const char* FIRMWARE_VERSION = "0.1.0";
+constexpr const char* DEVICE_ID_PREFIX = "stackchan";  // + last 3 MAC bytes
+
+// ------------------------------------------------------------------ LD2450 radar on PORT.C
+// M5Stack CoreS3 docs: PORT.C = G17 (TX, yellow wire), G18 (RX, white wire), 5 V.
+// NOTE: an earlier project brief had RX/TX reversed. These values are authoritative.
+constexpr int RADAR_UART_NUM             = 2;       // UART controller; UART1 is the BSP servo bus
+constexpr int RADAR_RX_PIN               = 18;      // CoreS3 RX  <- LD2450 TX
+constexpr int RADAR_TX_PIN               = 17;      // CoreS3 TX  -> LD2450 RX
+constexpr uint32_t RADAR_BAUD            = 256000;  // 8N1 (set in RadarSerialConfig)
+constexpr size_t RADAR_RX_BUFFER_BYTES   = 2048;    // driver RX buffer (~2.3 s of LD2450 output)
+constexpr size_t RADAR_MAX_BYTES_PER_POLL = 512;    // bound the work done per loop pass
+constexpr uint32_t RADAR_STALE_MS        = 500;     // no valid frame for this long => STALE
+// Sensor mounting / axis sign (UNVERIFIED until hardware bring-up, see HARDWARE.md)
+constexpr int RADAR_X_SIGN               = 1;
+
+// ------------------------------------------------------------------ servo bus (owned by StackChan-BSP)
+// Documentation only: the BSP hard-codes these in M5StackChan::servo_init().
+constexpr int SERVO_BUS_TX_PIN       = 6;
+constexpr int SERVO_BUS_RX_PIN       = 7;
+constexpr uint32_t SERVO_BUS_BAUD    = 1000000;
+
+// ------------------------------------------------------------------ loop rates (Hz; 0 = every loop pass)
+// Independent on purpose: sensor acquisition never waits on servo or display timing.
+constexpr float RADAR_READ_RATE_HZ                  = 0.0f;  // drain UART whenever bytes are available
+constexpr float RADAR_PROCESS_RATE_HZ               = 20.0f; // status, frame rate, target selection
+constexpr float PRESENCE_TELEMETRY_OCCUPIED_RATE_HZ = 5.0f;
+constexpr float PRESENCE_TELEMETRY_EMPTY_RATE_HZ    = 1.0f;
+constexpr float GAZE_UPDATE_RATE_HZ                 = 30.0f;
+constexpr float HEAD_UPDATE_RATE_HZ                 = 25.0f; // max servo target writes; BSP animates at 50 Hz
+constexpr float DISPLAY_UPDATE_RATE_HZ              = 5.0f;
+constexpr float WEBSOCKET_TELEMETRY_RATE_HZ         = 1.0f;  // periodic `state` + `diag`
+constexpr uint32_t LINK_PING_INTERVAL_MS            = 2000;  // StackChan->Pi ping for RTT display
+constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostics to serial log
+
+// ------------------------------------------------------------------ head (project convention: +yaw = right, +pitch = up)
+// StackChan-BSP convention: +yaw = left (CCW seen from above), +pitch = up, units 0.1 deg.
+constexpr int HEAD_YAW_BSP_SIGN      = -1;  // UNVERIFIED on hardware
+constexpr int HEAD_PITCH_BSP_SIGN    = 1;   // UNVERIFIED on hardware
+constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside BSP limits (+/-128 yaw, 0..90 pitch)
+constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
+constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
+constexpr float HEAD_PITCH_MAX_DEG   = 45.0f;
+constexpr float HEAD_NEUTRAL_YAW_DEG   = 0.0f;
+constexpr float HEAD_NEUTRAL_PITCH_DEG = 10.0f;  // UNVERIFIED: depends on BSP zero calibration
+constexpr float HEAD_DEADZONE_DEG    = 0.5f;
+constexpr float HEAD_DEFAULT_SPEED   = 0.4f;     // 0..1 (maps to BSP 0..1000)
+constexpr float SELFTEST_SPEED       = 0.3f;
+constexpr uint32_t SELFTEST_STEP_MS  = 1500;
+
+// ------------------------------------------------------------------ gaze (normalized look target -> direction)
+constexpr float GAZE_FIELD_YAW_DEG   = 60.0f;  // x = +/-1 => +/-60 deg from neutral
+constexpr float GAZE_FIELD_PITCH_DEG = 20.0f;  // y = +/-1 => +/-20 deg from neutral
+constexpr float GAZE_SPEED           = 0.5f;
+
+// ------------------------------------------------------------------ networking
+constexpr const char* WS_PATH             = "/stackchan";
+constexpr uint32_t WS_RECONNECT_MIN_MS    = 500;
+constexpr uint32_t WS_RECONNECT_MAX_MS    = 10000;  // exponential backoff cap
+constexpr uint32_t WS_HEARTBEAT_INTERVAL_MS = 5000;  // WebSocket-level ping (dead link detection)
+constexpr uint32_t WS_HEARTBEAT_TIMEOUT_MS  = 3000;
+constexpr uint8_t WS_HEARTBEAT_FAILURES     = 2;
+constexpr size_t WS_TX_RING_BYTES         = 8192;
+constexpr size_t WS_RX_RING_BYTES         = 8192;
+constexpr int NET_TASK_CORE               = 0;      // Arduino loop() runs on core 1
+constexpr uint32_t NET_TASK_STACK         = 8192;
+constexpr uint32_t NET_TASK_PRIORITY      = 3;
+constexpr uint16_t OTA_PORT               = 3232;
+
+// ------------------------------------------------------------------ display
+constexpr uint8_t DISPLAY_BRIGHTNESS      = 128;
+constexpr float RADAR_PLOT_RANGE_MM       = 6000.0f;
+
+}  // namespace config

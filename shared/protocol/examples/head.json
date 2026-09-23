@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "head",
+  "seq": 10,
+  "t_ms": 31000,
+  "yaw_deg": 15.0,
+  "pitch_deg": 8.0,
+  "speed": 0.5,
+  "request_id": "pi-4"
+}

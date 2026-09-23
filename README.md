@@ -1,0 +1,137 @@
+# StackChan AI Companion
+
+An expressive desktop companion built on the M5Stack StackChan. It tracks you
+with a 24 GHz radar, turns its eyes and head toward you, listens, talks through
+Claude, and shows emotion on a procedural face. It is designed to feel alive
+even while it is thinking.
+
+- **StackChan (ESP32-S3):** embodiment and reflexes, meaning face, gaze, head motion, and radar tracking.
+- **Raspberry Pi 5 (Python):** orchestration, meaning speech, conversation, memory, and the Claude API.
+- **Claude (Anthropic API):** cognition. It says what to say and gives high-level intent, never servo angles.
+- **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
+
+> **Status: Milestone 1 (hardware foundation).** The firmware builds and all
+> host tests pass. **Nothing has been verified on physical hardware yet.**
+> Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist).
+
+## Hardware
+
+| Part | Notes |
+|---|---|
+| M5Stack StackChan (official body) + CoreS3 | 2 × SCS0009 serial servos (yaw/pitch), display, dual mic, speaker |
+| HLK-LD2450 radar | On CoreS3 **PORT.C**: LD2450 TX → **G18**, LD2450 RX ← **G17**, 5 V, GND |
+| Raspberry Pi 5 | Same Wi-Fi network as the StackChan |
+
+Wiring, pin ownership, power, and servo details are in [HARDWARE.md](HARDWARE.md).
+
+## Architecture
+
+```
+LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄─ reflexes stay local
+                   ▲  presence/state/diag        │ look/head/auto/selftest (later: emotion, gesture, speech)
+                   └──────── WebSocket (Wi-Fi) ───┘
+               Raspberry Pi 5 (speech, conversation, memory, Claude streaming, TTS, latency logs)
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.md](PROTOCOL.md) for the messages.
+
+## Current capabilities (Milestone 1, hardware unverified)
+
+- **LD2450 parsing:** frames decoded on the StackChan (all 3 targets), with diagnostics for frame rate, valid and invalid frames, resyncs, and frame age.
+- **Status screen:** Wi-Fi, IP, Pi link and RTT, radar health, and the active target, plus a top-down plot of all targets.
+- **Link to the Pi:** WebSocket client with exponential backoff, and presence telemetry at 5 Hz when occupied and 1 Hz when empty.
+- **Head control:** single-owner motion (`AUTO_TRACK` / `MANUAL_GAZE` / `MANUAL_HEAD` / `CALIBRATION`). Servos stay still at boot, and the self-test runs only on command.
+- **OTA updates:** over Wi-Fi via ArduinoOTA.
+- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`) and latency logging to JSONL.
+- **Simulator:** a simulated StackChan for working without hardware.
+
+Not yet implemented: radar-driven tracking (M2), the procedural face (M3),
+speech (M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
+
+## Quick start
+
+### 1. Firmware (on your development machine)
+
+Requirements: VS Code with the PlatformIO extension, or the `pio` CLI. PlatformIO
+downloads the pinned toolchain and libraries itself.
+
+```bash
+cd stackchan-firmware
+cp include/secrets.example.h include/secrets.h      # set WIFI_SSID, WIFI_PASSWORD, PI_HOST, OTA_PASSWORD
+pio run -e cores3                                   # build
+pio run -e cores3 -t upload                         # flash over USB (use the body's USB-C port)
+pio device monitor -e cores3                        # serial log
+pio test -e native                                  # host unit tests, no hardware needed
+```
+
+OTA, after one USB flash with `OTA_PASSWORD` set:
+
+```bash
+STACKCHAN_OTA_HOST=<ip-from-screen> STACKCHAN_OTA_PASSWORD=<password> pio run -e cores3_ota -t upload
+```
+
+### 2. Raspberry Pi backend
+
+On the Pi (Raspberry Pi OS Bookworm or newer, Python ≥ 3.11):
+
+```bash
+git clone <this repo> stackchan-ai-companion     # or, from your dev machine: tools/deploy_pi.sh pi@<pi-host>
+cd stackchan-ai-companion
+tools/pi_setup.sh                                # creates pi-companion/.venv
+cd pi-companion && .venv/bin/companion           # server on ws://0.0.0.0:8765/stackchan + console
+```
+
+Console commands:
+
+```
+status | diag | ping | latency
+look 0.3 -0.1          gaze target, -1..1           -> MANUAL_GAZE
+head 15 8 0.4          yaw°, pitch°, speed 0..1     -> MANUAL_HEAD
+auto                   back to AUTO_TRACK
+selftest               slow servo test
+```
+
+### 3. No hardware? Use the simulator
+
+```bash
+cd pi-companion && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/companion                                         # terminal 1
+.venv/bin/python ../tools/fake_stackchan.py --scenario walk  # terminal 2
+```
+
+## Development environment
+
+- **VS Code** tasks (`Terminal → Run Task`): firmware build, upload, monitor, native tests, OTA and clean; Pi backend, simulator, tests, deploy and log tailing. Recommended extensions are in `.vscode/extensions.json`.
+- **PlatformIO** is the only firmware build system. Dependencies are pinned in `platformio.ini`; there's no Arduino IDE project.
+- **Python checks:** `cd pi-companion && .venv/bin/pytest && .venv/bin/ruff check src tests ../tools`.
+- **Configuration:**
+  - Firmware: `stackchan-firmware/include/Config.h` for pins, rates and limits, and `include/secrets.h` for credentials.
+  - Pi: `pi-companion/config/config.yaml`, with overrides such as `COMPANION_STACKCHAN__LISTEN_PORT=9000`. The Claude model comes from `CLAUDE_MODEL`.
+
+**macOS note:** `pio test -e native` uses the host C++ compiler. If it fails with "You have not agreed to the Xcode license agreements", either run `sudo xcodebuild -license accept` or use the Command Line Tools compiler for that command: `DEVELOPER_DIR=/Library/Developer/CommandLineTools pio test -e native`.
+
+## Repository layout
+
+```
+stackchan-firmware/   PlatformIO project (src/, include/Config.h, lib/<modules>, test/)
+pi-companion/         Python package `companion` (src/), config/, tests/
+shared/protocol/      JSON Schemas + example messages (protocol contract)
+tools/                fake_stackchan.py, deploy_pi.sh, pi_setup.sh
+docs/                 diagrams/, wiring/, screenshots/
+```
+
+## Documentation
+
+[ARCHITECTURE.md](ARCHITECTURE.md) · [HARDWARE.md](HARDWARE.md) ·
+[PROTOCOL.md](PROTOCOL.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
+
+## Third-party components
+
+- [StackChan-BSP](https://github.com/m5stack/StackChan-BSP) (MIT)
+- [M5Unified](https://github.com/m5stack/M5Unified) and [M5GFX](https://github.com/m5stack/M5GFX) (MIT)
+- [ArduinoJson](https://arduinojson.org) (MIT)
+- [arduinoWebSockets](https://github.com/Links2004/arduinoWebSockets) (LGPL-2.1)
+- [websockets](https://github.com/python-websockets/websockets) (BSD-3)
+- [PyYAML](https://pyyaml.org) (MIT)
+
+All are fetched by the package managers, not vendored.

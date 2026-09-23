@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:envelope",
+  "title": "Protocol v1 envelope (every message)",
+  "description": "Unknown fields are allowed and must be ignored by receivers.",
+  "type": "object",
+  "required": [
+    "v",
+    "type",
+    "seq",
+    "t_ms"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 39
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "type": "diag",
+  "seq": 46,
+  "t_ms": 62300,
+  "request_id": "pi-7",
+  "radar": {
+    "status": "NO_DATA",
+    "bytes_received": 0,
+    "valid_frames": 0,
+    "invalid_frames": 0,
+    "resync_count": 0,
+    "last_frame_age_ms": null,
+    "frame_rate_hz": 0.0,
+    "detected_target_count": 0
+  },
+  "link": {
+    "ws_connects": 3,
+    "rtt_ms": null,
+    "tx_dropped": 0,
+    "rx_dropped": 0
+  }
+}

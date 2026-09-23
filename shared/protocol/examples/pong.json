@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "type": "pong",
+  "seq": 20,
+  "t_ms": 40010,
+  "request_id": "sc-12",
+  "echo_t_ms": 64000
+}

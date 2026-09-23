@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:pong",
+  "title": "pong (both directions)",
+  "description": "Answer to ping. echo_t_ms is the ping's t_ms (sender clock).",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "echo_t_ms"
+  ],
+  "properties": {
+    "type": {
+      "const": "pong"
+    },
+    "echo_t_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "type": "state",
+  "seq": 44,
+  "t_ms": 62210,
+  "tracking": false,
+  "speaking": false,
+  "owner": "MANUAL_HEAD",
+  "selftest": false,
+  "ota": false,
+  "torque": true,
+  "head": {
+    "yaw_deg": 15.0,
+    "pitch_deg": 8.0
+  },
+  "wifi_rssi": -54,
+  "uptime_ms": 62210,
+  "free_heap": 201344
+}

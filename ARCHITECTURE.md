@@ -1,0 +1,189 @@
+# Architecture
+
+## Principle
+
+> **Claude provides cognition. The Raspberry Pi provides orchestration, speech
+> and memory. StackChan provides embodiment. The LD2450 provides reflexive
+> spatial awareness.**
+
+- Claude never controls anything in real time.
+- The Pi never runs the eye or servo loop.
+- The StackChan must stay visually alive when Claude is thinking, the network stalls, the Pi is busy, or nobody is talking.
+
+## System overview
+
+```
+            ┌──────────────────────── Raspberry Pi 5 (Python, asyncio) ─────────────────────────┐
+ mic ──────►│ audio/ (M5): VAD ─ STT(partial) ─┐                                                  │
+            │                                  ▼                                                  │
+            │ conversation/ (M5-8): turn state, memory ── llm/ (M6): Claude streaming ──► emotion  │
+            │                                  │                          │           extraction │
+ speaker ◄──│ audio/ (M5): TTS (sentence chunks) ◄──────────────────────────┘                      │
+            │                                                                                     │
+            │ stackchan/ (M1): WebSocket server · protocol v1 · device state                      │
+            │ radar/ (M1): presence summary        services/ (M1): logging · latency JSONL        │
+            └───────────────────────────────▲──────────────────────┬──────────────────────────────┘
+                     presence 5/1 Hz, state, │                      │ look / head / auto / selftest
+                     diag 1 Hz, acks         │  Wi-Fi WebSocket     │ (M3+: emotion, gesture, speech, mouth)
+            ┌────────────────────────────────┴──────────────────────▼──────────────────────────────┐
+            │ StackChan / CoreS3 (ESP32-S3, PlatformIO, C++)                                        │
+            │  core 0: WebSocketBridge task (Wi-Fi, WS client, OTA)                                 │
+            │  core 1: App loop ─ RadarTracker ─ GazeController ─ MotionController ─ StatusView     │
+            │          (M3: FaceEngine · ExpressionMixer · BlinkEngine · IdleBehaviour; M8: Gestures)│
+            │  BSP motion_task (50 Hz spring animation) ─► SCS0009 servos (UART1, G6/G7)            │
+            └───────────────────────────────▲──────────────────────────────────────────────────────┘
+                                            │ UART2 256000 8N1 (PORT.C: G18 RX, G17 TX)
+                                     HLK-LD2450 radar (3 targets, ~10 frames/s)
+```
+
+## Responsibilities
+
+| Layer | Owns | Must not |
+|---|---|---|
+| **LD2450** | Raw positions of up to 3 people | — |
+| **StackChan** | Radar decoding, target choice, gaze, head motion, face rendering, blinking, idle life, lip-sync playback, local reactions | Wait on the Pi for any reflex |
+| **Pi** | Speech I/O, conversation state, memory, Claude API, TTS, emotion/intent extraction, high-level commands | Stream servo angles or per-frame gaze |
+| **Claude** | What to say, plus high-level intent (emotion, gesture name) | Produce servo angles or eye coordinates |
+
+## Firmware structure (`stackchan-firmware/`)
+
+| Module | Kind | Responsibility |
+|---|---|---|
+| `lib/LD2450` | pure C++ | Byte-stream frame parser, sign-magnitude decoding, stats; radar health, frame rate, provisional target choice |
+| `lib/RadarTracker` | Arduino | Owns the `RadarSerial` binding; drains the UART without blocking and publishes a `RadarSnapshot` |
+| `lib/Protocol` | pure C++ | Protocol v1 encode/decode (ArduinoJson), with unknown-type tolerance |
+| `lib/GazeController` | pure C++ | Gaze target → motion. M1 placeholder: head only. M2: eyes first, head follows |
+| `lib/MotionController` | pure C++ | **Single writer of head targets.** `MotionOwner`, soft limits, dead zone, rate limit, self-test |
+| `lib/Timing` | pure C++ | `RateLimiter` for independent loop rates |
+| `lib/WebSocketBridge` | Arduino / FreeRTOS | Wi-Fi, WS client with backoff, ArduinoOTA, in its own task on core 0 |
+| `lib/StatusView` | M5GFX | Temporary M1 engineering screen (replaced by FaceEngine in M3) |
+| `src/HardwareInit` | app | StackChan-BSP bring-up and motion safety configuration |
+| `src/StackChanHeadActuator` | app | `IHeadActuator` over BSP `Motion`: the only code that touches the servos |
+| `src/App` | app | Wires the modules together, routes messages, runs the rate-limited loop |
+| `lib/{FaceEngine,ExpressionMixer,BlinkEngine,GestureEngine,LipSync,IdleBehaviour}` | placeholders | README only; responsibilities defined, no code yet |
+
+The pure modules build for the host (`pio test -e native`), so parsing, protocol
+and motion logic are tested without hardware.
+
+### Threads and timing on the ESP32
+
+| Context | Core | What runs | Why |
+|---|---|---|---|
+| Arduino `loop()` | 1 | Radar drain/process, gaze, motion ticks, telemetry, display | Cooperative and non-blocking. Every activity has its own rate limiter |
+| `net` task | 0 | Wi-Fi, WebSocket client, ArduinoOTA | TCP connect, DNS, or OTA can block for seconds inside the libraries. Isolating them keeps the reflex loop alive |
+| BSP `motion_task` | any | Spring animation of both servos at 50 Hz | Provided by StackChan-BSP; we only set targets |
+
+- The loop and the net task communicate through FreeRTOS **ring buffers** (TX/RX messages) and a mutex-protected status snapshot. Neither side ever waits on the other.
+- The UART driver buffers radar bytes in the background (2 KB), so a slow display push (~30 ms) never loses radar data.
+
+Loop rates (all in `include/Config.h`, all independent):
+
+| Activity | Default |
+|---|---|
+| `RADAR_READ_RATE_HZ` | 0 = every loop pass (drain whenever bytes are available) |
+| `RADAR_PROCESS_RATE_HZ` | 20 Hz |
+| `GAZE_UPDATE_RATE_HZ` | 30 Hz |
+| `HEAD_UPDATE_RATE_HZ` | 25 Hz max servo target writes (the BSP interpolates at 50 Hz) |
+| `DISPLAY_UPDATE_RATE_HZ` | 5 Hz |
+| `PRESENCE_TELEMETRY_OCCUPIED/EMPTY_RATE_HZ` | 5 / 1 Hz |
+| `WEBSOCKET_TELEMETRY_RATE_HZ` | 1 Hz (`state` + `diag`) |
+
+### Head ownership (`MotionOwner`)
+
+Exactly one subsystem owns the **base head pose** at a time.
+`MotionController::submit(source, pose, speed)` ignores requests from anyone
+but the owner.
+
+| Owner | Entered by | Source of base pose |
+|---|---|---|
+| `AUTO_TRACK` (default) | boot, `auto` | M1: holds the current pose. M2: radar target via GazeController |
+| `MANUAL_GAZE` | `look x y` | GazeController mapping of the look target |
+| `MANUAL_HEAD` | `head yaw pitch` | The explicit pose |
+| `CALIBRATION` | `selftest` | Self-test sequence; restores the previous owner at the end |
+| `GESTURE` | reserved | Gestures normally apply **offsets** on top of the owner's pose rather than taking ownership |
+
+Changing owner drops the previous owner's pending target (the head holds) and
+cancels a running self-test. OTA suspends all servo writes.
+
+### `look` vs `head`
+
+- `look` is **attention**: a normalized direction the robot should attend to. The StackChan decides how the eyes and head achieve it.
+  - M2 implements the natural sequence: eyes jump first (0 ms), the head starts after 100–250 ms and catches up, then the eyes drift back to centre. Dead zones, smoothing, velocity/acceleration limits and hysteresis apply.
+- `head` is an **explicit physical pose** for diagnostics, calibration and overrides. It bypasses gaze logic.
+
+## Pi structure (`pi-companion/src/companion/`)
+
+| Module | Milestone | Responsibility |
+|---|---|---|
+| `assistant.py` | M1 | Entry point: config, logging, server, CLI, signal handling |
+| `config.py` | M1 | `config/config.yaml` + `COMPANION_<SECTION>__<KEY>` env overrides; `CLAUDE_MODEL` |
+| `stackchan/protocol.py` | M1 | Envelope encoder, decoding, version negotiation, `look`/`head` field validation |
+| `stackchan/websocket.py` | M1 | Server, single-session policy, request/ack correlation, ping RTT |
+| `stackchan/state.py` | M1 | Device info, last state/diag, RTT |
+| `radar/target_state.py` | M1 | Latest presence with staleness |
+| `services/latency.py` | M1 | Named marks → durations → JSONL + p50/p95 |
+| `services/logging.py` | M1 | Console + rotating file logs |
+| `cli.py` | M1 | Development console |
+| `sim/fake_stackchan.py` | M1 | Protocol-faithful StackChan simulator for development and tests |
+| `audio/` | M5 | VAD, STT, TTS, playback (routing per config) |
+| `llm/` | M6 | Claude streaming client, prompts, emotion parser |
+| `conversation/` | M5–8 | Turn manager, state, memory |
+
+Everything on the Pi runs on one asyncio loop. Blocking work (stdin, and later
+audio devices and model inference) moves to threads or executors, never onto the
+event loop.
+
+## Data flows
+
+1. **Reflex loop (StackChan only).** LD2450 → UART → `LD2450Parser` → `RadarTracker` → (M2: target selection) → `GazeController` → `MotionController` → BSP motion task → servos. It never leaves the ESP32.
+2. **Awareness (StackChan → Pi).** A `RadarSnapshot` is summarized into `presence` at 5 / 1 Hz, with `state` and `diag` at 1 Hz. The Pi keeps a `TargetState` for high-level decisions such as "someone arrived" or "who am I talking to".
+3. **Intent (Pi → StackChan).** Commands (`look`, `head`, `auto`, `selftest`; later `emotion`, `gesture`, `speech`, `mouth`) carry a `request_id` when the Pi needs an `ack`.
+4. **Conversation (Pi, M5–7), fully overlapped:**
+   ```
+   VAD start ──► attentive face (local, immediate)
+   speech ─► partial STT ─► end of speech ─► Claude stream ─► first sentence ─► TTS ─► playback
+                                              └─► emotion/gesture metadata (async) ─► StackChan
+   ```
+
+## Latency budget (targets to measure against, from M5)
+
+| Stage | Target | Instrumented as |
+|---|---|---|
+| Voice detected → StackChan attentive face | < 100 ms | `voice_detected` → `stackchan_first_movement` |
+| End of speech → STT final | < 300 ms | `end_of_speech` → `stt_complete` |
+| Claude request → first token (TTFT) | measure | `claude_request_start` → `claude_first_token` |
+| First sentence → first audio | < 400 ms | `tts_first_request` → `tts_first_audio` |
+| **End of speech → first audio played** | **< 1.5 s** | `end_of_speech` → `playback_first_audio` |
+| Pi ↔ StackChan RTT | < 30 ms on LAN | `stackchan_rtt` (M1, live) |
+
+The event names are already defined in `services/latency.py`. M1 records the
+StackChan connection and link RTT. The rule is to measure first and optimize
+second.
+
+## Structured LLM output without delaying speech (plan for M6)
+
+Claude never emits servo angles. The plan is to **stream plain text for speech
+immediately** and carry behaviour metadata separately:
+
+- **Preferred: inline control tags** at sentence boundaries, for example `⟨emo v=0.6 a=0.4 cur=0.7⟩` or `⟨gesture curious_tilt⟩`.
+  - A streaming `emotion_parser` strips the tags before TTS and forwards them as `emotion` / `gesture` messages.
+  - Speech starts on the first complete sentence; metadata updates arrive asynchronously.
+- **Alternative:** a fast parallel classification of the reply or user turn (smaller model) that updates emotion while the main reply streams.
+- **Rejected:** requiring a complete JSON object before speaking. It delays TTS until generation ends.
+
+The final choice will be made in M6 after measuring TTFT with each approach.
+
+## Audio routing
+
+Audio is configurable (`audio.input` / `audio.output`: `pi` | `stackchan`). See HARDWARE.md for the three options. Lip-sync always uses a
+mouth amplitude or viseme stream to the StackChan, or local playback analysis when audio plays on the StackChan.
+
+## Extensibility (later, not now)
+
+These hooks are left open:
+- **Camera and face recognition:** a target-identity input to the M2 target-selection layer.
+- **Speaker ID:** feeds conversational target lock.
+- **Multimodal Claude:** under `llm/`.
+- **MCP tools, calendar, weather, home automation:** Pi-side services.
+
+None of them change the reflex path.

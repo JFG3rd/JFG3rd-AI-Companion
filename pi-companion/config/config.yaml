@@ -1,0 +1,34 @@
+# pi-companion configuration.
+# Any value can be overridden with an environment variable:
+#   COMPANION_<SECTION>__<KEY>=value      e.g. COMPANION_STACKCHAN__LISTEN_PORT=9000
+# plus CLAUDE_MODEL for llm.model.
+# Relative paths are resolved against the pi-companion/ directory.
+
+stackchan:
+  listen_host: 0.0.0.0      # WebSocket server; StackChan connects to ws://<pi>:<port><path>
+  listen_port: 8765
+  path: /stackchan
+  ping_interval_s: 2.0      # Pi -> StackChan ping for round-trip latency
+  request_timeout_s: 2.0    # wait this long for an `ack` to a command
+  presence_stale_s: 3.0     # presence older than this is treated as unknown
+
+logging:
+  level: INFO
+  dir: logs
+
+latency:
+  enabled: true
+  file: logs/latency.jsonl
+
+# Milestone 6. The model is configuration, never hard-coded: set CLAUDE_MODEL.
+llm:
+  provider: anthropic
+  model: null
+
+# Milestone 5. Where the microphone and speaker live: "pi" or "stackchan".
+# Any combination is allowed; see ARCHITECTURE.md "Audio routing".
+audio:
+  input: pi
+  output: pi
+
+personality_file: config/personality.yaml

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:hello_ack",
+  "title": "hello_ack (Pi -> StackChan)",
+  "description": "Answer to hello. accepted=false means no common protocol version.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "accepted"
+  ],
+  "properties": {
+    "type": {
+      "const": "hello_ack"
+    },
+    "accepted": {
+      "type": "boolean"
+    },
+    "proto": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "server": {
+      "type": "string"
+    },
+    "server_version": {
+      "type": "string"
+    },
+    "error": {
+      "type": "string"
+    },
+    "proto_min": {
+      "type": "integer"
+    },
+    "proto_max": {
+      "type": "integer"
+    }
+  }
+}

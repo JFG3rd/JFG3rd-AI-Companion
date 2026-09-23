@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:hello",
+  "title": "hello (StackChan -> Pi)",
+  "description": "First message after connecting. Announces identity and supported protocol range.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "device_id",
+    "fw",
+    "proto_min",
+    "proto_max"
+  ],
+  "properties": {
+    "type": {
+      "const": "hello"
+    },
+    "device_id": {
+      "type": "string"
+    },
+    "fw": {
+      "type": "string"
+    },
+    "proto_min": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "proto_max": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "caps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

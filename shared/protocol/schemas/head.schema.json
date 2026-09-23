@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:head",
+  "title": "head (Pi -> StackChan)",
+  "description": "Explicit head pose for diagnostics/calibration/override. +yaw = robot's right, +pitch = up. Hands head ownership to MANUAL_HEAD.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "yaw_deg",
+    "pitch_deg"
+  ],
+  "properties": {
+    "type": {
+      "const": "head"
+    },
+    "yaw_deg": {
+      "type": "number"
+    },
+    "pitch_deg": {
+      "type": "number"
+    },
+    "speed": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  }
+}

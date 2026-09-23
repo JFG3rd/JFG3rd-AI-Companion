@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:look",
+  "title": "look (Pi -> StackChan)",
+  "description": "Gaze/attention target, normalized. x: -1 left .. +1 right, y: -1 down .. +1 up. Not a servo angle. Hands head ownership to MANUAL_GAZE.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "x",
+    "y"
+  ],
+  "properties": {
+    "type": {
+      "const": "look"
+    },
+    "x": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    },
+    "y": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    }
+  }
+}

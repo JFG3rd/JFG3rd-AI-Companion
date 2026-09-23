@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "ack",
+  "seq": 47,
+  "t_ms": 33010,
+  "request_id": "pi-6",
+  "for": "selftest",
+  "ok": false,
+  "error": "busy_or_suspended"
+}

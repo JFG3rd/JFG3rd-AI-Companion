@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "type": "diag",
+  "seq": 45,
+  "t_ms": 62215,
+  "radar": {
+    "status": "OK",
+    "bytes_received": 18630,
+    "valid_frames": 621,
+    "invalid_frames": 1,
+    "resync_count": 2,
+    "last_frame_age_ms": 38,
+    "frame_rate_hz": 10.0,
+    "detected_target_count": 2
+  },
+  "link": {
+    "ws_connects": 1,
+    "rtt_ms": 14,
+    "tx_dropped": 0,
+    "rx_dropped": 0
+  }
+}

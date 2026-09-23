@@ -1,0 +1,125 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Firmware: Build (root)",
+      "type": "shell",
+      "command": "pio run -e cores3",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Build",
+      "type": "shell",
+      "command": "pio run -d stackchan-firmware -e cores3",
+      "group": { "kind": "build" },
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Upload (USB)",
+      "type": "shell",
+      "command": "pio run -d stackchan-firmware -e cores3 -t upload",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Upload (USB, root)",
+      "type": "shell",
+      "command": "pio run -e cores3 -t upload",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Serial Monitor",
+      "type": "shell",
+      "command": "pio device monitor -d stackchan-firmware -e cores3",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Firmware: Upload + Monitor",
+      "type": "shell",
+      "command": "pio run -d stackchan-firmware -e cores3 -t upload && pio device monitor -d stackchan-firmware -e cores3",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Firmware: Unit Tests (native)",
+      "type": "shell",
+      "command": "pio test -d stackchan-firmware -e native",
+      "group": "test",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Unit Tests (native, root)",
+      "type": "shell",
+      "command": "pio test -e native",
+      "group": "test",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Upload (OTA)",
+      "type": "shell",
+      "command": "pio run -d stackchan-firmware -e cores3_ota -t upload",
+      "options": {
+        "env": {
+          "STACKCHAN_OTA_HOST": "${input:otaHost}",
+          "STACKCHAN_OTA_PASSWORD": "${input:otaPassword}"
+        }
+      },
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Firmware: Clean",
+      "type": "shell",
+      "command": "pio run -d stackchan-firmware -e cores3 -t clean",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Run Backend (local)",
+      "type": "shell",
+      "command": "${workspaceFolder}/pi-companion/.venv/bin/companion",
+      "options": { "cwd": "${workspaceFolder}/pi-companion" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Fake StackChan",
+      "type": "shell",
+      "command": "${workspaceFolder}/pi-companion/.venv/bin/python tools/fake_stackchan.py --scenario walk",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Tests",
+      "type": "shell",
+      "command": ".venv/bin/pytest -q && .venv/bin/ruff check src tests ../tools && .venv/bin/ruff format --check src tests ../tools",
+      "options": { "cwd": "${workspaceFolder}/pi-companion" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Deploy to Raspberry Pi",
+      "type": "shell",
+      "command": "tools/deploy_pi.sh ${input:piHost}",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Tail Logs (SSH)",
+      "type": "shell",
+      "command": "ssh ${input:piHost} 'tail -n 100 -f stackchan-ai-companion/pi-companion/logs/companion.log'",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Tail Latency Log (SSH)",
+      "type": "shell",
+      "command": "ssh ${input:piHost} 'tail -n 50 -f stackchan-ai-companion/pi-companion/logs/latency.jsonl'",
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    { "id": "piHost", "type": "promptString", "description": "Raspberry Pi SSH target", "default": "pi@raspberrypi.local" },
+    { "id": "otaHost", "type": "promptString", "description": "StackChan IP or hostname (shown on its screen)" },
+    { "id": "otaPassword", "type": "promptString", "description": "OTA_PASSWORD from include/secrets.h", "password": true }
+  ]
+}

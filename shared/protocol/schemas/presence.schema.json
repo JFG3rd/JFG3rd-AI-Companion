@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:presence",
+  "title": "presence (StackChan -> Pi)",
+  "description": "Summarized radar presence (~5 Hz occupied, ~1 Hz empty). Never one message per radar frame.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "targets",
+    "active_target",
+    "list"
+  ],
+  "properties": {
+    "type": {
+      "const": "presence"
+    },
+    "targets": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "active_target": {
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 2
+    },
+    "provisional": {
+      "type": "boolean"
+    },
+    "x_mm": {
+      "type": "integer"
+    },
+    "y_mm": {
+      "type": "integer"
+    },
+    "speed_cm_s": {
+      "type": "integer"
+    },
+    "list": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "x_mm",
+          "y_mm"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "x_mm": {
+            "type": "integer"
+          },
+          "y_mm": {
+            "type": "integer"
+          },
+          "speed_cm_s": {
+            "type": "integer"
+          },
+          "res_mm": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

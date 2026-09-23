@@ -1,0 +1,28 @@
+{
+  "v": 1,
+  "type": "presence",
+  "seq": 42,
+  "t_ms": 61200,
+  "targets": 2,
+  "active_target": 0,
+  "provisional": true,
+  "x_mm": -420,
+  "y_mm": 1830,
+  "speed_cm_s": 4,
+  "list": [
+    {
+      "id": 0,
+      "x_mm": -420,
+      "y_mm": 1830,
+      "speed_cm_s": 4,
+      "res_mm": 360
+    },
+    {
+      "id": 2,
+      "x_mm": 1250,
+      "y_mm": 3100,
+      "speed_cm_s": 0,
+      "res_mm": 360
+    }
+  ]
+}

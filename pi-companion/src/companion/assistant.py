@@ -1,0 +1,84 @@
+"""pi-companion entry point.
+
+Milestone 1: runs the StackChan WebSocket server, collects telemetry and offers
+a development console. Speech, Claude and memory are added in later milestones
+as separate modules under audio/, llm/ and conversation/.
+
+    companion                   server + interactive console
+    companion --no-cli          server only (e.g. under systemd)
+    companion --config PATH     alternative config file
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import logging
+import signal
+from pathlib import Path
+
+from companion import __version__
+from companion.cli import CommandRunner, interactive
+from companion.config import AppConfig, ConfigError, load_config
+from companion.radar.target_state import TargetState
+from companion.services.latency import LatencyTracker
+from companion.services.logging import setup_logging
+from companion.stackchan.state import StackChanState
+from companion.stackchan.websocket import StackChanServer
+
+log = logging.getLogger("companion")
+
+
+async def run(cfg: AppConfig, use_cli: bool = True) -> None:
+    latency = LatencyTracker(cfg.resolve(cfg.latency.file), enabled=cfg.latency.enabled)
+    state = StackChanState(radar=TargetState(stale_after_s=cfg.stackchan.presence_stale_s))
+    server = StackChanServer(cfg.stackchan, state, latency)
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(sig, stop.set)
+
+    await server.start()
+    cli_task = asyncio.create_task(interactive(CommandRunner(server, latency), stop)) if use_cli else None
+    try:
+        await stop.wait()
+    finally:
+        log.info("shutting down")
+        if cli_task:
+            cli_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await cli_task
+        await server.stop()
+        latency.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="companion", description="StackChan AI companion (Pi backend)")
+    parser.add_argument("--config", type=Path, default=None, help="config file (default: config/config.yaml)")
+    parser.add_argument("--no-cli", action="store_true", help="run without the interactive console")
+    parser.add_argument("--log-level", default=None, help="override logging.level")
+    args = parser.parse_args(argv)
+
+    try:
+        cfg = load_config(args.config)
+    except ConfigError as exc:
+        parser.error(str(exc))
+    setup_logging(args.log_level or cfg.logging.level, cfg.resolve(cfg.logging.dir))
+    log.info(
+        "pi-companion %s (llm model: %s, audio in=%s out=%s)",
+        __version__,
+        cfg.llm.model or "unset",
+        cfg.audio.input,
+        cfg.audio.output,
+    )
+
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(run(cfg, use_cli=not args.no_cli))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

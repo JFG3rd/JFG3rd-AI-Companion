@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:diag",
+  "title": "diag (StackChan -> Pi)",
+  "description": "Radar and link diagnostics (~1 Hz, or as the reply to get_diag).",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "radar"
+  ],
+  "properties": {
+    "type": {
+      "const": "diag"
+    },
+    "radar": {
+      "type": "object",
+      "required": [
+        "status",
+        "bytes_received",
+        "valid_frames",
+        "invalid_frames",
+        "resync_count",
+        "last_frame_age_ms",
+        "frame_rate_hz",
+        "detected_target_count"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "OK",
+            "STALE",
+            "NO_DATA"
+          ]
+        },
+        "bytes_received": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "valid_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "invalid_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resync_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_frame_age_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "frame_rate_hz": {
+          "type": "number",
+          "minimum": 0
+        },
+        "detected_target_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "properties": {
+        "ws_connects": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rtt_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tx_dropped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rx_dropped": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

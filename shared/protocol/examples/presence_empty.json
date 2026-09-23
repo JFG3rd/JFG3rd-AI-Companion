@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "presence",
+  "seq": 43,
+  "t_ms": 62200,
+  "targets": 0,
+  "active_target": -1,
+  "provisional": true,
+  "list": []
+}

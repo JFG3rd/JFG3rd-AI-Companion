@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "type": "hello",
+  "seq": 1,
+  "t_ms": 5230,
+  "device_id": "stackchan-a1b2c3",
+  "fw": "0.1.0",
+  "proto_min": 1,
+  "proto_max": 1,
+  "caps": [
+    "radar_ld2450",
+    "head_scs0009",
+    "status_view",
+    "ota"
+  ]
+}
