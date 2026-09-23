@@ -1,18 +1,31 @@
 # StackChan AI Companion
 
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3-ESP32%20S3-ff6b6b)](https://platformio.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
+[![Status](https://img.shields.io/badge/Status-Milestone%201-blue)](ROADMAP.md)
+
 An expressive desktop companion built on the M5Stack StackChan. It tracks you
 with a 24 GHz radar, turns its eyes and head toward you, listens, talks through
 Claude, and shows emotion on a procedural face. It is designed to feel alive
 even while it is thinking.
 
-- **StackChan (ESP32-S3):** embodiment and reflexes, meaning face, gaze, head motion, and radar tracking.
-- **Raspberry Pi 5 (Python):** orchestration, meaning speech, conversation, memory, and the Claude API.
-- **Claude (Anthropic API):** cognition. It says what to say and gives high-level intent, never servo angles.
+## What is in this repo?
+
+- **StackChan (ESP32-S3):** embodiment and reflexes, including the face, gaze, head motion, and radar tracking.
+- **Raspberry Pi 5 (Python):** orchestration, speech, conversation, memory, and the Claude API integration.
+- **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
 
-> **Status: Milestone 1 (hardware foundation).** The firmware builds and all
-> host tests pass. **Nothing has been verified on physical hardware yet.**
-> Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist).
+> **Status: Milestone 1 (hardware foundation).** The firmware builds and the host-side tests are in place, but nothing has been verified on physical hardware yet. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist).
+
+## Why this project exists
+
+This repo combines a compact robot body with a local AI control layer:
+
+- the firmware keeps the body responsive and hardware-local;
+- the Pi backend handles orchestration, networking, and logs;
+- the protocol contract is shared between the ESP32 and the Python side;
+- the design is intentionally incremental so hardware, timing, and AI behavior can be validated step by step.
 
 ## Hardware
 
