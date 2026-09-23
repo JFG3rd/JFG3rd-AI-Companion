@@ -1,8 +1,9 @@
 # StackChan AI Companion
 
-[![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3-ESP32%20S3-ff6b6b)](https://platformio.org/)
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
 [![Status](https://img.shields.io/badge/Status-Milestone%201-blue)](ROADMAP.md)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
 An expressive desktop companion built on the M5Stack StackChan. It tracks you
 with a 24 GHz radar, turns its eyes and head toward you, listens, talks through
@@ -59,7 +60,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Simulator:** a simulated StackChan for working without hardware.
 
 Not yet implemented: radar-driven tracking (M2), the procedural face (M3),
-speech (M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
+speech (M4–M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -130,7 +131,7 @@ stackchan-firmware/   PlatformIO project (src/, include/Config.h, lib/<modules>,
 pi-companion/         Python package `companion` (src/), config/, tests/
 shared/protocol/      JSON Schemas + example messages (protocol contract)
 tools/                fake_stackchan.py, deploy_pi.sh, pi_setup.sh
-docs/                 diagrams/, wiring/, screenshots/
+docs/                 plan/ (master plan, M1 brief), diagrams/, wiring/, screenshots/
 ```
 
 ## Documentation
@@ -138,13 +139,23 @@ docs/                 diagrams/, wiring/, screenshots/
 [ARCHITECTURE.md](ARCHITECTURE.md) · [HARDWARE.md](HARDWARE.md) ·
 [PROTOCOL.md](PROTOCOL.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
 
+Planning documents: [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md) · [Milestone 1 brief](docs/plan/StackChan_AI_Companion_Milestone1_Claude_Code_Prompt.md)
+
 ## Third-party components
 
 - [StackChan-BSP](https://github.com/m5stack/StackChan-BSP) (MIT)
 - [M5Unified](https://github.com/m5stack/M5Unified) and [M5GFX](https://github.com/m5stack/M5GFX) (MIT)
 - [ArduinoJson](https://arduinojson.org) (MIT)
-- [arduinoWebSockets](https://github.com/Links2004/arduinoWebSockets) (LGPL-2.1)
+- [arduinoWebSockets](https://github.com/Links2004/arduinoWebSockets) and [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266) (LGPL-2.1; the latter is a StackChan-BSP dependency)
 - [websockets](https://github.com/python-websockets/websockets) (BSD-3)
 - [PyYAML](https://pyyaml.org) (MIT)
 
 All are fetched by the package managers, not vendored.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).
+
+Third-party libraries keep their own licenses (listed above). All of them are compatible with
+Apache-2.0 for this use: MIT and BSD are permissive, and the LGPL-2.1 libraries are fetched unmodified
+by PlatformIO.

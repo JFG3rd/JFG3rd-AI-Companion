@@ -14,11 +14,11 @@
 
 ```
             ┌──────────────────────── Raspberry Pi 5 (Python, asyncio) ─────────────────────────┐
- mic ──────►│ audio/ (M5): VAD ─ STT(partial) ─┐                                                  │
+ mic ──────►│ audio/ (M4): VAD ─ STT(partial) ─┐                                                  │
             │                                  ▼                                                  │
-            │ conversation/ (M5-8): turn state, memory ── llm/ (M6): Claude streaming ──► emotion  │
+            │ conversation/ (M6-8): turn state, memory ── llm/ (M6): Claude streaming ──► emotion  │
             │                                  │                          │           extraction │
- speaker ◄──│ audio/ (M5): TTS (sentence chunks) ◄──────────────────────────┘                      │
+ speaker ◄──│ audio/ (M4): TTS (sentence chunks) ◄──────────────────────────┘                      │
             │                                                                                     │
             │ stackchan/ (M1): WebSocket server · protocol v1 · device state                      │
             │ radar/ (M1): presence summary        services/ (M1): logging · latency JSONL        │
@@ -29,7 +29,7 @@
             │ StackChan / CoreS3 (ESP32-S3, PlatformIO, C++)                                        │
             │  core 0: WebSocketBridge task (Wi-Fi, WS client, OTA)                                 │
             │  core 1: App loop ─ RadarTracker ─ GazeController ─ MotionController ─ StatusView     │
-            │          (M3: FaceEngine · ExpressionMixer · BlinkEngine · IdleBehaviour; M8: Gestures)│
+            │          (M3: FaceEngine · ExpressionMixer · BlinkEngine · IdleBehaviour; M7: Gestures)│
             │  BSP motion_task (50 Hz spring animation) ─► SCS0009 servos (UART1, G6/G7)            │
             └───────────────────────────────▲──────────────────────────────────────────────────────┘
                                             │ UART2 256000 8N1 (PORT.C: G18 RX, G17 TX)
@@ -125,9 +125,9 @@ cancels a running self-test. OTA suspends all servo writes.
 | `services/logging.py` | M1 | Console + rotating file logs |
 | `cli.py` | M1 | Development console |
 | `sim/fake_stackchan.py` | M1 | Protocol-faithful StackChan simulator for development and tests |
-| `audio/` | M5 | VAD, STT, TTS, playback (routing per config) |
+| `audio/` | M4–5 | VAD, STT, TTS, playback (routing per config) |
 | `llm/` | M6 | Claude streaming client, prompts, emotion parser |
-| `conversation/` | M5–8 | Turn manager, state, memory |
+| `conversation/` | M6–8 | Turn manager, state, memory |
 
 Everything on the Pi runs on one asyncio loop. Blocking work (stdin, and later
 audio devices and model inference) moves to threads or executors, never onto the
@@ -138,23 +138,36 @@ event loop.
 1. **Reflex loop (StackChan only).** LD2450 → UART → `LD2450Parser` → `RadarTracker` → (M2: target selection) → `GazeController` → `MotionController` → BSP motion task → servos. It never leaves the ESP32.
 2. **Awareness (StackChan → Pi).** A `RadarSnapshot` is summarized into `presence` at 5 / 1 Hz, with `state` and `diag` at 1 Hz. The Pi keeps a `TargetState` for high-level decisions such as "someone arrived" or "who am I talking to".
 3. **Intent (Pi → StackChan).** Commands (`look`, `head`, `auto`, `selftest`; later `emotion`, `gesture`, `speech`, `mouth`) carry a `request_id` when the Pi needs an `ack`.
-4. **Conversation (Pi, M5–7), fully overlapped:**
+4. **Conversation (Pi, M4–7), fully overlapped:**
    ```
    VAD start ──► attentive face (local, immediate)
    speech ─► partial STT ─► end of speech ─► Claude stream ─► first sentence ─► TTS ─► playback
                                               └─► emotion/gesture metadata (async) ─► StackChan
    ```
 
-## Latency budget (targets to measure against, from M5)
+## Latency budget (targets to measure against, from M4)
 
 | Stage | Target | Instrumented as |
 |---|---|---|
-| Voice detected → StackChan attentive face | < 100 ms | `voice_detected` → `stackchan_first_movement` |
-| End of speech → STT final | < 300 ms | `end_of_speech` → `stt_complete` |
-| Claude request → first token (TTFT) | measure | `claude_request_start` → `claude_first_token` |
-| First sentence → first audio | < 400 ms | `tts_first_request` → `tts_first_audio` |
-| **End of speech → first audio played** | **< 1.5 s** | `end_of_speech` → `playback_first_audio` |
+| Voice detected → StackChan attentive face | < 100 ms (local) | `voice_detected` → `stackchan_first_movement` |
+| End of speech → STT final | < 250 ms | `end_of_speech` → `stt_complete` |
+| Claude request → first token (TTFT) | < 500 ms | `claude_request_start` → `claude_first_token` |
+| First phrase → first audio | < 250 ms | `tts_first_request` → `tts_first_audio` |
+| **End of speech → first audio played** | **< 1.0 s target, < 0.7 s stretch; 1.5 s is the hard ceiling** | `end_of_speech` → `playback_first_audio` |
 | Pi ↔ StackChan RTT | < 30 ms on LAN | `stackchan_rtt` (M1, live) |
+
+How the sub-second target is reached:
+- **End-of-speech detection is the biggest hidden cost.** A fixed 700 ms silence
+  timeout would use most of the budget by itself. Use streaming STT with a short,
+  adaptive endpoint (roughly 300 ms), and start Claude on a stable partial
+  transcript where it is safe to do so.
+- **TTFT:** use a fast Claude model for the spoken reply (model from `CLAUDE_MODEL`),
+  prompt caching for the fixed system/personality prompt, and a small, selectively
+  retrieved context.
+- **Speak early:** send the first short phrase (not the first full sentence) to a
+  streaming TTS and start playback on the first audio chunk.
+- **Hide what remains:** the face reacts locally within 100 ms (listening, then
+  "thinking" gaze), so the robot never looks frozen while it waits.
 
 The event names are already defined in `services/latency.py`. M1 records the
 StackChan connection and link RTT. The rule is to measure first and optimize

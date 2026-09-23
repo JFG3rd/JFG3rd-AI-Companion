@@ -21,14 +21,112 @@ interface. PORT.C will be used for the LD2450. Physical connector accessibility
 and 5 V power behavior will be verified on the actual unit during hardware
 bring-up.
 
-| CoreS3 PORT.C (HY2.0-4P) | Wire colour | CoreS3 function | → | HLK-LD2450 pin |
-|---|---|---|---|---|
-| GND | Black | Ground | → | GND |
-| 5V | Red | 5 V supply | → | VCC (5 V) |
-| G17 | Yellow | **ESP32 TX** | → | **RX** |
-| G18 | White | **ESP32 RX** | ← | **TX** |
+### Where PORT.C is on the StackChan
 
-Source: M5Stack CoreS3 docs, HY2.0-4P table: *PORT.C: GND / 5V / G17 / G18, Black / Red / Yellow / White*, G17 = TX, G18 = RX.
+PORT.C is the **blue 4-pin HY2.0 (Grove-style) socket on the top of the head**.
+Looking at the robot from the front (at the screen), the top of the head has, from
+left to right:
+
+1. **Black socket: PORT.B** (GPIO G9/G8). **Not this one.**
+2. IR transmitter/receiver window (middle)
+3. **Blue socket: PORT.C** (UART G17/G18). **Use this one.**
+
+PORT.A (I²C, red socket) is low on the left side of the head, near the USB-C port. M5Stack colour-codes
+its ports: A = red, B = black, C = blue.
+
+Reference images (official M5Stack product photos):
+
+| Labelled overview ("UART PORT.C" on top of the head) | Top of the head: black PORT.B (left), IR, blue PORT.C (right) |
+|---|---|
+| <a href="https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1205/K151_stack_chan_main_pictures_01.webp"><img src="https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1205/K151_stack_chan_main_pictures_01.webp" width="360" alt="StackChan labelled port overview"></a> | <a href="https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1205/K151_stack_chan_main_pictures_11.webp"><img src="https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1205/K151_stack_chan_main_pictures_11.webp" width="360" alt="StackChan head top view with PORT.B and PORT.C"></a> |
+
+Sources: [M5Stack StackChan docs](https://docs.m5stack.com/en/StackChan) (images and PinMap),
+[CoreS3 docs](https://docs.m5stack.com/en/core/CoreS3) (HY2.0-4P table).
+
+### The LD2450 side
+
+The LD2450 has **two equivalent connectors**. Use either one, but not both.
+Pin names are printed on the board.
+
+| LD2450 connector | Type | Pin order |
+|---|---|---|
+| Socket (end of the board) | 4-pin, **1.5 mm pitch** | 5V · Rx · Tx · GND (see the silkscreen) |
+| Pin header (next to it) | 2 × 4, **2.0 mm pitch** | 5V, GND, Tx and Rx are labelled; the other pins (3.3V, PA9, DP, DM) must stay unconnected |
+
+The LD2450 needs 5 V with more than 200 mA available (about 120 mA average). Its UART
+runs at 3.3 V. Source: HLK-LD2450 instruction manual, section 4 "Hardware description",
+Figure 4 (pin definition diagram) and Table 1. The manual is available from
+[Hi-Link's LD2450 product page](https://www.hlktech.net/index.php?id=1157).
+
+> **Connector mismatch (generic boards):** a Grove/HY2.0 plug (2.0 mm pitch) does
+> **not** fit the LD2450's 1.5 mm socket, and standard 2.54 mm Dupont jumpers do
+> not fit its 2.0 mm header reliably. Always go through an adapter cable.
+
+### Our unit: LD2450 V1.1 with supplied jumper cable
+
+The radar in this project is a **V1.1 board** ("V1.1" printed next to the antenna
+connector; the socket end is marked "HLHN"). It came with:
+- a 4-wire cable plugged into the 1.5 mm socket, ending in **2.54 mm female Dupont** plugs;
+- a flat external antenna on a U.FL/IPEX connector. This is most likely the Bluetooth
+  antenna used for configuration with Hi-Link's HLKRadarTool app. The UART path doesn't
+  need it, but leave it connected and keep it away from metal and from the radar's front face.
+
+| The unit with its supplied cable and antenna | Socket silkscreen: 5V · RX · TX · GND |
+|---|---|
+| <a href="docs/wiring/ld2450-v11-with-cable.jpg"><img src="docs/wiring/ld2450-v11-with-cable.jpg" width="300" alt="HLK-LD2450 V1.1 with supplied 4-wire Dupont cable and external IPEX antenna"></a> | <a href="docs/wiring/ld2450-v11-socket-pinout.jpg"><img src="docs/wiring/ld2450-v11-socket-pinout.jpg" width="400" alt="LD2450 socket close-up: black wire at 5V, red at RX, white at TX, yellow at GND"></a> |
+
+**Supplied cable colours (verified from the silkscreen, see the close-up):**
+
+| Supplied cable wire | LD2450 pin |
+|---|---|
+| **Black** | **5V** |
+| **Red** | **RX** (radar input) |
+| **White** | **TX** (radar output) |
+| **Yellow** | **GND** |
+
+> ⚠️ **This cable does not follow the Grove colour convention. Black is 5 V and yellow
+> is ground.** Never connect by matching colours to the StackChan's Grove cable, or 5 V
+> ends up on ground. Label the Dupont plugs (5V / RX / TX / GND) with tape before wiring.
+> Before first power-up, you can confirm the mapping with a multimeter in continuity mode,
+> power off. Each wire should beep against the matching labelled pad in the board-edge row
+> **GND · PA9 · RX · TX · DP · DM**, or against the header pin labelled **5V**.
+
+**Connecting to the StackChan:** the supplied cable ends in female Dupont plugs, so you only
+need a **Grove (HY2.0-4P) to male-jumper cable**, for example Seeed Studio's "Grove - 4 pin Male
+Jumper to Grove 4 pin Conversion Cable". Plug its Grove end into the blue PORT.C socket and
+join the jumpers by *function*, as shown in the next table. On the adapter, the Grove-side colours
+follow the convention (black = GND, red = 5 V, yellow = G17, white = G18), but check that too.
+
+### Wire-by-wire mapping
+
+| StackChan PORT.C / adapter wire | CoreS3 signal | Direction | LD2450 pin | Our LD2450 cable wire |
+|---|---|---|---|---|
+| Black | GND | ─ | **GND** | **Yellow** |
+| Red | 5 V | → | **5V** | **Black** |
+| Yellow | G17 = **ESP32 TX** | → | **RX** | **Red** |
+| White | G18 = **ESP32 RX** | ← | **TX** | **White** |
+
+TX goes to RX in both directions (crossover). Nothing else is connected.
+
+```
+StackChan head, blue PORT.C (Grove adapter)     HLK-LD2450 V1.1 supplied cable
+  black  GND        ─────────────────────────   yellow  GND
+  red    5V         ─────────────────────────   black   5V
+  yellow G17 (TX)   ────────────────────────►   red     RX
+  white  G18 (RX)   ◄────────────────────────   white   TX
+```
+
+### Cable routing: head to fixed base
+
+The radar is mounted on the fixed body/base (see [LD2450 mounting](#ld2450-mounting-decided)),
+but PORT.C is on the **moving head**. The cable therefore crosses both servo joints:
+- Leave enough slack for the full firmware range: yaw ±60° and pitch 0–45°
+  (`Config.h` soft limits). Then check by hand, **with the power off**, that the
+  head can reach every limit without pulling the cable tight.
+- Run the cable down the back of the head, and clip it to the base close to
+  the yaw axis, so it twists instead of wrapping around the body.
+- Add strain relief at both ends so servo motion never pulls on a connector.
+- Keep the cable away from the radar's front face.
 
 > **Correction to the original project brief:** the brief listed
 > "GPIO17 / RX ← LD2450 TX, GPIO18 / TX → LD2450 RX". That is **reversed**.
@@ -56,6 +154,14 @@ so no UART number is baked into the radar code.
 - LD2450 supply: **5 V** from the PORT.C red wire.
 - LD2450 UART logic: **3.3 V TTL**, so it connects directly to ESP32-S3 GPIO. No level shifter is needed.
 - Never connect 5 V to G17/G18.
+
+### LD2450 mounting (decided)
+
+The LD2450 is mounted on the **fixed body/base**, not on the moving head.
+Radar coordinates are therefore in the body frame and do not change when the
+head turns, so the tracking loop needs no head-yaw compensation. If the sensor is
+ever moved onto the head, target positions would have to be rotated by the
+current yaw before use.
 
 ### LD2450 coordinate convention (UNVERIFIED)
 
@@ -204,6 +310,9 @@ local playback instead.
 Do these in order. Each step builds on the previous one. Record the results and
 update this file (remove the **UNVERIFIED** marks) as you confirm them.
 
+0. **Before anything is powered: label the radar wires.** Using [Our unit: LD2450 V1.1](#our-unit-ld2450-v11-with-supplied-jumper-cable),
+   tape-label the Dupont plugs (black = 5V, red = RX, white = TX, yellow = GND) and optionally confirm with a
+   continuity test. Leave the radar **disconnected** until the radar step of this checklist.
 1. **USB and flash.** Connect the body's USB-C, run `pio run -d stackchan-firmware -e cores3 -t upload`, then `pio device monitor -d stackchan-firmware -e cores3`.
    - *Expect:* boot log `StackChan firmware 0.1.0, device stackchan-xxxxxx` and `HardwareInit: board=… ext5V(port)=…`.
 2. **Display.** The status screen appears with firmware version, `WiFi CONNECTING`, `RADAR NO_DATA`, and a radar fan on the right.

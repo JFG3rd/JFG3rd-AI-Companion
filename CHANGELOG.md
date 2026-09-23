@@ -3,6 +3,22 @@
 All notable changes to this project. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Protocol changes are always listed explicitly.
 
+## [Unreleased]
+
+### Changed
+- License changed from MIT to Apache-2.0 (`LICENSE`, new `NOTICE`, `license` in `pi-companion/pyproject.toml`).
+- ROADMAP now mirrors the 12 milestones of the complete project plan (M2 is the Spatial Attention Engine, M4 is the speech foundation, M9–M12 cover camera/identity, speaker ID/multimodal, tools/MCP and reliability). Milestone references in ARCHITECTURE, PROTOCOL and Pi package docstrings updated to match.
+- Removed the duplicate root `platformio.ini`; `stackchan-firmware/platformio.ini` is the only firmware config. `tools/firmware.sh` and VS Code tasks use `pio ... -d stackchan-firmware`.
+- Planning documents moved to `docs/plan/`.
+- HARDWARE: the LD2450 is mounted on the fixed body/base (body-frame coordinates).
+- ARCHITECTURE latency budget tightened: end of speech → first audio < 1.0 s target (< 0.7 s stretch, 1.5 s hard ceiling), with per-stage targets and strategy.
+- ROADMAP M3: expressive-eyes goal and a desktop face simulator.
+- HARDWARE: detailed LD2450 wiring (PORT.C location on the head with official images, LD2450 socket/header pinout and pitches, connector mismatch, wire-by-wire mapping, cable routing across the servo joints).
+- HARDWARE: our LD2450 V1.1 unit's supplied cable, verified from the silkscreen (black = 5V, red = RX, white = TX, yellow = GND; 2.54 mm female Dupont ends), with photos in `docs/wiring/`, a full colour-to-colour wiring table and bring-up step 0.
+
+### Fixed
+- README PlatformIO badge URL (shields.io returned "badge not found"); added a license badge.
+
 ## [0.1.0] - 2026-09-23
 
 Milestone 1 (hardware foundation). The software builds and passes its tests.

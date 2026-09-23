@@ -100,7 +100,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `head` | Last commanded pose in the project convention |
 | `torque` | Whether servo torque is on |
 | `tracking` | Stays `false` until radar tracking drives the head (Milestone 2) |
-| `speaking` | Stays `false` until Milestone 5 |
+| `speaking` | Stays `false` until Milestone 4 |
 
 ```json
 {"v":1,"type":"state","seq":44,"t_ms":62210,"tracking":false,"speaking":false,"owner":"MANUAL_HEAD",

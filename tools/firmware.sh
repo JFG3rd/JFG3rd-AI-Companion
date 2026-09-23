@@ -9,12 +9,12 @@ usage() {
 Usage: tools/firmware.sh <command>
 
 Commands:
-  build          pio run -e cores3
-  upload         pio run -e cores3 -t upload
-  monitor        pio device monitor -e cores3
-  test           pio test -e native
-  clean          pio run -e cores3 -t clean
-  ota            STACKCHAN_OTA_HOST=... STACKCHAN_OTA_PASSWORD=... pio run -e cores3_ota -t upload
+  build          pio run -d stackchan-firmware -e cores3
+  upload         pio run -d stackchan-firmware -e cores3 -t upload
+  monitor        pio device monitor -d stackchan-firmware -e cores3
+  test           pio test -d stackchan-firmware -e native
+  clean          pio run -d stackchan-firmware -e cores3 -t clean
+  ota            STACKCHAN_OTA_HOST=... STACKCHAN_OTA_PASSWORD=... pio run -d stackchan-firmware -e cores3_ota -t upload
   help           show this message
 EOF
 }
@@ -22,19 +22,19 @@ EOF
 cmd="${1:-help}"
 case "$cmd" in
   build)
-    pio run -e cores3
+    pio run -d stackchan-firmware -e cores3
     ;;
   upload)
-    pio run -e cores3 -t upload
+    pio run -d stackchan-firmware -e cores3 -t upload
     ;;
   monitor)
-    pio device monitor -e cores3
+    pio device monitor -d stackchan-firmware -e cores3
     ;;
   test)
-    pio test -e native
+    pio test -d stackchan-firmware -e native
     ;;
   clean)
-    pio run -e cores3 -t clean
+    pio run -d stackchan-firmware -e cores3 -t clean
     ;;
   ota)
     if [[ -z "${STACKCHAN_OTA_HOST:-}" || -z "${STACKCHAN_OTA_PASSWORD:-}" ]]; then
@@ -42,7 +42,7 @@ case "$cmd" in
       echo "Example: STACKCHAN_OTA_HOST=192.168.1.50 STACKCHAN_OTA_PASSWORD=secret tools/firmware.sh ota" >&2
       exit 1
     fi
-    pio run -e cores3_ota -t upload
+    pio run -d stackchan-firmware -e cores3_ota -t upload
     ;;
   help|-h|--help)
     usage

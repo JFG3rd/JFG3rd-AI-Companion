@@ -1,6 +1,6 @@
 # Roadmap
 
-Incremental milestones. Each one ends with working, tested software and a
+Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
 on real hardware.
 
@@ -21,59 +21,98 @@ on real hardware.
 - [x] Simulated StackChan for development without hardware
 - [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit
 
-## Milestone 2: Tracking (no Claude)
+## Milestone 2: Spatial Attention Engine
 
-- Target selection layer: nearest plausible human, position continuity, persistence, hooks for conversational target, gaze and speaking activity (later: camera identity)
-- Target lock with hysteresis: `TARGET_ACQUIRED → FOLLOWING → TEMPORARILY_LOST → REACQUIRE → RELEASED`; no switching on single bad frames
+Goal: StackChan appears to watch and follow a person naturally using radar alone.
+
+- `SpatialAttention` (host-testable): tracks for up to 3 targets, persistence, scoring (nearest plausible, continuity, history; later speaking activity and camera identity), hysteresis, conversational target lock
+- State machine: `NO_TARGET → TARGET_ACQUIRED → FOLLOWING → TEMPORARILY_LOST → REACQUIRING → RELEASED`; no switching on single bad frames
+- Filtering: smoothing, dead zones, velocity estimation, acceleration rejection, short-horizon prediction, servo-friendly output
 - GazeController, natural model: eyes react at 0 ms, the head starts after 100–250 ms and catches up, the eyes recentre
-- Dead zones, smoothing, velocity/acceleration limits, easing; no servo jitter on small radar noise
-- `AUTO_TRACK` becomes radar-driven; `state.tracking` becomes meaningful
-- `presence.provisional` becomes `false`
+- Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
+- `AUTO_TRACK` becomes radar-driven; `state.tracking` becomes meaningful; `presence.provisional` becomes `false`
+- Diagnostics: attention state, active track, score, age, lock, filtered/predicted position, velocity, gaze and head targets
+- Host tests: moving/stationary person, disappearance/reappearance, crossing targets, nearer distractor, jitter, dropouts
 
-## Milestone 3: Procedural face
+## Milestone 3: Procedural Face and Local Life
 
 - FaceEngine (parametric eyes, pupils, lids, brows, mouth) replaces StatusView (the debug view moves to a touch-toggled overlay)
 - BlinkEngine (normal, slow, double, asymmetric, sleepy; controlled randomness)
 - Gaze on the face: micro-saccades, glances, thinking gaze, look-away and return
 - ExpressionMixer with continuous emotion parameters and per-parameter transition times
-- IdleBehaviour: subtle life, sleepy state, wake-up on approach
-- Local demo mode cycling smoothly through expressions
+- IdleBehaviour: subtle life, sleepy state, wake-up on approach; no obvious loops
 - Protocol: `emotion` message
+- **Expressiveness goal:** clearly more expressive eyes than existing StackChan faces (not two static circles):
+  - each eye has its own shape: upper and lower lids as curves, lid tilt (angry, sad, sceptical), squint, and happy "^ ^" arcs
+  - pupils: size (interest, surprise), specular highlights, independent convergence
+  - animation principles: anticipation, overshoot and settle (spring dynamics), squash and stretch on blinks and surprise
+  - eyes counter-rotate briefly while the head turns, then recentre (ties into the M2 gaze/head model)
+  - emotion changes blink rate, saccade frequency and lid tension, not just a pose swap
+  - optional brows or upper-lid shapes for fine emotions
+- Rendering: double-buffered sprites at ≥ 30 fps on the CoreS3, with anti-aliased shapes
+- Desktop face simulator: build FaceEngine for the Mac (M5GFX/LovyanGFX SDL panel) so expressions can be tuned without flashing, plus an expression gallery for review
+- Acceptance: with no Pi conversation active, StackChan still looks awake and attentive
 
-## Milestone 4: Raspberry Pi bridge (mostly done in M1)
+## Milestone 4: Raspberry Pi Speech Foundation
 
-- CLI grows `emotion <name|params>`, `gesture <name>`
-- Pi-side telemetry views (status, latency)
-- systemd service for headless operation
+- Audio routing abstraction: Pi mic + Pi speaker, StackChan mic + speaker, or mixed
+- Capture, VAD, speech start/end, silence thresholds, noise handling
+- Low-latency STT with partial transcripts and latency marks
+- Listening / hearing / processing states pushed to StackChan immediately
+- TTS abstraction: chunked/streaming output, cancellation, queueing, voice config (test phrases, no Claude yet)
 
-## Milestone 5: Speech
+## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment
 
-- Audio routing per config (Pi mic and speaker by default; StackChan options)
-- VAD, streaming STT with partials, listening and speaking states
-- TTS with sentence-level chunking and queued playback
-- Lip-sync via the `mouth` amplitude/viseme stream; `speech` start/stop
-- Latency marks for every pipeline stage
+- Choose the final mic/speaker route after measuring latency, quality, echo, complexity and CoreS3 load
+- LipSync level 1 (amplitude envelope) and level 2 (visemes/phonemes, if the TTS provides timing)
+- Coordinate mouth, blinks, gaze, small head movement and expression during speech
+- Barge-in foundation: stop TTS and mouth, switch to listening, reset the pipeline cleanly
 
-## Milestone 6: Claude
+## Milestone 6: Claude Conversational Brain
 
-- Anthropic API streaming client; model from configuration (`CLAUDE_MODEL`)
-- Personality from `config/personality.yaml`; conversational context
-- Emotion/gesture metadata extraction that never delays speech (see ARCHITECTURE.md)
+- Anthropic API streaming client; model from configuration (`CLAUDE_MODEL`); retry, timeout, cancellation
+- Personality from `config/personality.yaml`; conversation context and token management
+- Emotion/gesture metadata that never delays speech (see ARCHITECTURE.md)
+- CLI grows `emotion <name|params>` and `gesture <name>`
 
-## Milestone 7: Streaming response
+## Milestone 7: Streaming, Latency Optimization and Emotional Synchronization
 
-- Overlap STT → Claude → TTS → playback → face, guided by the latency logs
-- Speak on the first natural phrase; interruption-safe queues
+- Overlap STT → Claude → phrase chunking → TTS → playback → face, guided by JSONL latency traces
+- Phrase-level emotion timing (no reactions arriving after their phrase), thinking and uncertainty cues
+- GestureEngine: nods, shakes, tilts, recoil, lean-in, look-away/return as offsets on the attention base pose
 
-## Milestone 8: Personality
+## Milestone 8: Personality, Memory and Contextual Behavior
 
-- Richer emotions, contextual gestures (GestureEngine offsets), conversational gaze
-- Barge-in / interruption handling, idle personality
-- Memory: conversation, summaries, persistent facts (vector search optional)
+- Configurable personality (style, verbosity, humor, expressiveness, gesture intensity, idle activity, voice)
+- Memory layers (conversation, summaries, preferences, people, facts), selectively retrieved
+- Slowly decaying emotional state owned by StackChan/Pi; Claude only influences it
+- Contextual behavior: return after absence, quieting after inactivity, reacting to interruption
 
-## Later (only after the core platform is stable)
+## Milestone 9: Camera, Face Detection and Identity Fusion
 
-StackChan camera · face detection and recognition · speaker and user identification ·
-visual context and object recognition · multimodal Claude requests · MCP tools ·
-calendar · weather · home automation and smart-home status · optional raw radar
+- CoreS3 camera: face detection and location, optional recognition, visual presence confirmation
+- Fuse radar, camera, target continuity, conversation state and speaking activity; radar stays primary
+- Identity model with explicit uncertainty (unknown, known, active speaker, conversational partner)
+
+## Milestone 10: Speaker Identification and Multimodal Conversation
+
+- Speaking-activity and speaker-identification cues feed target selection
+- Selected images sent to Claude only on explicit triggers; no continuous camera streaming to the cloud
+
+## Milestone 11: Tools, MCP and Smart-Home Integration
+
+- Tool execution on the Pi: MCP, Home Assistant/HomeKit, calendar, reminders, weather, timers, music
+- StackChan shows thinking / working / success / failure; tools never block local animation
+
+## Milestone 12: Polish, Reliability and Deployment
+
+- systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
+- Automated Pi setup, firmware build/upload/OTA, configuration backup
+- Health, version, latency, radar, network, audio and Claude status in one diagnostics view
+- Runtime configuration for personality and services without recompiling firmware
+
+## Later (optional)
+
+Additional sensors · touch interaction · wake word · local fallback commands and offline mode ·
+multiple StackChan units · room-to-room presence · object recognition · optional raw radar
 telemetry mode.

@@ -2,29 +2,16 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Firmware: Build (root)",
-      "type": "shell",
-      "command": "pio run -e cores3",
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": ["$platformio"]
-    },
-    {
       "label": "Firmware: Build",
       "type": "shell",
       "command": "pio run -d stackchan-firmware -e cores3",
-      "group": { "kind": "build" },
+      "group": { "kind": "build", "isDefault": true },
       "problemMatcher": ["$platformio"]
     },
     {
       "label": "Firmware: Upload (USB)",
       "type": "shell",
       "command": "pio run -d stackchan-firmware -e cores3 -t upload",
-      "problemMatcher": ["$platformio"]
-    },
-    {
-      "label": "Firmware: Upload (USB, root)",
-      "type": "shell",
-      "command": "pio run -e cores3 -t upload",
       "problemMatcher": ["$platformio"]
     },
     {
@@ -45,13 +32,6 @@
       "label": "Firmware: Unit Tests (native)",
       "type": "shell",
       "command": "pio test -d stackchan-firmware -e native",
-      "group": "test",
-      "problemMatcher": ["$platformio"]
-    },
-    {
-      "label": "Firmware: Unit Tests (native, root)",
-      "type": "shell",
-      "command": "pio test -e native",
       "group": "test",
       "problemMatcher": ["$platformio"]
     },
