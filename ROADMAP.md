@@ -21,7 +21,17 @@ on real hardware.
 - [x] Simulated StackChan for development without hardware
 - [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit
 
-## Milestone 2: Spatial Attention Engine
+## Milestone 1.1: StackChan device console
+
+A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").
+
+- `esp_http_server` in the core-0 network task, with a connection limit and a password
+- Access-point fallback with a captive Wi-Fi setup page; settings in NVS (Wi-Fi, Pi host, radar sign, rates, brightness)
+- Pages: dashboard, live radar plot, live logs (PSRAM ring buffer, filters, download), diagnostics, calibration, OTA upload
+- Optional batched log persistence to microSD, which must not cause face frame drops
+- Gzipped assets in a LittleFS partition; no external resources
+- Acceptance: with the Pi switched off, the StackChan can be set up, calibrated and debugged from a phone browser
+
 
 Goal: StackChan appears to watch and follow a person naturally using radar alone.
 
@@ -109,6 +119,7 @@ Goal: StackChan appears to watch and follow a person naturally using radar alone
 - systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup
 - Health, version, latency, radar, network, audio and Claude status in one diagnostics view
+- Pi companion website: transcripts and camera images (download, delete, retention), settings, logs and latency dashboards; grown gradually from M4 (logs/latency), M6–M8 (transcripts, memory) and M9 (images)
 - Runtime configuration for personality and services without recompiling firmware
 
 ## Later (optional)

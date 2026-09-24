@@ -5,6 +5,20 @@
 [![Status](https://img.shields.io/badge/Status-Milestone%201-blue)](ROADMAP.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
+## Why this project exists
+
+This project began as a personal engineering challenge while I was undergoing
+treatment for acute myeloid leukemia (AML). During an extended hospital stay I
+wanted to continue learning, solving problems and building something real: work
+I could pick up and put down around treatment, and that would still be there
+when I came back to it.
+
+Engineering has always been one of the ways I make sense of complex problems,
+and this project became an opportunity to keep learning while facing a very
+different kind of challenge.
+
+## What it is
+
 An expressive desktop companion built on the M5Stack StackChan. It tracks you
 with a 24 GHz radar, turns its eyes and head toward you, listens, talks through
 Claude, and shows emotion on a procedural face. It is designed to feel alive
@@ -19,7 +33,7 @@ even while it is thinking.
 
 > **Status: Milestone 1 (hardware foundation).** The firmware builds and the host-side tests are in place, but nothing has been verified on physical hardware yet. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist).
 
-## Why this project exists
+## Design approach
 
 This repo combines a compact robot body with a local AI control layer:
 

@@ -186,6 +186,55 @@ immediately** and carry behaviour metadata separately:
 
 The final choice will be made in M6 after measuring TTFT with each approach.
 
+## Web interfaces
+
+There are two web interfaces with different jobs. Neither depends on the internet: no cloud, no CDNs,
+and no external fonts or scripts. Both are reachable only on the local network and require a password.
+
+### StackChan device console (standalone)
+
+The StackChan has its own full debug and settings website. It works with **no Pi, no router and no
+internet**: if Wi-Fi fails, it starts its own access point with a captive setup page.
+
+| Page | Content |
+|---|---|
+| Dashboard | Wi-Fi, IP, RSSI, Pi link and RTT, uptime, free heap/PSRAM, firmware version, motion owner |
+| Radar | Live top-down plot of all 3 targets, frame rate, valid/invalid frames, resyncs, active target |
+| Logs | Live log stream with level and module filters, pause/search, download as a text file |
+| Diagnostics | Loop and task timing, core load, WebSocket counters, servo state, protocol message counts |
+| Settings | Wi-Fi, Pi host/port, radar X sign, brightness, telemetry rates; export/import as JSON; factory reset |
+| Calibration | Head neutral pose and soft limits with live jog buttons; later: face/eye tuning parameters |
+| Firmware | Firmware upload (OTA) and reboot |
+
+Design rules:
+- **Never slows the real-time path.** The HTTP server runs in the core-0 network task at low priority, with a
+  small connection limit (2–3 clients). Live views are rate-limited snapshots, the same `state`/`diag`/`presence`
+  data the Pi receives, encoded by the same `Protocol` library, so no logic is duplicated.
+- **Self-contained assets:** HTML, CSS and JS are gzipped and stored in flash (LittleFS partition), so the
+  pages load with no outside connection.
+- **Logs:** a ring buffer in PSRAM (for example 256 KB), fed by the ESP-IDF log hook and served live over a
+  WebSocket. Optional persistence to the microSD card is written in **batched, rate-limited bursts**, because the
+  SD card shares the SPI bus with the display (G35–G37) and must not cause dropped face frames.
+- **Settings in NVS:** every value is validated and clamped by the firmware (the same limits as `Config.h`).
+  Safe values apply live; others take effect on reboot. `Config.h` provides the defaults, and NVS overrides them.
+  This also removes the need to compile Wi-Fi credentials into the firmware.
+- **Server:** ESP-IDF's built-in `esp_http_server` (it has its own task and supports WebSockets), so no extra
+  web framework is needed.
+
+### Pi companion website
+
+The Pi hosts the richer site for everything that needs storage and history:
+- conversation transcripts and camera images, with download, delete and automatic retention limits;
+- personality, voice, Claude model and audio routing settings;
+- service logs and latency dashboards (from the JSONL traces);
+- later, a memory browser.
+
+Conversations and images are stored on the Pi, not on the StackChan's SD card, because of the shared SPI bus
+and because memory belongs to the Pi layer. The Pi site links to the device console for device-level details.
+
+**Privacy:** everything stays on the local network, behind a password. A visible face cue shows whenever the
+camera captures an image.
+
 ## Audio routing
 
 Audio is configurable (`audio.input` / `audio.output`: `pi` | `stackchan`). See HARDWARE.md for the three options. Lip-sync always uses a

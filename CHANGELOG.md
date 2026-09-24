@@ -16,6 +16,8 @@ Protocol changes are always listed explicitly.
 - HARDWARE: detailed LD2450 wiring (PORT.C location on the head with official images, LD2450 socket/header pinout and pitches, connector mismatch, wire-by-wire mapping, cable routing across the servo joints).
 - HARDWARE: our LD2450 V1.1 unit's supplied cable, verified from the silkscreen (black = 5V, red = RX, white = TX, yellow = GND; 2.54 mm female Dupont ends), with photos in `docs/wiring/`, a full colour-to-colour wiring table and bring-up step 0.
 - Docs: recommend Seeed Studio Grove cables (with purchase links) for all CoreS3 port connections: LD2450 cable choice and assembly steps (HARDWARE), physical interconnects section (ARCHITECTURE), cable row and wiring warning (README).
+- README opens with the story of why the project exists; the former technical section is now "Design approach".
+- ARCHITECTURE "Web interfaces": standalone StackChan device console (logs, settings, calibration, OTA; works without the Pi or internet) and the Pi companion website (transcripts, images, settings). ROADMAP gains Milestone 1.1 for the device console.
 
 ### Fixed
 - README PlatformIO badge URL (shields.io returned "badge not found"); added a license badge.
