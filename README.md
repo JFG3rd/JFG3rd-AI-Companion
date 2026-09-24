@@ -31,7 +31,7 @@ even while it is thinking.
 - **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
 
-> **Status: Milestone 1 (hardware foundation).** The firmware builds and the host-side tests are in place, but nothing has been verified on physical hardware yet. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist).
+> **Status: Milestone 1 bring-up in progress.** Firmware, Wi-Fi, the device portal, and the Pi WebSocket link are verified on the physical unit. The LD2450 wiring and servo/radar tests remain pending. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
 
 ## Design approach
 
@@ -68,7 +68,7 @@ LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄�
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.md](PROTOCOL.md) for the messages.
 
-## Current capabilities (Milestone 1, hardware unverified)
+## Current capabilities (Milestone 1 bring-up in progress)
 
 - **LD2450 parsing:** frames decoded on the StackChan (all 3 targets), with diagnostics for frame rate, valid and invalid frames, resyncs, and frame age.
 - **Status screen:** Wi-Fi, IP, Pi link and RTT, radar health, and the active target, plus a top-down plot of all targets.
@@ -162,7 +162,8 @@ docs/                 plan/ (master plan, M1 brief), diagrams/, wiring/, screens
 ## Documentation
 
 [ARCHITECTURE.md](ARCHITECTURE.md) · [HARDWARE.md](HARDWARE.md) ·
-[PROTOCOL.md](PROTOCOL.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
+[PROTOCOL.md](PROTOCOL.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) ·
+[UsersManual.md](UsersManual.md)
 
 Planning documents: [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md) · [Milestone 1 brief](docs/plan/StackChan_AI_Companion_Milestone1_Claude_Code_Prompt.md)
 

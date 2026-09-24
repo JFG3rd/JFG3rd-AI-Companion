@@ -1,9 +1,9 @@
 # Hardware
 
-> **Verification status:** everything below comes from M5Stack documentation and
-> from reading the pinned library source. **None of it has been physically
-> tested yet.** Items marked **UNVERIFIED** must be confirmed during hardware
-> bring-up (see the [bring-up checklist](#hardware-bring-up-checklist)).
+> **Verification status:** hardware facts below come from M5Stack documentation
+> and the pinned library source. The bring-up log records what has now been
+> verified on the physical unit. Items marked **UNVERIFIED** or **PENDING** still
+> require confirmation (see the [bring-up checklist](#hardware-bring-up-checklist)).
 
 ## Components
 
@@ -347,6 +347,9 @@ Results recorded during bring-up. Items here are **VERIFIED** on this physical u
 | 2026-09-24 | Display / StatusView (step 2) | ✅ VERIFIED. Status text, colours and radar plot render correctly. `AUTO_TRACK`, `hd hold (limp)`. |
 | 2026-09-24 | USB power draw | 5.1 V / 0.6 A (about 3 W) while idle with the display on, probably including battery charging. |
 | 2026-09-24 | Main loop without Wi-Fi/radar | ✅ Runs. `radar NO_DATA` every 5 s. Wi-Fi retries with placeholder credentials (`NO_AP_FOUND`), as expected. |
+| 2026-09-24 | Wi-Fi and device portal | ✅ VERIFIED. StackChan connected at `<stackchan-ip>`; portal reports Wi-Fi and RSSI. The portal had to start after Wi-Fi initialization to avoid a FreeRTOS queue assertion. |
+| 2026-09-24 | Raspberry Pi WebSocket link | ✅ VERIFIED. Pi `<pi-ip>` runs `pi-companion`; portal reports `Pi link: Connected`. The Pi clock required correction before HTTPS package installation. |
+| 2026-09-24 | LD2450 wiring | **PENDING.** Radar is not connected yet; current firmware correctly reports `RADAR NO_DATA`. |
 
 > ⚠️ **Never run a full flash erase** (`pio run -t erase`, or "Erase" in M5Burner). It wipes the NVS partition,
 > including the factory servo zero calibration above, and the BSP falls back to its defaults (pitch would be

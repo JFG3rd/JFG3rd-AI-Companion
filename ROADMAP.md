@@ -4,7 +4,7 @@ Incremental milestones, mirroring the [complete project plan](docs/plan/StackCha
 hardware check. Items are not started until the previous milestone is stable
 on real hardware.
 
-## Milestone 1: Hardware foundation (software complete, hardware UNVERIFIED)
+## Milestone 1: Hardware foundation (network verified, radar pending)
 
 - [x] PlatformIO StackChan project builds (`cores3`, `native`, `cores3_ota`)
 - [x] StackChan-BSP integration pinned; servo facts documented (HARDWARE.md)
@@ -20,12 +20,14 @@ on real hardware.
 - [x] Latency instrumentation (JSONL, p50/p95), link RTT live
 - [x] Simulated StackChan for development without hardware
 - [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit
+- [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified
+- [ ] LD2450 wiring and radar data verified
 
 ## Milestone 1.1: StackChan device console
 
 A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").
 
-- `esp_http_server` in the core-0 network task, with a connection limit and a password
+- Arduino `WebServer` portal starts after Wi-Fi initialization; expand it only after the read-only portal is stable
 - Fix: don't call `WiFi.reconnect()` while the driver's auto-reconnect is already retrying (logs `sta is connecting, return error`); spaced-out Wi-Fi retries
 - Access-point fallback with a captive Wi-Fi setup page; settings in NVS (Wi-Fi, Pi host, radar sign, rates, brightness)
 - Pages: dashboard, live radar plot, live logs (PSRAM ring buffer, filters, download), diagnostics, calibration, OTA upload

@@ -1,0 +1,269 @@
+# StackChan AI Companion User Manual
+
+This manual covers the current Milestone 1 bring-up state for the M5Stack
+StackChan/CoreS3, Raspberry Pi 5, and the local device portal.
+
+## Current State
+
+Verified on the working unit:
+
+- CoreS3 firmware builds and flashes over USB.
+- StackChan boots without the reboot loop caused by the early web-server start.
+- Wi-Fi connects and the device portal is available.
+- Raspberry Pi WebSocket connectivity works.
+- Servo zero calibration survives normal firmware uploads.
+
+Not yet completed:
+
+- LD2450 wiring and radar data validation.
+- Servo direction and motion checks.
+- Radar target geometry and tracking.
+- Persistent Wi-Fi provisioning from the web portal.
+
+## Network Layout
+
+The current working addresses are:
+
+| Device | Address | Purpose |
+|---|---|---|
+| StackChan | `<stackchan-ip>` | Firmware, portal, WebSocket client |
+| Raspberry Pi | `<pi-ip>` | Companion WebSocket server |
+| Pi home network | `<home-network>` | Pi internet access |
+| Pi home gateway | `<home-gateway>` | Internet default route |
+
+The StackChan and Pi must be able to reach each other on `192.168.10.x`.
+The Pi's default route should remain on its home network, `<home-gateway>`,
+unless the network is deliberately reconfigured.
+
+## First-Time Pi Setup
+
+The Pi must have internet access temporarily to download Python packages.
+Its system clock must also be correct or HTTPS certificate checks will fail.
+
+### Check the Pi clock and routes
+
+From a Mac terminal:
+
+```bash
+ssh jessegreene@<pi-ip>
+```
+
+On the Pi:
+
+```bash
+date
+ip route
+```
+
+The date must be current. The normal default route should use the home router:
+
+```text
+default via <home-gateway>
+```
+
+If the Pi clock is wrong, enable time synchronization:
+
+```bash
+sudo timedatectl set-ntp true
+sudo systemctl restart systemd-timesyncd
+date
+```
+
+If NTP cannot reach the internet, set the time temporarily from the Mac:
+
+```bash
+exit
+ssh -t jessegreene@<pi-ip> \
+"sudo date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'"
+```
+
+### Deploy and install
+
+From the repository root on the Mac:
+
+```bash
+tools/deploy_pi.sh jessegreene@<pi-ip> stackchan-ai-companion
+ssh -t jessegreene@<pi-ip> \
+  'cd ~/stackchan-ai-companion && tools/pi_setup.sh'
+```
+
+The setup creates `pi-companion/.venv` on the Pi. Do not try to activate the
+Mac path from the Pi, and do not expect the Pi virtual environment to exist on
+the Mac.
+
+### Start the backend
+
+Keep this SSH session open:
+
+```bash
+ssh -t jessegreene@<pi-ip> \
+  'cd ~/stackchan-ai-companion/pi-companion && .venv/bin/companion'
+```
+
+Expected output includes:
+
+```text
+pi-companion 0.1.0
+waiting for StackChan on ws://0.0.0.0:8765/stackchan
+pi-companion console - type 'help'
+```
+
+Available console commands:
+
+```text
+status
+ping
+diag
+look 0.3 -0.1
+head 15 8 0.4
+auto
+selftest
+latency
+quit
+```
+
+## Firmware Setup
+
+From the Mac repository root:
+
+```bash
+cd "/path/to/stackchan-ai-companion"
+cp stackchan-firmware/include/secrets.example.h stackchan-firmware/include/secrets.h
+```
+
+Edit the gitignored `stackchan-firmware/include/secrets.h` and set:
+
+```cpp
+#define WIFI_SSID "your-network"
+#define WIFI_PASSWORD "your-password"
+#define PI_HOST "<pi-ip>"
+#define PI_PORT 8765
+#define OTA_PASSWORD "your-ota-password"
+```
+
+Build and upload over USB:
+
+```bash
+pio run -d stackchan-firmware -e cores3
+pio run -d stackchan-firmware -e cores3 -t upload
+pio device monitor -d stackchan-firmware -e cores3
+```
+
+Normal uploads do not erase NVS and preserve the factory servo calibration.
+
+## Device Portal
+
+Once Wi-Fi is connected, open:
+
+```text
+http://<stackchan-ip>/
+```
+
+The portal reports:
+
+- device identity
+- firmware version
+- Wi-Fi state
+- IP address
+- RSSI
+- Pi WebSocket state
+
+The portal is currently read-only. Wi-Fi credentials remain in `secrets.h`.
+
+## Bring-Up Order
+
+Do these in order:
+
+1. Flash the firmware over USB.
+2. Confirm the display is stable and the boot log has no assertion or reset loop.
+3. Confirm Wi-Fi and open the device portal.
+4. Start the Pi backend and confirm `Pi link: Connected`.
+5. With power off, wire the LD2450 using the mapping in `HARDWARE.md`.
+6. Power the radar and check for `RADAR OK` and rising valid-frame counts.
+7. Test servo direction with `head` commands while keeping fingers clear.
+8. Test `look`, `auto`, `selftest`, and link recovery.
+
+## Watchouts and Lessons Learned
+
+### Use the correct Pi address
+
+The firmware initially pointed to an old Pi address. The current Pi address is
+`<pi-ip>`. A connected Wi-Fi status does not guarantee a connected Pi
+link; check `PI_HOST` in the local, gitignored `secrets.h`.
+
+### The Pi has two networks
+
+The Pi currently has both `<pi-ip>` and `<home-network>`. The first is
+for the StackChan network. The second is the home network and should provide the
+internet default route. Do not replace the home default gateway casually.
+
+### Certificate errors usually mean the Pi clock is wrong
+
+The error:
+
+```text
+certificate verify failed: certificate is not yet valid
+```
+
+was caused by the Pi clock being in January while the current date was in
+September. Fix the clock. Do not disable TLS verification or use insecure
+`pip` options.
+
+### SSH prompts may be hidden
+
+If a tool-created SSH terminal is not visible, cancel it and run the command in
+a visible VS Code `zsh` terminal. Passwords should be typed directly into the
+terminal and never committed or pasted into project files.
+
+### Do not erase flash casually
+
+Never run:
+
+```bash
+pio run -t erase
+```
+
+and do not use a full erase option in M5Burner. Full erase removes NVS data,
+including the factory servo zero values. Normal upload and OTA operations are
+safe.
+
+### The web server must start after Wi-Fi
+
+Starting the Arduino HTTP server before the Wi-Fi task initialized caused a
+FreeRTOS `xQueueSemaphoreTake` assertion and a visible reboot loop. The current
+portal starts lazily after Wi-Fi reports connected. Do not move server startup
+back into the earliest boot path.
+
+### The radar cable is not colour-compatible
+
+The supplied LD2450 cable is not Grove-colour-coded:
+
+- black = radar 5 V
+- red = radar RX
+- white = radar TX
+- yellow = radar GND
+
+Connect by labelled function, not matching colours. The complete crossover and
+power mapping is in `HARDWARE.md`. The radar is intentionally not connected yet.
+
+## Pi Software Cleanup
+
+Do not remove arbitrary Raspberry Pi packages or services. First inventory the
+machine:
+
+```bash
+systemctl --type=service --state=running
+systemctl list-unit-files --state=enabled
+ps aux --sort=-%mem | head -30
+docker ps -a
+```
+
+The only project process required for the current milestone is:
+
+```text
+pi-companion -> .venv/bin/companion
+```
+
+Do not remove networking, SSH, time synchronization, Docker, or Raspberry Pi
+hardware services until their purpose is known. Review the inventory before
+stopping or uninstalling anything unrelated to this project.
