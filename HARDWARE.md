@@ -333,6 +333,33 @@ local playback instead.
 - The LD2450's radar face must not be covered by metal. Mount it upright, facing the user, as close to the head as practical.
 - `include/secrets.h` holds Wi-Fi and OTA credentials. It's gitignored; never commit it.
 
+## Bring-up log (our unit)
+
+Results recorded during bring-up. Items here are **VERIFIED** on this physical unit.
+
+| Date | Item | Result |
+|---|---|---|
+| 2026-09-24 | USB flash (step 1) | ✅ VERIFIED. esptool detects ESP32-S3 (QFN56) rev v0.2, 16 MB flash, USB-Serial/JTAG on `/dev/cu.usbmodem…` (VID:PID 303A:1001). Upload succeeds at 921600 baud. |
+| 2026-09-24 | Board detection | ✅ VERIFIED. M5Unified reports `board=27` = `board_M5StackChan`. |
+| 2026-09-24 | PORT.C 5 V output | ✅ VERIFIED in software: log shows `ext5V(port)=on` on USB power. Still measure it with a multimeter at step 8. |
+| 2026-09-24 | Device identity | `stackchan-d4d44d` (MAC 80:45:6b:4d:d4:d4). Battery 4.16 V at boot. |
+| 2026-09-24 | Servo zero calibration | ✅ Factory calibration present in NVS: **yaw (ID 1) = 463**, **pitch (ID 2) = 608** (BSP defaults: 460 / 620). It survives normal flashing. |
+| 2026-09-24 | Display / StatusView (step 2) | ✅ VERIFIED. Status text, colours and radar plot render correctly. `AUTO_TRACK`, `hd hold (limp)`. |
+| 2026-09-24 | USB power draw | 5.1 V / 0.6 A (about 3 W) while idle with the display on, probably including battery charging. |
+| 2026-09-24 | Main loop without Wi-Fi/radar | ✅ Runs. `radar NO_DATA` every 5 s. Wi-Fi retries with placeholder credentials (`NO_AP_FOUND`), as expected. |
+
+> ⚠️ **Never run a full flash erase** (`pio run -t erase`, or "Erase" in M5Burner). It wipes the NVS partition,
+> including the factory servo zero calibration above, and the BSP falls back to its defaults (pitch would be
+> about 12 steps × 0.3125° ≈ 3.75° off). Normal uploads (`-t upload` and OTA) do not touch NVS. If the
+> values are ever lost, restore them to the numbers in this table.
+
+Known StatusView issue (fix before radar step 10): targets more than about 2 m to the side fall outside the
+narrow plot and disappear. They should be pinned to the plot edge instead.
+
+Known firmware issue (to fix in Milestone 1.1): while Wi-Fi is down, `WebSocketBridge` calls `WiFi.reconnect()`
+every 15 s on top of the ESP32 driver's own automatic retry. The overlap logs a harmless
+`E wifi:sta is connecting, return error`.
+
 ## Hardware bring-up checklist
 
 Do these in order. Each step builds on the previous one. Record the results and

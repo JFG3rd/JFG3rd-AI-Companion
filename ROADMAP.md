@@ -26,6 +26,7 @@ on real hardware.
 A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").
 
 - `esp_http_server` in the core-0 network task, with a connection limit and a password
+- Fix: don't call `WiFi.reconnect()` while the driver's auto-reconnect is already retrying (logs `sta is connecting, return error`); spaced-out Wi-Fi retries
 - Access-point fallback with a captive Wi-Fi setup page; settings in NVS (Wi-Fi, Pi host, radar sign, rates, brightness)
 - Pages: dashboard, live radar plot, live logs (PSRAM ring buffer, filters, download), diagnostics, calibration, OTA upload
 - Optional batched log persistence to microSD, which must not cause face frame drops

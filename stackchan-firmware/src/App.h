@@ -12,6 +12,7 @@
 #include "RateLimiter.h"
 #include "StackChanHeadActuator.h"
 #include "StatusView.h"
+#include "WebPortal.h"
 #include "WebSocketBridge.h"
 
 class App {
@@ -42,6 +43,7 @@ private:
     MotionController _motion;
     GazeController _gaze;
     WebSocketBridge _bridge;
+    WebPortal _portal;
     StatusView _view;
 
     RateLimiter _rate_radar_read;

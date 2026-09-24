@@ -75,6 +75,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Link to the Pi:** WebSocket client with exponential backoff, and presence telemetry at 5 Hz when occupied and 1 Hz when empty.
 - **Head control:** single-owner motion (`AUTO_TRACK` / `MANUAL_GAZE` / `MANUAL_HEAD` / `CALIBRATION`). Servos stay still at boot, and the self-test runs only on command.
 - **OTA updates:** over Wi-Fi via ArduinoOTA.
+- **Device portal:** a lightweight local status page at `http://<stackchan-ip>/`, styled from the imported web interface. It reports firmware, Wi-Fi, IP, RSSI, and Pi WebSocket state.
 - **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`) and latency logging to JSONL.
 - **Simulator:** a simulated StackChan for working without hardware.
 
@@ -96,6 +97,11 @@ pio run -e cores3 -t upload                         # flash over USB (use the bo
 pio device monitor -e cores3                        # serial log
 pio test -e native                                  # host unit tests, no hardware needed
 ```
+
+After the firmware joins Wi-Fi, open `http://<stackchan-ip>/` in a browser to
+view the local device portal. The current portal is read-only; Wi-Fi credentials
+remain in the gitignored `include/secrets.h` file until persistent provisioning
+is implemented for this firmware.
 
 OTA, after one USB flash with `OTA_PASSWORD` set:
 

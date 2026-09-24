@@ -100,6 +100,7 @@ void App::begin()
     bc.task_stack            = config::NET_TASK_STACK;
     bc.task_priority         = config::NET_TASK_PRIORITY;
     _bridge.begin(bc);
+    _portal.begin(_device_id, config::FIRMWARE_VERSION);
 
 #if BOOT_SERVO_SELF_TEST
     ESP_LOGW(TAG, "BOOT_SERVO_SELF_TEST=1: running servo self-test");
@@ -115,6 +116,7 @@ void App::tick()
 
     handleOta(now);
     handleNetworkEvents(now);
+    _portal.tick(_bridge);
 
     if (_rate_radar_read.due(now)) {
         _radar.poll(now);
