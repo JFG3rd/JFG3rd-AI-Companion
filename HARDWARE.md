@@ -347,8 +347,8 @@ Results recorded during bring-up. Items here are **VERIFIED** on this physical u
 | 2026-09-24 | Display / StatusView (step 2) | ✅ VERIFIED. Status text, colours and radar plot render correctly. `AUTO_TRACK`, `hd hold (limp)`. |
 | 2026-09-24 | USB power draw | 5.1 V / 0.6 A (about 3 W) while idle with the display on, probably including battery charging. |
 | 2026-09-24 | Main loop without Wi-Fi/radar | ✅ Runs. `radar NO_DATA` every 5 s. Wi-Fi retries with placeholder credentials (`NO_AP_FOUND`), as expected. |
-| 2026-09-24 | Wi-Fi and device portal | ✅ VERIFIED. StackChan connected at `<stackchan-ip>`; portal reports Wi-Fi and RSSI. The portal had to start after Wi-Fi initialization to avoid a FreeRTOS queue assertion. |
-| 2026-09-24 | Raspberry Pi WebSocket link | ✅ VERIFIED. Pi `<pi-ip>` runs `pi-companion`; portal reports `Pi link: Connected`. The Pi clock required correction before HTTPS package installation. |
+| 2026-09-24 | Wi-Fi and device portal | ✅ VERIFIED. StackChan connected on the private LAN; portal reports Wi-Fi and RSSI. The portal had to start after Wi-Fi initialization to avoid a FreeRTOS queue assertion. |
+| 2026-09-24 | Raspberry Pi WebSocket link | ✅ VERIFIED. The Pi runs `pi-companion`; portal reports `Pi link: Connected`. The Pi clock required correction before HTTPS package installation. |
 | 2026-09-24 | LD2450 wiring | **PENDING.** Radar is not connected yet; current firmware correctly reports `RADAR NO_DATA`. |
 
 > ⚠️ **Never run a full flash erase** (`pio run -t erase`, or "Erase" in M5Burner). It wipes the NVS partition,

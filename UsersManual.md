@@ -22,7 +22,8 @@ Not yet completed:
 
 ## Network Layout
 
-The current working addresses are:
+Use the addresses assigned by your own network. Do not publish them in the
+repository.
 
 | Device | Address | Purpose |
 |---|---|---|
@@ -31,9 +32,9 @@ The current working addresses are:
 | Pi home network | `<home-network>` | Pi internet access |
 | Pi home gateway | `<home-gateway>` | Internet default route |
 
-The StackChan and Pi must be able to reach each other on `192.168.10.x`.
-The Pi's default route should remain on its home network, `<home-gateway>`,
-unless the network is deliberately reconfigured.
+The StackChan and Pi must be able to reach each other on the private device
+LAN. The Pi's default route should remain on its normal home network unless the
+network is deliberately reconfigured.
 
 ## First-Time Pi Setup
 
@@ -45,7 +46,7 @@ Its system clock must also be correct or HTTPS certificate checks will fail.
 From a Mac terminal:
 
 ```bash
-ssh jessegreene@<pi-ip>
+ssh <pi-user>@<pi-ip>
 ```
 
 On the Pi:
@@ -73,7 +74,7 @@ If NTP cannot reach the internet, set the time temporarily from the Mac:
 
 ```bash
 exit
-ssh -t jessegreene@<pi-ip> \
+ssh -t <pi-user>@<pi-ip> \
 "sudo date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'"
 ```
 
@@ -82,8 +83,8 @@ ssh -t jessegreene@<pi-ip> \
 From the repository root on the Mac:
 
 ```bash
-tools/deploy_pi.sh jessegreene@<pi-ip> stackchan-ai-companion
-ssh -t jessegreene@<pi-ip> \
+tools/deploy_pi.sh <pi-user>@<pi-ip> stackchan-ai-companion
+ssh -t <pi-user>@<pi-ip> \
   'cd ~/stackchan-ai-companion && tools/pi_setup.sh'
 ```
 
@@ -96,7 +97,7 @@ the Mac.
 Keep this SSH session open:
 
 ```bash
-ssh -t jessegreene@<pi-ip> \
+ssh -t <pi-user>@<pi-ip> \
   'cd ~/stackchan-ai-companion/pi-companion && .venv/bin/companion'
 ```
 
@@ -187,15 +188,15 @@ Do these in order:
 
 ### Use the correct Pi address
 
-The firmware initially pointed to an old Pi address. The current Pi address is
-`<pi-ip>`. A connected Wi-Fi status does not guarantee a connected Pi
-link; check `PI_HOST` in the local, gitignored `secrets.h`.
+The firmware can point to an old Pi address after a network change. A connected
+Wi-Fi status does not guarantee a connected Pi link; check `PI_HOST` in the
+local, gitignored `secrets.h`.
 
 ### The Pi has two networks
 
-The Pi currently has both `<pi-ip>` and `<home-network>`. The first is
-for the StackChan network. The second is the home network and should provide the
-internet default route. Do not replace the home default gateway casually.
+The Pi may have interfaces on both the StackChan device LAN and the home
+network. The home network should provide the internet default route. Do not
+replace the home default gateway casually.
 
 ### Certificate errors usually mean the Pi clock is wrong
 
