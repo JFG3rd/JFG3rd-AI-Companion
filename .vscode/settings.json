@@ -22,6 +22,5 @@
     "**/__pycache__": true,
     "**/.pytest_cache": true,
     "**/.ruff_cache": true
-  },
-  "cmake.sourceDirectory": "/path/to/stackchan-ai-companion/stackchan-firmware/components/web_server"
+  }
 }

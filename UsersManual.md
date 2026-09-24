@@ -128,7 +128,7 @@ quit
 From the Mac repository root:
 
 ```bash
-cd "/path/to/stackchan-ai-companion"
+cd /path/to/stackchan-ai-companion
 cp stackchan-firmware/include/secrets.example.h stackchan-firmware/include/secrets.h
 ```
 
