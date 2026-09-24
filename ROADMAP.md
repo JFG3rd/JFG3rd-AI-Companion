@@ -35,6 +35,7 @@ A standalone debug and settings website on the StackChan. It works without the P
 - Gzipped assets in a LittleFS partition; no external resources
 - Acceptance: with the Pi switched off, the StackChan can be set up, calibrated and debugged from a phone browser
 
+## Milestone 2: Spatial attention and radar tracking
 
 Goal: StackChan appears to watch and follow a person naturally using radar alone.
 
