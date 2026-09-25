@@ -111,3 +111,9 @@ async def test_live_state_and_commands(panel, fake_body):
 def test_random_password_when_none_configured(server):
     p = WebPanel(WebConfig(password=None), server, CommandRunner(server))
     assert len(p.password) >= 12
+    assert p.password.isalnum()  # nothing a copy-paste can mangle
+
+
+async def test_password_ignores_surrounding_whitespace(panel):
+    assert (await http_get(panel.port, "/", password=f" {PASSWORD} \n"))[0] == 200
+    assert (await http_get(panel.port, "/", password=PASSWORD[:-1]))[0] == 401

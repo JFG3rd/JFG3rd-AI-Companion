@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_COMMAND_BYTES = 600  # a body card is at most ~480 bytes of text
 _BLOCKED = {"quit", "help"}  # quit would stop nothing useful; help is the console's
+_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/l/I
 
 
 class WebPanel:
@@ -50,7 +51,9 @@ class WebPanel:
         self._cfg = cfg
         self._devices = devices
         self._runner = runner
-        self._password = cfg.password or secrets.token_urlsafe(9)
+        # Generated passwords are letters and digits only: easy to type, and
+        # nothing a copy-paste can mangle (a leading "-", "_" at a line end).
+        self._password = cfg.password or "".join(secrets.choice(_ALPHABET) for _ in range(12))
         self._generated = not cfg.password
         self._token = secrets.token_urlsafe(24)  # handed out by the authenticated page
         self._server: Server | None = None
@@ -94,7 +97,8 @@ class WebPanel:
             _, _, password = base64.b64decode(value[6:]).decode().partition(":")
         except ValueError:
             return False
-        return hmac.compare_digest(password.encode(), self._password.encode())
+        # Surrounding whitespace is never intended: it arrives with copy-paste.
+        return hmac.compare_digest(password.strip().encode(), self._password.strip().encode())
 
     async def _process_request(self, connection: ServerConnection, request: Request) -> Response | None:
         url = urlsplit(request.path)
