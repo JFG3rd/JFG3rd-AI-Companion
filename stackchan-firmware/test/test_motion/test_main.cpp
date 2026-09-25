@@ -247,6 +247,30 @@ void test_command_cancels_gesture_and_returns_first()
     TEST_ASSERT_TRUE(a.last.pitch_deg <= 30.0f);  // not left looking at the ceiling
 }
 
+void test_thinking_turns_toward_the_eyes_within_everyday_limits()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {0.0f, 0.0f}, 0.5f);
+    runFor(m, a, now, 200);
+    Keyframe frames[gestures::kMaxFrames];
+    const size_t n = gestures::headFrames(gestures::Gesture::Thinking, 1.0f, frames, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+    runFor(m, a, now, 1000);
+    // The thinking face looks up and to the robot's left: so does the head, ~15 degrees.
+    TEST_ASSERT_TRUE(a.last.yaw_deg <= -14.0f && a.last.yaw_deg >= -18.0f);
+    TEST_ASSERT_TRUE(a.last.pitch_deg > 0.0f && a.last.pitch_deg < 30.0f);
+    runFor(m, a, now, 6000);
+    TEST_ASSERT_FALSE(m.gestureActive());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, a.last.yaw_deg);  // back
+    // Lower intensity, smaller turn.
+    const size_t n2 = gestures::headFrames(gestures::Gesture::Thinking, 0.0f, frames, gestures::kMaxFrames);
+    TEST_ASSERT_EQUAL(n, n2);
+    TEST_ASSERT_TRUE(frames[0].offset.yaw_deg > -10.0f && frames[0].offset.yaw_deg < 0.0f);
+}
+
 void test_gesture_refused_during_selftest_and_frames_tell_the_eyes()
 {
     FakeActuator a;
@@ -278,5 +302,6 @@ int main(int, char**)
     RUN_TEST(test_everyday_limit_still_applies_outside_gestures);
     RUN_TEST(test_command_cancels_gesture_and_returns_first);
     RUN_TEST(test_gesture_refused_during_selftest_and_frames_tell_the_eyes);
+    RUN_TEST(test_thinking_turns_toward_the_eyes_within_everyday_limits);
     return UNITY_END();
 }

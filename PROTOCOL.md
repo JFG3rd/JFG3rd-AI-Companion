@@ -249,7 +249,7 @@ Semantic emotion, **broadcast** to every connected device without a `request_id`
 itself: the body animates arms, heart and colour; the head shows it on its face. It is never
 pixels or servo angles.
 - `name`: `neutral`, `happy`, `sad`, `surprised`, `curious`, `thinking`, `sleepy`, `excited`, `angry`.
-  `angry` at intensity ≥ 0.85 also plays the `tantrum` gesture on each device (both receive the same
+  `angry` at intensity ≥ 0.85 also plays the `tantrum` gesture, and `thinking` the `thinking` gesture, on each device (both receive the same
   broadcast, so they act together without the Pi coordinating them).
 - `intensity`: 0…1 (default 0.7).
 - Optional `valence` (−1…1) and `arousal` (0…1) for the continuous ExpressionMixer (M3).
@@ -265,6 +265,9 @@ is present: `ok:false, error:"busy"` when the head cannot play it now (self-test
 - `name`: `tantrum`: the head shakes "no, no, no" a few times, then looks all the way up at the ceiling
   with its eyes rolled up (the only time it goes past the everyday pitch limit), then returns to where it
   was; the body's arms jerk up and its heart flashes red.
+- `name`: `thinking`: the head turns about 15° toward where the thinking eyes look (up and to the robot's
+  left), lingers ~4 s, then comes back; within the everyday limits. The body keeps its thinking pose.
+  `emotion thinking` plays it too.
 - `intensity`: 0…1 (default 1.0 from the Pi): the size of the movements.
 - A head command arriving mid-gesture cancels it; the head returns to the start pose first.
 

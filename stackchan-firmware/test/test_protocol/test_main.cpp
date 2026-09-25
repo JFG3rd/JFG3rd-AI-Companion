@@ -116,6 +116,9 @@ void test_parse_gesture()
     Gesture g;
     TEST_ASSERT_TRUE(gestureFromString("tantrum", g));
     TEST_ASSERT_EQUAL_STRING("tantrum", toString(g));
+    TEST_ASSERT_TRUE(gestureFromString("thinking", g));
+    TEST_ASSERT_EQUAL(static_cast<int>(Gesture::Thinking), static_cast<int>(g));
+    TEST_ASSERT_EQUAL_STRING("thinking", toString(g));
     TEST_ASSERT_FALSE(gestureFromString(nullptr, g));
 }
 

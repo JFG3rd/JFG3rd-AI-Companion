@@ -300,6 +300,7 @@ def test_gesture_parsing():
 
     assert parse_command("gesture tantrum").args == ("tantrum",)
     assert parse_command("gesture tantrum 0.5").args == ("tantrum", 0.5)
+    assert parse_command("gesture thinking").args == ("thinking",)
     assert parse_command("emotion angry 0.9").args == ("angry", 0.9)
     for bad in ("gesture", "gesture wave", "gesture tantrum 2", "gesture tantrum x"):
         with pytest.raises(CommandError):

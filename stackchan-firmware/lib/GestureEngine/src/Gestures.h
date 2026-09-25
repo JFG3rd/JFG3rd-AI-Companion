@@ -4,6 +4,8 @@
 //   tantrum  a few quick "no, no, no" shakes, then an exasperated look up at
 //            the ceiling with the eyes rolled up, then back. The only time the
 //            head goes past the everyday pitch limit (MotionConfig::gesture_limits).
+//   thinking the head turns about 15 degrees toward where the thinking eyes look
+//            (up and to the robot's left), lingers, then comes back.
 // Intensity (0..1) scales the size of the movements. Pure C++ (native tests).
 #pragma once
 
@@ -13,7 +15,7 @@
 
 namespace gestures {
 
-enum class Gesture : unsigned char { Tantrum };  // same order as proto::Gesture
+enum class Gesture : unsigned char { Tantrum, Thinking };  // same order as proto::Gesture
 
 constexpr size_t kMaxFrames = 12;
 

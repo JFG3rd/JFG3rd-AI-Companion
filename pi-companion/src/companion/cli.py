@@ -12,7 +12,8 @@ emotion NAME [I]    show an emotion on every device, intensity 0..1
                     (neutral happy sad surprised curious thinking sleepy excited angry;
                     angry >= 0.85 also plays the tantrum)
 gesture NAME [I]    an expressive movement on every device (tantrum: the head shakes
-                    and looks up at the ceiling, the body huffs)
+                    and looks up at the ceiling, the body huffs; thinking: the head
+                    turns toward its eyes, also played by `emotion thinking`)
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)

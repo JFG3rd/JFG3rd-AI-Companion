@@ -30,7 +30,7 @@ namespace {
 
 uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
-const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "gesture_tantrum"};
+const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "gestures"};
 
 // body::Mood and body::Region mirror the protocol enums (also checked by the native tests).
 static_assert(static_cast<int>(body::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
@@ -394,7 +394,9 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 break;
             }
             ESP_LOGI(TAG, "gesture %s %.2f", proto::toString(in.gesture), static_cast<double>(in.intensity));
-            _model.huff(now, in.intensity);  // tantrum, the only gesture so far
+            if (in.gesture == proto::Gesture::Tantrum) {
+                _model.huff(now, in.intensity);
+            }  // thinking is the head's gesture; the body keeps its thinking pose
             sendAck(in, true, nullptr, now);
             break;
 

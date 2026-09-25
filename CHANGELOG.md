@@ -6,6 +6,7 @@ Protocol changes are always listed explicitly.
 ## [Unreleased]
 
 ### Added
+- **`thinking` gesture:** the head turns about 15° toward where the thinking eyes look (up and to the robot's left), lingers, then returns; played by `emotion thinking` and by `gesture thinking` (console, panel). The body keeps its pose. Protocol: `thinking` added to the gesture names and schema. +1 motion test, +protocol and Pi parsing checks.
 - **`angry` emotion and the `tantrum` gesture** (protocol: `angry` added to `emotion`, `gesture` implemented with `name: tantrum` and `intensity`; schema and examples). Head: the face frowns with the inner lid corners pulled down; the tantrum shakes "no" a few times, then looks up at the ceiling with the eyes rolled up (the only move allowed past the everyday pitch limit: `MotionController` gains keyframe gestures as the `Gesture` owner with their own limits, returns to the start pose, and a command mid-gesture returns there first). Body: an angry pose and a "huff" (arms jerk up, heart flashes red and races). `angry` ≥ 0.85 plays the tantrum on both devices; `gesture tantrum [I]` plays it on its own (console, panel buttons). Tests: +4 motion, +1 protocol, +1 body, +3 Pi.
 - Head OTA verified on the unit (the tantrum firmware went over Wi-Fi).
 - **Basic face on the head** (Milestone 3, started early): the face replaces the status screen as the default (a tap shows the status screen for 10 s; always during OTA). `ExpressionMixer` turns the eight emotions and their intensity into eye and mouth parameters, eased per parameter (surprise opens fast, sleepiness is slow); `BlinkEngine` blinks irregularly, sometimes twice, slower when sleepy; `IdleGaze` glances when nothing steers the eyes; `FaceEngine` draws anti-aliased eyes with pupils and highlights, lid tilt, squint and a curved mouth into a PSRAM sprite and pushes only changed frames. The head now handles `emotion` (and blinks on a change); the pupils follow `look`. Capability `face_basic`. 13 native tests (78 on the head in total).
@@ -21,6 +22,7 @@ Protocol changes are always listed explicitly.
 - Planned audio output: TTS streamed to the body display's 3 W speaker (M4), recorded in ROADMAP, ARCHITECTURE, PROTOCOL and HARDWARE (option D).
 
 ### Fixed
+- Head face: the pupils moved the wrong way horizontally (a gaze to the robot's left moved them to the screen's left, which is the robot's right, as the face looks at the viewer), so on the gaze pad the eyes looked opposite to the head.
 - Head face frames took ~57 ms (full-screen PSRAM sprite), blocking the main loop during expression changes; the face now uses a face-area sprite in internal RAM: ≤ 28 ms per frame.
 - Head: the yaw sign was inverted (`head 30` turned to the robot's left); `HEAD_YAW_BSP_SIGN` is now +1, verified on hardware. Neutral pitch 10° → 0° (10° looked tilted up). HARDWARE's BSP direction note corrected.
 - Body display: the screen-right arm's line was clipped short of its hand; empty space beside the body was reported as `arm_right` (hit test now follows the arms' current pose); privacy mode now survives a restart (NVS).

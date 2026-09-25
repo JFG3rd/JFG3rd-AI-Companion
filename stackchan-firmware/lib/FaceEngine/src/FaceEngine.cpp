@@ -112,7 +112,9 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
 
     // Pupil, kept inside the eye, with a highlight.
     const float pr   = kPupilR * e.pupil * std::min(1.0f, h / (kEyeH * 0.6f));
-    const float px   = cx + gx * (w / 2.0f - pr - 5.0f);
+    // The face looks at the viewer: the robot's left (gaze_x < 0) is the
+    // screen's right, so the pupils move opposite to the sign on screen.
+    const float px   = cx - gx * (w / 2.0f - pr - 5.0f);
     const float py   = cy - gy * std::max(0.0f, h / 2.0f - pr - 5.0f);
     _canvas.setClipRect(cx - w / 2, top, w, ih);
     _canvas.fillSmoothCircle(static_cast<int>(px), static_cast<int>(py), static_cast<int>(pr), kPupil);

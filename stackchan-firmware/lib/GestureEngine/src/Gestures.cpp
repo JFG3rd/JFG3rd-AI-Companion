@@ -29,6 +29,20 @@ size_t headFrames(Gesture g, float intensity, Keyframe* out, size_t cap)
             out[6] = {{0.0f, up * 0.8f}, 0.4f, 250, 0.6f};
             return n;
         }
+        case Gesture::Thinking: {
+            constexpr size_t n = 2;
+            if (out == nullptr || cap < n) {
+                return 0;
+            }
+            // Toward the eyes of the "thinking" face: robot's left (yaw < 0) and
+            // a little up. Slow, like a thought, not a reflex. The eyes keep the
+            // mood's own gaze (eyes_y 0 adds nothing to it).
+            const float yaw   = -(6.0f + 9.0f * k);  // 15 degrees at full intensity
+            const float pitch = 2.0f + 4.0f * k;
+            out[0] = {{yaw, pitch}, 0.3f, 2600, 0.0f};
+            out[1] = {{yaw * 1.1f, pitch * 1.15f}, 0.15f, 1400, 0.0f};  // a slow drift while pondering
+            return n;
+        }
     }
     return 0;
 }

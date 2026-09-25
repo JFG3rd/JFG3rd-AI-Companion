@@ -155,7 +155,9 @@ What it offers:
 - **Emotion:** nine buttons and an intensity slider (sent to the head and the body). *angry* at 0.85 or
   more also plays the tantrum.
 - **Gesture:** *Tantrum* (asks first: the head shakes, then looks all the way up at the ceiling; hold the
-  StackChan) and *Small tantrum*. The body's arms jerk up and its heart flashes red.
+  StackChan) and *Small tantrum*: the body's arms jerk up and its heart flashes red. *Thinking* (needs *Head
+  control enabled*): the head turns about 15° toward its eyes, up and to its left, then back. The
+  *thinking* emotion does this too.
 - **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
   sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
 - **Body display:** show a text card, clear it, and see screen, emotion, privacy, last touch and key.

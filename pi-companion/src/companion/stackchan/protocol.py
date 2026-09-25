@@ -68,7 +68,10 @@ class MsgType(StrEnum):
 
 
 EMOTIONS = ("neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited", "angry")
-GESTURES = ("tantrum",)  # head: shakes, then looks up at the ceiling; body: the huff
+GESTURES = (
+    "tantrum",  # head: shakes, then looks up at the ceiling; body: the huff
+    "thinking",  # head: turns ~15 degrees toward the thinking eyes (up, robot's left), then back
+)
 CARD_KINDS = ("text",)  # reserved: weather, image, diagram
 CARD_ID_MAX = 23
 CARD_TITLE_MAX_BYTES = 48

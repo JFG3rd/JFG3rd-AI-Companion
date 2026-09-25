@@ -16,7 +16,7 @@ static const char* TAG = "App";
 namespace {
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gesture_tantrum", "status_view", "ota"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota"};
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
@@ -292,6 +292,8 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             // plays its part (the huff) at the same moment.
             if (in.emotion == proto::Emotion::Angry && in.intensity >= config::ANGRY_TANTRUM_INTENSITY) {
                 playGesture(gestures::Gesture::Tantrum, in.intensity, now);
+            } else if (in.emotion == proto::Emotion::Thinking) {
+                playGesture(gestures::Gesture::Thinking, in.intensity, now);  // the head follows the eyes
             }
             sendAck(in, true, nullptr, now);
             break;
