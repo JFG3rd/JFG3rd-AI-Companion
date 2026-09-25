@@ -48,6 +48,7 @@ canvas { width: 100%; max-width: 360px; height: auto; display: block; }
 #cmdForm { display: flex; gap: 6px; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .swatches label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.swatches select { width: 100%; }
 input[type=color] { width: 100%; height: 36px; border: 1px solid var(--grid); border-radius: 8px; background: none; }
 select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--grid);
          border-radius: 8px; padding: 7px 8px; }

@@ -15,18 +15,22 @@
 
 // How the face looks: its colours (0xRRGGBB) and optional features. Set from
 // the Pi (face_style message: panel, console, later voice) and kept in NVS.
+// Same order as proto::FaceShape / HairStyle / NoseShape (checked in App.cpp).
+enum class FaceShape : uint8_t { Full, Oval, Round, Square };
+enum class HairStyle : uint8_t { None, Short, Bangs, Long, Bun, Spiky };
+enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round };
+
 struct FaceStyle {
-    uint32_t face     = 0x000000;  // background
-    uint32_t eyes     = 0xFFFFFF;  // eye whites (and the pupil highlight)
-    uint32_t pupils   = 0x14204A;
-    uint32_t features = 0xFFFFFF;  // brows, nose, mouth, closed-eye lines
-    bool brows        = true;
-    bool nose         = true;
-    bool operator==(const FaceStyle& o) const
-    {
-        return face == o.face && eyes == o.eyes && pupils == o.pupils && features == o.features &&
-               brows == o.brows && nose == o.nose;
-    }
+    uint32_t face       = 0x000000;  // the face; the whole screen with FaceShape::Full
+    uint32_t background = 0x000000;  // around a shaped face
+    uint32_t eyes       = 0xFFFFFF;  // eye whites (and the pupil highlight)
+    uint32_t pupils     = 0x14204A;
+    uint32_t features   = 0xFFFFFF;  // brows, nose, mouth, closed-eye lines
+    uint32_t hair_color = 0x3A2A20;
+    FaceShape shape     = FaceShape::Full;
+    HairStyle hair      = HairStyle::None;
+    NoseShape nose      = NoseShape::Button;
+    bool brows          = true;
 };
 
 class FaceEngine {
@@ -46,13 +50,17 @@ private:
     void drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure, bool inner_right);
     void drawBrow(int cx, const face::EyeParams& e, bool inner_right);
     void drawNose();
+    void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
 
     M5GFX* _display = nullptr;
     M5Canvas _canvas;
+    M5Canvas _base;          // full screen, PSRAM: background + face shape + hair
+    bool _base_ok = false;
     FaceStyle _style;
     // _style in RGB565 for drawing.
     uint16_t _c_face = 0, _c_eyes = 0xFFFF, _c_pupils = 0, _c_features = 0xFFFF;
+    uint16_t _c_background = 0, _c_hair = 0, _c_hair_edge = 0;
     bool _style_changed = true;
     bool _ok = false;
     int32_t _key[16] = {};

@@ -121,18 +121,28 @@ enum class CardResult : uint8_t {
 CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out);
 
 // face_style: how the head's face looks. Every field is optional; only the
-// ones present change (has_* tells which). Colours are 0xRRGGBB.
+// ones present change (has_* tells which). Colours are 0xRRGGBB. The enums
+// are appended-only: their order is shared with FaceEngine.
+enum class FaceShape : uint8_t { Full, Oval, Round, Square };
+enum class HairStyle : uint8_t { None, Short, Bangs, Long, Bun, Spiky };
+enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round };
+
 struct FaceStyleUpdate {
-    bool has_face     = false;  uint32_t face     = 0;  // background
-    bool has_eyes     = false;  uint32_t eyes     = 0;  // eye whites
-    bool has_pupils   = false;  uint32_t pupils   = 0;
-    bool has_features = false;  uint32_t features = 0;  // brows, nose, mouth
-    bool has_brows    = false;  bool brows        = true;
-    bool has_nose     = false;  bool nose         = true;
-    bool reset        = false;  // back to the defaults first, then apply the rest
+    bool has_face       = false;  uint32_t face       = 0;  // the face (skin); the whole screen with shape "full"
+    bool has_background = false;  uint32_t background = 0;  // around a shaped face
+    bool has_eyes       = false;  uint32_t eyes       = 0;  // eye whites
+    bool has_pupils     = false;  uint32_t pupils     = 0;
+    bool has_features   = false;  uint32_t features   = 0;  // brows, nose, mouth
+    bool has_hair_color = false;  uint32_t hair_color = 0;
+    bool has_shape      = false;  FaceShape shape     = FaceShape::Full;
+    bool has_hair       = false;  HairStyle hair      = HairStyle::None;
+    bool has_brows      = false;  bool brows          = true;
+    bool has_nose       = false;  NoseShape nose      = NoseShape::Button;
+    bool reset          = false;  // back to the defaults first, then apply the rest
 };
 // False (ack "invalid_fields") for anything malformed: a colour that is not
-// "#RRGGBB", a non-boolean switch, or no field at all. Nothing is applied then.
+// "#RRGGBB", an unknown shape/hair/nose name, a non-boolean brows, or no field
+// at all. Nothing is applied then. `nose` also accepts true (button) / false (none).
 bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out);
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);

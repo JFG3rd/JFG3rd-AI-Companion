@@ -172,13 +172,20 @@ def gesture_fields(name: str, intensity: float = 1.0) -> dict[str, Any]:
     return {"name": name, "intensity": round(_clamp(_finite(intensity, "intensity"), 0.0, 1.0), 3)}
 
 
-FACE_COLORS = ("face", "eyes", "pupils", "features")  # background, eye whites, pupils, brows/nose/mouth
-FACE_SWITCHES = ("brows", "nose")
+# face: the skin (the whole screen with shape "full"; the body's hands and neck follow it);
+# background: around a shaped face; features: brows, nose and mouth.
+FACE_COLORS = ("face", "background", "eyes", "pupils", "features", "hair_color")
+FACE_CHOICES = {
+    "shape": ("full", "oval", "round", "square"),
+    "hair": ("none", "short", "bangs", "long", "bun", "spiky"),
+    "nose": ("none", "button", "dot", "triangle", "round"),
+}
+FACE_SWITCHES = ("brows",)
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
-    """How the head's face looks. Colours are "#RRGGBB"; brows/nose are booleans.
+    """How the face looks. Colours are "#RRGGBB"; shape/hair/nose are names; brows is a boolean.
 
     Only the given fields change on the head (it keeps the rest); reset=True goes
     back to the defaults first.
@@ -189,6 +196,10 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not isinstance(value, str) or not _HEX_COLOR.match(value):
                 raise ValueError(f"{key} must be a colour like #F2C9A0")
             fields[key] = value.upper()
+        elif key in FACE_CHOICES:
+            if value not in FACE_CHOICES[key]:
+                raise ValueError(f"{key} must be one of {', '.join(FACE_CHOICES[key])}")
+            fields[key] = value
         elif key in FACE_SWITCHES:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be on or off")

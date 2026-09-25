@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stackchan:protocol:v1:face_style",
-  "title": "face_style (Pi -> head)",
-  "description": "How the head's face looks. Every field is optional; only the ones present change and the head keeps the rest (saved across restarts). reset:true goes back to the defaults first. Acked; anything malformed (a colour that is not #RRGGBB, a non-boolean switch, nothing to change) is refused with invalid_fields and nothing is applied.",
+  "title": "face_style (Pi -> head, body)",
+  "description": "How the face looks. Every field is optional; only the ones present change and the device keeps the rest (saved across restarts). reset:true goes back to the defaults first. The head draws the face; the body only uses `face` as the skin colour of its hands and neck (a very dark colour keeps its light-grey robot hands). Acked when a request_id is present; anything malformed (a colour that is not #RRGGBB, an unknown shape/hair/nose, a non-boolean brows, nothing to change) is refused with invalid_fields and nothing is applied.",
   "allOf": [
     {
       "$ref": "urn:stackchan:protocol:v1:envelope"
@@ -18,11 +18,14 @@
     },
     "face": {
       "$ref": "#/$defs/color",
-      "description": "background"
+      "description": "the skin; the whole screen with shape full"
+    },
+    "background": {
+      "$ref": "#/$defs/color",
+      "description": "around a shaped face"
     },
     "eyes": {
-      "$ref": "#/$defs/color",
-      "description": "eye whites"
+      "$ref": "#/$defs/color"
     },
     "pupils": {
       "$ref": "#/$defs/color"
@@ -31,10 +34,44 @@
       "$ref": "#/$defs/color",
       "description": "brows, nose, mouth"
     },
-    "brows": {
-      "type": "boolean"
+    "hair_color": {
+      "$ref": "#/$defs/color"
+    },
+    "shape": {
+      "enum": [
+        "full",
+        "oval",
+        "round",
+        "square"
+      ]
+    },
+    "hair": {
+      "enum": [
+        "none",
+        "short",
+        "bangs",
+        "long",
+        "bun",
+        "spiky"
+      ]
     },
     "nose": {
+      "oneOf": [
+        {
+          "enum": [
+            "none",
+            "button",
+            "dot",
+            "triangle",
+            "round"
+          ]
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "brows": {
       "type": "boolean"
     },
     "reset": {

@@ -520,6 +520,18 @@ void test_parse_face_style()
     TEST_ASSERT_EQUAL_HEX32(0x3A2A20, f.features);
     TEST_ASSERT_FALSE(f.brows);
 
+    const char* shaped =
+        R"({"v":1,"type":"face_style","shape":"oval","hair":"long","hair_color":"#3a2a20","background":"#102030","nose":"triangle"})";
+    TEST_ASSERT_TRUE(parseFaceStyle(shaped, std::strlen(shaped), f));
+    TEST_ASSERT_TRUE(f.has_shape && f.has_hair && f.has_hair_color && f.has_background && f.has_nose);
+    TEST_ASSERT_EQUAL(static_cast<int>(FaceShape::Oval), static_cast<int>(f.shape));
+    TEST_ASSERT_EQUAL(static_cast<int>(HairStyle::Long), static_cast<int>(f.hair));
+    TEST_ASSERT_EQUAL(static_cast<int>(NoseShape::Triangle), static_cast<int>(f.nose));
+    TEST_ASSERT_EQUAL_HEX32(0x3A2A20, f.hair_color);
+    const char* legacy = R"({"v":1,"type":"face_style","nose":false})";  // booleans still work
+    TEST_ASSERT_TRUE(parseFaceStyle(legacy, std::strlen(legacy), f));
+    TEST_ASSERT_EQUAL(static_cast<int>(NoseShape::None), static_cast<int>(f.nose));
+
     const char* reset = R"({"v":1,"type":"face_style","reset":true})";
     TEST_ASSERT_TRUE(parseFaceStyle(reset, std::strlen(reset), f));
     TEST_ASSERT_TRUE(f.reset);
@@ -533,7 +545,10 @@ void test_face_style_refuses_bad_input()
         R"({"v":1,"type":"face_style","face":"#12345"})",     // too short
         R"({"v":1,"type":"face_style","face":"#12345G"})",    // not hex
         R"({"v":1,"type":"face_style","face":123456})",       // not a string
-        R"({"v":1,"type":"face_style","nose":"yes"})",        // not a boolean
+        R"({"v":1,"type":"face_style","nose":"yes"})",        // no such nose
+        R"({"v":1,"type":"face_style","shape":"triangle"})",  // no such shape
+        R"({"v":1,"type":"face_style","hair":"mohawk"})",     // no such hair
+        R"({"v":1,"type":"face_style","brows":"on"})",        // not a boolean
         R"({"v":1,"type":"face_style","face":"#000000","eyes":"#zz0000"})",  // one bad field spoils all
         R"({"v":1,"type":"display_show","face":"#000000"})",  // wrong type
     };

@@ -326,6 +326,26 @@ bool parseHexColor(const char* s, uint32_t& out)
     return true;
 }
 
+namespace {
+constexpr const char* kFaceShapeNames[] = {"full", "oval", "round", "square"};
+constexpr const char* kHairNames[]      = {"none", "short", "bangs", "long", "bun", "spiky"};
+constexpr const char* kNoseNames[]      = {"none", "button", "dot", "triangle", "round"};
+
+template <size_t N>
+bool nameIndex(JsonVariantConst v, const char* const (&names)[N], uint8_t& out)
+{
+    const char* s = v.as<const char*>();
+    if (!v.is<const char*>() || s == nullptr) return false;
+    for (size_t i = 0; i < N; ++i) {
+        if (std::strcmp(names[i], s) == 0) {
+            out = static_cast<uint8_t>(i);
+            return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
 bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
 {
     out = FaceStyleUpdate{};
@@ -344,9 +364,11 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
         uint32_t* value;
     };
     const ColorField colors[] = {{"face", &out.has_face, &out.face},
+                                 {"background", &out.has_background, &out.background},
                                  {"eyes", &out.has_eyes, &out.eyes},
                                  {"pupils", &out.has_pupils, &out.pupils},
-                                 {"features", &out.has_features, &out.features}};
+                                 {"features", &out.has_features, &out.features},
+                                 {"hair_color", &out.has_hair_color, &out.hair_color}};
     bool any = false;
     for (const ColorField& f : colors) {
         JsonVariantConst v = obj[f.key];
@@ -355,19 +377,37 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
         *f.has = true;
         any    = true;
     }
-    struct Switch {
-        const char* key;
-        bool* has;
-        bool* value;
-    };
-    const Switch switches[] = {{"brows", &out.has_brows, &out.brows}, {"nose", &out.has_nose, &out.nose}};
-    for (const Switch& s : switches) {
-        JsonVariantConst v = obj[s.key];
-        if (v.isNull()) continue;
-        if (!v.is<bool>()) return false;
-        *s.has   = true;
-        *s.value = v.as<bool>();
-        any      = true;
+    uint8_t idx = 0;
+    if (!obj["shape"].isNull()) {
+        if (!nameIndex(obj["shape"], kFaceShapeNames, idx)) return false;
+        out.has_shape = true;
+        out.shape     = static_cast<FaceShape>(idx);
+        any           = true;
+    }
+    if (!obj["hair"].isNull()) {
+        if (!nameIndex(obj["hair"], kHairNames, idx)) return false;
+        out.has_hair = true;
+        out.hair     = static_cast<HairStyle>(idx);
+        any          = true;
+    }
+    JsonVariantConst nose = obj["nose"];
+    if (!nose.isNull()) {
+        if (nose.is<bool>()) {
+            out.nose = nose.as<bool>() ? NoseShape::Button : NoseShape::None;
+        } else if (nameIndex(nose, kNoseNames, idx)) {
+            out.nose = static_cast<NoseShape>(idx);
+        } else {
+            return false;
+        }
+        out.has_nose = true;
+        any          = true;
+    }
+    JsonVariantConst brows = obj["brows"];
+    if (!brows.isNull()) {
+        if (!brows.is<bool>()) return false;
+        out.has_brows = true;
+        out.brows     = brows.as<bool>();
+        any           = true;
     }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {

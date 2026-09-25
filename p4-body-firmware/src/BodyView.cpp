@@ -189,6 +189,19 @@ void BodyView::setShirt(int32_t chest_w)
     lv_obj_invalidate(_shirt.obj);
 }
 
+void BodyView::setSkin(uint32_t rgb)
+{
+    const uint32_t r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+    if ((r * 299 + g * 587 + b * 114) / 1000 < 60) {
+        rgb = kRobotSkin;
+    }
+    const uint32_t edge = (((rgb >> 16) & 0xFF) * 7 / 10) << 16 | (((rgb >> 8) & 0xFF) * 7 / 10) << 8 | (rgb & 0xFF) * 7 / 10;
+    for (lv_obj_t* o : {_neck, _left.hand, _right.hand}) {
+        lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0);
+        lv_obj_set_style_border_color(o, lv_color_hex(edge), 0);
+    }
+}
+
 void BodyView::setHidden(bool hidden)
 {
     for (lv_obj_t* o : {_neck, _shirt.obj, _hips.obj, _heart, _left.line, _left.hand, _right.line, _right.hand}) {

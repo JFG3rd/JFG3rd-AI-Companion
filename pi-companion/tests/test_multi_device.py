@@ -325,7 +325,12 @@ def test_face_command_parsing():
     assert parse_command("face color #f2c9a0").args == ("face", "#F2C9A0")
     assert parse_command("face features #3A2A20").args == ("features", "#3A2A20")
     assert parse_command("face brows off").args == ("brows", False)
-    assert parse_command("face nose on").args == ("nose", True)
+    assert parse_command("face nose on").args == ("nose", "button")
+    assert parse_command("face nose triangle").args == ("nose", "triangle")
+    assert parse_command("face shape oval").args == ("shape", "oval")
+    assert parse_command("face hair long").args == ("hair", "long")
+    assert parse_command("face hair-color #3a2a20").args == ("hair_color", "#3A2A20")
+    assert parse_command("face skin #F2C9A0").args == ("face", "#F2C9A0")
     assert parse_command("face reset").args == ("reset",)
     for bad in (
         "face",
@@ -344,10 +349,22 @@ def test_face_style_fields_validate():
 
     assert face_style_fields(face="#abcdef", brows=False) == {"face": "#ABCDEF", "brows": False}
     assert face_style_fields(reset=True) == {"reset": True}
-    for bad in ({"face": "#12"}, {"nose": "yes"}, {"ears": "#000000"}, {}):
+    assert face_style_fields(shape="oval", hair="bun") == {"shape": "oval", "hair": "bun"}
+    for bad in (
+        {"face": "#12"},
+        {"nose": "yes"},
+        {"ears": "#000000"},
+        {},
+        {"shape": "cube"},
+        {"brows": "on"},
+    ):
         with pytest.raises(ValueError):
             face_style_fields(**bad)
 
 
-async def test_face_needs_the_head(server, fake_body):
-    assert "not connected" in await CommandRunner(server).run(parse_command("face color #000000"))
+async def test_face_colour_reaches_the_body_without_the_head(server, fake_body):
+    text = await CommandRunner(server).run(parse_command("face color #F2C9A0"))
+    assert "body follows the skin colour" in text
+    await until(lambda: fake_body.fake.skin == "#F2C9A0")
+    # Only the skin matters to the body: a hair change is for the head alone.
+    assert await CommandRunner(server).run(parse_command("face hair long")) == "head is not connected"

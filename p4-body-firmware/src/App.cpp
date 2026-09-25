@@ -114,6 +114,11 @@ void App::initSettings()
     defaults.show_status = config::DEFAULT_SHOW_STATUS;
     settings_mgr_load(&_settings, &defaults);
     _privacy = settings_mgr_load_privacy();
+    uint32_t skin = 0;
+    if (settings_mgr_load_skin(&skin)) {
+        _skin       = skin;
+        _skin_dirty = true;
+    }
     if (_privacy) {
         ESP_LOGI(TAG, "privacy is ON (restored)");
     }
@@ -398,6 +403,22 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             sendAck(in, true, nullptr, now);
             break;
 
+        case InType::FaceStyle: {
+            // The head draws the face; the body only follows the skin colour.
+            proto::FaceStyleUpdate u;
+            if (!proto::parseFaceStyle(_rx, len, u)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            if (u.has_face || u.reset) {
+                _skin       = u.has_face ? u.face : BodyView::kRobotSkin;
+                _skin_dirty = true;
+                settings_mgr_save_skin(u.has_face, u.face);
+                ESP_LOGI(TAG, "skin #%06lx", static_cast<unsigned long>(_skin));
+            }
+            sendAck(in, true, nullptr, now);
+            break;
+        }
         case InType::Gesture:
             if (!in.valid) {
                 sendAck(in, false, "invalid_fields", now);
@@ -498,6 +519,10 @@ void App::render(uint32_t now)
 {
     if (!_display_ok || !lvgl_port_lock(config::LVGL_LOCK_TIMEOUT_MS)) {
         return;  // LVGL busy: skip this frame, never wait
+    }
+    if (_skin_dirty) {
+        _skin_dirty = false;
+        _body_view.setSkin(_skin);
     }
     _body_view.update(_model.pose());
     if (_card_dirty) {

@@ -16,6 +16,11 @@ public:
     void create(lv_obj_t* screen, const body::BodyLayout& layout);
     // Hide the whole figure (a full-screen card is shown).
     void setHidden(bool hidden);
+    // Hands and neck in the face's skin colour (0xRRGGBB). A very dark colour
+    // (the classic black face) keeps the light-grey robot hands: black hands
+    // would vanish on the dark screen.
+    void setSkin(uint32_t rgb);
+    static constexpr uint32_t kRobotSkin = 0xDCE2EA;
     void update(const body::Pose& pose);
 
 private:

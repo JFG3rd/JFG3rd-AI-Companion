@@ -14,8 +14,11 @@ emotion NAME [I]    show an emotion on every device, intensity 0..1
 gesture NAME [I]    an expressive movement on every device (tantrum: the head shakes
                     and looks up at the ceiling, the body huffs; thinking: the head
                     turns toward its eyes, also played by `emotion thinking`)
-face color #RRGGBB  the head's face colour (also: face eyes|pupils|features #RRGGBB)
-face brows on|off   eyebrows (also: face nose on|off); face reset = default look
+face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
+                    (also: face background|eyes|pupils|features|hair-color #RRGGBB)
+face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
+face nose NAME      none button dot triangle round (on/off too)
+face brows on|off   eyebrows; face reset = the default look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
@@ -41,6 +44,7 @@ from dataclasses import dataclass
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
     EMOTIONS,
+    FACE_CHOICES,
     GESTURES,
     MsgType,
     Role,
@@ -140,14 +144,21 @@ def _numbers(name: str, raw: list[str]) -> tuple[float, ...]:
 _FACE_COLOR_WORDS = {
     "color": "face",
     "colour": "face",
+    "skin": "face",
+    "background": "background",
     "eyes": "eyes",
     "pupils": "pupils",
     "features": "features",
+    "hair-color": "hair_color",
+    "hair-colour": "hair_color",
 }
 
 
 def _parse_face(raw_args: list[str]) -> Command:
-    usage = "face: color|eyes|pupils|features #RRGGBB, brows|nose on|off, or reset"
+    usage = (
+        "face: color|background|eyes|pupils|features|hair-color #RRGGBB, shape|hair|nose NAME, "
+        "brows on|off, or reset"
+    )
     if raw_args == ["reset"]:
         return Command("face", ("reset",))
     if len(raw_args) != 2:
@@ -159,8 +170,15 @@ def _parse_face(raw_args: list[str]) -> Command:
         except ValueError as exc:
             raise CommandError(f"face {what}: {exc}") from exc
         return Command("face", (_FACE_COLOR_WORDS[what], value.upper()))
-    if what in ("brows", "nose") and value.lower() in ("on", "off"):
-        return Command("face", (what, value.lower() == "on"))
+    if what == "brows" and value.lower() in ("on", "off"):
+        return Command("face", ("brows", value.lower() == "on"))
+    if what == "nose" and value.lower() in ("on", "off"):
+        return Command("face", ("nose", "button" if value.lower() == "on" else "none"))
+    if what in FACE_CHOICES:
+        choice = value.lower()
+        if choice not in FACE_CHOICES[what]:
+            raise CommandError(f"face {what}: one of {' '.join(FACE_CHOICES[what])}")
+        return Command("face", (what, choice))
     raise CommandError(usage)
 
 
@@ -246,14 +264,7 @@ class CommandRunner:
                     return "no devices connected"
                 return f"gesture {fields['name']} {fields['intensity']} sent to: {', '.join(delivered)}"
             case "face":
-                fields = (
-                    face_style_fields(reset=True)
-                    if cmd.args == ("reset",)
-                    else face_style_fields(**{str(cmd.args[0]): cmd.args[1]})
-                )
-                return _ack_text(
-                    await server.request(MsgType.FACE_STYLE, **fields), "face style saved on the head"
-                )
+                return await self._face(cmd.args)
             case "body":
                 return await self._body(cmd.args)
             case "latency":
@@ -282,6 +293,23 @@ class CommandRunner:
         role = Role(target)
         rtt = await server.ping(to=role)
         return f"rtt {rtt:.1f} ms" if role is Role.HEAD else f"{role}: rtt {rtt:.1f} ms"
+
+    async def _face(self, args: tuple[float | str, ...]) -> str:
+        """The head draws the face; the body follows the skin colour (hands, neck)."""
+        server = self._server
+        if args == ("reset",):
+            fields = face_style_fields(reset=True)
+        else:
+            fields = face_style_fields(**{str(args[0]): args[1]})
+        lines = []
+        if server.session(Role.HEAD) is not None:
+            reply = await server.request(MsgType.FACE_STYLE, **fields)
+            lines.append(_ack_text(reply, "face style saved on the head"))
+        if ("face" in fields or "reset" in fields) and await server.broadcast(
+            MsgType.FACE_STYLE, roles=(Role.BODY,), **fields
+        ):
+            lines.append("body follows the skin colour")
+        return "\n".join(lines) if lines else "head is not connected"
 
     async def _body(self, args: tuple[float | str, ...]) -> str:
         server = self._server

@@ -21,6 +21,9 @@ const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic"
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
+static_assert(static_cast<int>(FaceShape::Square) == static_cast<int>(proto::FaceShape::Square), "face shapes");
+static_assert(static_cast<int>(HairStyle::Spiky) == static_cast<int>(proto::HairStyle::Spiky), "hair styles");
+static_assert(static_cast<int>(NoseShape::Round) == static_cast<int>(proto::NoseShape::Round), "nose shapes");
 
 MotionConfig motionConfig()
 {
@@ -320,16 +323,20 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             }
             FaceStyle st = u.reset ? FaceStyle{} : _face.style();
             if (u.has_face) st.face = u.face;
+            if (u.has_background) st.background = u.background;
             if (u.has_eyes) st.eyes = u.eyes;
             if (u.has_pupils) st.pupils = u.pupils;
             if (u.has_features) st.features = u.features;
+            if (u.has_hair_color) st.hair_color = u.hair_color;
+            if (u.has_shape) st.shape = static_cast<FaceShape>(u.shape);
+            if (u.has_hair) st.hair = static_cast<HairStyle>(u.hair);
+            if (u.has_nose) st.nose = static_cast<NoseShape>(u.nose);
             if (u.has_brows) st.brows = u.brows;
-            if (u.has_nose) st.nose = u.nose;
             _face.setStyle(st);
             saveFaceStyle(st);
-            ESP_LOGI(TAG, "face style: face #%06lx eyes #%06lx pupils #%06lx features #%06lx brows %d nose %d",
-                     (unsigned long)st.face, (unsigned long)st.eyes, (unsigned long)st.pupils,
-                     (unsigned long)st.features, st.brows, st.nose);
+            ESP_LOGI(TAG, "face style: shape %d hair %d nose %d brows %d; face #%06lx background #%06lx hair #%06lx",
+                     static_cast<int>(st.shape), static_cast<int>(st.hair), static_cast<int>(st.nose), st.brows,
+                     (unsigned long)st.face, (unsigned long)st.background, (unsigned long)st.hair_color);
             sendAck(in, true, nullptr, now);
             break;
         }

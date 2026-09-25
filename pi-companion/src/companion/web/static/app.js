@@ -194,18 +194,26 @@ function setupHead() {
 
 // Face looks: each preset is a few console commands.
 const FACE_PRESETS = {
-  classic: { color: "#000000", eyes: "#FFFFFF", pupils: "#14204A", features: "#FFFFFF" },
-  peach:   { color: "#F2C9A0", eyes: "#FFFFFF", pupils: "#2B1A10", features: "#5A3A28" },
-  robot:   { color: "#EEF1F5", eyes: "#1C2230", pupils: "#EEF1F5", features: "#1C2230" },
-  pink:    { color: "#F8B6C8", eyes: "#FFFFFF", pupils: "#3A1020", features: "#7A2040" },
+  classic: { shape: "full", hair: "none", nose: "button", color: "#000000", eyes: "#FFFFFF",
+             pupils: "#14204A", features: "#FFFFFF" },
+  peach:   { shape: "oval", hair: "long", nose: "button", color: "#F2C9A0", background: "#1B2433",
+             "hair-color": "#5A3825", eyes: "#FFFFFF", pupils: "#2B1A10", features: "#5A3A28" },
+  kid:     { shape: "round", hair: "short", nose: "dot", color: "#C68E6A", background: "#20304A",
+             "hair-color": "#1E1410", eyes: "#FFFFFF", pupils: "#1E1410", features: "#3A2418" },
+  robot:   { shape: "square", hair: "none", nose: "none", color: "#EEF1F5", background: "#10151C",
+             eyes: "#1C2230", pupils: "#EEF1F5", features: "#1C2230" },
+  pink:    { shape: "oval", hair: "bun", nose: "round", color: "#F8B6C8", background: "#2A1830",
+             "hair-color": "#7A2040", eyes: "#FFFFFF", pupils: "#3A1020", features: "#7A2040" },
 };
 
 function setupFace() {
   document.querySelectorAll("input[data-face]").forEach((input) => {
     input.onchange = () => send(`face ${input.dataset.face} ${input.value}`);
   });
+  document.querySelectorAll("select[data-face-choice]").forEach((sel) => {
+    sel.onchange = () => send(`face ${sel.dataset.faceChoice} ${sel.value}`);
+  });
   $("faceBrows").onchange = (e) => send(`face brows ${e.target.checked ? "on" : "off"}`);
-  $("faceNose").onchange = (e) => send(`face nose ${e.target.checked ? "on" : "off"}`);
   document.querySelectorAll("button[data-preset]").forEach((b) => {
     b.onclick = () => {
       const preset = FACE_PRESETS[b.dataset.preset];
@@ -213,6 +221,8 @@ function setupFace() {
         send(`face ${what} ${value}`);
         const input = document.querySelector(`input[data-face="${what}"]`);
         if (input) input.value = value.toLowerCase();
+        const sel = document.querySelector(`select[data-face-choice="${what}"]`);
+        if (sel) sel.value = value;
       }
     };
   });

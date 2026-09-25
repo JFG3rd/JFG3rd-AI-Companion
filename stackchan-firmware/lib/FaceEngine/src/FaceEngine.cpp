@@ -37,6 +37,10 @@ constexpr int kMouthW    = 90;
 constexpr uint16_t kMouthIn = 0x7000;  // dark red
 
 uint16_t to565(uint32_t rgb) { return lgfx::color565((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
+uint32_t darker(uint32_t rgb)  // ~65 %: outlines for hair
+{
+    return (((rgb >> 16) & 0xFF) * 65 / 100) << 16 | (((rgb >> 8) & 0xFF) * 65 / 100) << 8 | (rgb & 0xFF) * 65 / 100;
+}
 
 int q(float v, float step) { return static_cast<int>(std::lround(v / step)); }
 
@@ -57,6 +61,13 @@ bool FaceEngine::begin(M5GFX& display)
     if (!_ok) {
         ESP_LOGE(TAG, "face canvas allocation failed; face disabled");
     }
+    // The base layer only changes with the style, so it can live in PSRAM.
+    _base.setColorDepth(16);
+    _base.setPsram(true);
+    _base_ok = _base.createSprite(display.width(), display.height()) != nullptr;
+    if (!_base_ok) {
+        ESP_LOGW(TAG, "no memory for the base layer: face shapes and hair disabled");
+    }
     return _ok;
 }
 
@@ -67,6 +78,9 @@ void FaceEngine::setStyle(const FaceStyle& st)
     _c_eyes        = to565(st.eyes);
     _c_pupils      = to565(st.pupils);
     _c_features    = to565(st.features);
+    _c_background  = to565(st.background);
+    _c_hair        = to565(st.hair_color);
+    _c_hair_edge   = to565(darker(st.hair_color));
     _style_changed = true;
 }
 
@@ -98,10 +112,22 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
     _have_key = true;
 
     const int64_t t0 = esp_timer_get_time();
+    // A plain full-screen face needs no base layer: just fill.
+    const bool plain = !_base_ok || (_style.shape == FaceShape::Full && _style.hair == HairStyle::None);
     if (force) {
-        _display->fillScreen(_c_face);  // outside the face area: another screen's leftovers, or a new colour
+        // Outside the face area: another screen's leftovers, or a new style.
+        if (plain) {
+            _display->fillScreen(_c_face);
+        } else {
+            drawBase();
+            _base.pushSprite(_display, 0, 0);
+        }
     }
-    _canvas.fillScreen(_c_face);
+    if (plain) {
+        _canvas.fillScreen(_c_face);
+    } else {
+        _base.pushSprite(&_canvas, -kAreaX, -kAreaY);  // this frame starts from the base layer
+    }
     // The screen's left eye is the robot's right eye: its inner corner is on
     // the right, next to the nose.
     drawEye(kEyeLeftX, kEyeY, p.left, p.gaze_x, p.gaze_y, closure, true);
@@ -110,9 +136,7 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
         drawBrow(kEyeLeftX, p.left, true);
         drawBrow(kEyeRightX, p.right, false);
     }
-    if (_style.nose) {
-        drawNose();
-    }
+    drawNose();
     drawMouth(p);
     _canvas.pushSprite(_display, kAreaX, kAreaY);
     _last_frame_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
@@ -185,7 +209,74 @@ void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
 // A small, soft nose between the eyes and the mouth.
 void FaceEngine::drawNose()
 {
-    _canvas.fillSmoothRoundRect(kNoseX - 8, kNoseY - 5, 16, 11, 5, _c_features);
+    const int x = kNoseX, y = kNoseY;
+    switch (_style.nose) {
+        case NoseShape::Button:   _canvas.fillSmoothRoundRect(x - 8, y - 5, 16, 11, 5, _c_features); break;
+        case NoseShape::Dot:      _canvas.fillSmoothCircle(x, y, 4, _c_features); break;
+        case NoseShape::Triangle: _canvas.fillTriangle(x, y - 10, x - 9, y + 6, x + 9, y + 6, _c_features); break;
+        case NoseShape::Round:    _canvas.fillSmoothCircle(x, y, 9, _c_features); break;
+        case NoseShape::None:
+        default:                  break;
+    }
+}
+
+// Background, face shape and hair, in screen coordinates. The screen ends at
+// the top of the head, so hair can only hang down from the top edge.
+void FaceEngine::drawBase()
+{
+    M5Canvas& b = _base;
+    b.fillScreen(_style.shape == FaceShape::Full ? _c_face : _c_background);
+    switch (_style.shape) {
+        case FaceShape::Oval:   b.fillEllipse(160, 128, 150, 134, _c_face); break;
+        case FaceShape::Round:  b.fillCircle(160, 132, 150, _c_face); break;
+        case FaceShape::Square: b.fillSmoothRoundRect(14, 6, 292, 262, 70, _c_face); break;
+        case FaceShape::Full:
+        default:                break;
+    }
+    if (_style.hair == HairStyle::None) {
+        return;
+    }
+    // Every style starts with a cap over the top of the head.
+    auto cap = [&]() {
+        b.fillEllipse(160, 0, 156, 46, _c_hair);
+        b.drawEllipse(160, 0, 156, 46, _c_hair_edge);
+    };
+    switch (_style.hair) {
+        case HairStyle::Short:
+            cap();
+            break;
+        case HairStyle::Bangs:
+            cap();
+            for (int x = 58; x < 262; x += 24) {  // a fringe across the forehead
+                b.fillTriangle(x, 38, x + 24, 38, x + 12, 58, _c_hair);
+            }
+            break;
+        case HairStyle::Long:
+            b.fillSmoothRoundRect(2, 8, 46, 250, 22, _c_hair);    // down both sides
+            b.fillSmoothRoundRect(272, 8, 46, 250, 22, _c_hair);
+            cap();
+            break;
+        case HairStyle::Bun:
+            cap();
+            for (int x : {42, 278}) {  // two space buns at the top corners
+                b.fillSmoothCircle(x, 30, 30, _c_hair);
+                b.drawCircle(x, 30, 30, _c_hair_edge);
+                b.drawCircle(x, 30, 18, _c_hair_edge);
+            }
+            break;
+        case HairStyle::Spiky: {
+            cap();
+            const int tips[] = {60, 48, 66, 44, 62, 50, 64, 46};  // irregular, pointing down
+            int i = 0;
+            for (int x = 40; x < 280; x += 30, ++i) {
+                b.fillTriangle(x, 34, x + 30, 34, x + 15, tips[i % 8], _c_hair);
+            }
+            break;
+        }
+        case HairStyle::None:
+        default:
+            break;
+    }
 }
 
 void FaceEngine::drawMouth(const face::FaceParams& p)

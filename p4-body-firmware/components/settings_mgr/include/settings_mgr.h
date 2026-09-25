@@ -42,6 +42,11 @@ esp_err_t settings_mgr_save(const body_settings_t *in);
 bool      settings_mgr_load_privacy(void);
 esp_err_t settings_mgr_save_privacy(bool on);
 
+/* Skin colour (0xRRGGBB) for the hands and neck, following the head's face
+ * colour (face_style). Returns false when none is stored. */
+bool      settings_mgr_load_skin(uint32_t *rgb);
+esp_err_t settings_mgr_save_skin(bool set, uint32_t rgb);  /* set = false forgets it */
+
 /* Clamp every field to a legal value; an invalid host becomes "". */
 void settings_mgr_sanitize(body_settings_t *s);
 

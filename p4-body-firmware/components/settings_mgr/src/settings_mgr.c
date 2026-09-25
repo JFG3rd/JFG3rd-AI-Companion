@@ -13,6 +13,7 @@ static const char *TAG = "settings";
 #define NVS_NS        "body"
 #define NVS_KEY       "cfg"
 #define NVS_KEY_PRIV  "privacy"
+#define NVS_KEY_SKIN  "skin"
 #define BLOB_VERSION  1
 
 typedef struct {
@@ -140,5 +141,33 @@ esp_err_t settings_mgr_save_privacy(bool on)
     }
     unlock();
     if (err != ESP_OK) ESP_LOGE(TAG, "privacy save failed: %s", esp_err_to_name(err));
+    return err;
+}
+
+bool settings_mgr_load_skin(uint32_t *rgb)
+{
+    bool found = false;
+    lock();
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        found = nvs_get_u32(h, NVS_KEY_SKIN, rgb) == ESP_OK;
+        nvs_close(h);
+    }
+    unlock();
+    return found;
+}
+
+esp_err_t settings_mgr_save_skin(bool set, uint32_t rgb)
+{
+    lock();
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = set ? nvs_set_u32(h, NVS_KEY_SKIN, rgb) : nvs_erase_key(h, NVS_KEY_SKIN);
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;  /* forgetting nothing is fine */
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    unlock();
     return err;
 }

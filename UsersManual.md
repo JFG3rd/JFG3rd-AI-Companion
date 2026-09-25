@@ -199,9 +199,11 @@ Normal uploads do not erase NVS and preserve the factory servo calibration.
 
 ## The Head's Face
 
-**Its look:** the control panel's *Face* card sets the face, eye, pupil and feature (brows, nose, mouth)
-colours, switches the eyebrows and the nose, and has presets (Classic, Peach, White robot, Pink). The head
-saves the look. In the console: `face color #F2C9A0`, `face features #3A2A20`, `face brows off`, `face reset`.
+**Its look:** the control panel's *Face* card picks the face shape (full screen, oval, round, square), the
+hairstyle (none, short, bangs, long, buns, spiky), the nose (button, dot, triangle, round, none), the
+colours (skin, background, hair, eyes, pupils, and brows/nose/mouth) and the eyebrows, and has presets. The
+body's hands and neck follow the skin colour. Both devices save the look. In the console: `face shape oval`,
+`face hair long`, `face color #F2C9A0`, `face hair-color #5A3825`, `face nose triangle`, `face reset`.
 
 
 The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control

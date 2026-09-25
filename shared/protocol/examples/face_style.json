@@ -5,6 +5,10 @@
   "t_ms": 95000,
   "request_id": "pi-21",
   "face": "#F2C9A0",
-  "features": "#3A2A20",
+  "background": "#1B2433",
+  "shape": "oval",
+  "hair": "long",
+  "hair_color": "#3A2A20",
+  "nose": "triangle",
   "brows": true
 }

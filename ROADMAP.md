@@ -91,7 +91,7 @@ below is still to do on top of it.
   - eyes counter-rotate briefly while the head turns, then recentre (ties into the M2 gaze/head model)
   - emotion changes blink rate, saccade frequency and lid tension, not just a pose swap
   - optional brows or upper-lid shapes for fine emotions
-- Rendering: double-buffered sprites at ≥ 30 fps on the CoreS3, with anti-aliased shapes
+- Rendering: double-buffered sprites at ≥ 30 fps on the CoreS3, with anti-aliased shapes. Next step (2026-09-25): move face drawing into its own task off the main loop; a frame takes 33-39 ms with brows, nose, shape and hair
 - Desktop face simulator: build FaceEngine for the Mac (M5GFX/LovyanGFX SDL panel) so expressions can be tuned without flashing, plus an expression gallery for review
 - Acceptance: with no Pi conversation active, StackChan still looks awake and attentive
 
