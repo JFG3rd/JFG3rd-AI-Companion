@@ -61,7 +61,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="companion", description="StackChan AI companion (Pi backend)")
+    parser = argparse.ArgumentParser(prog="companion", description="JFG3rd-AI-Companion (Pi backend)")
     parser.add_argument("--config", type=Path, default=None, help="config file (default: config/config.yaml)")
     parser.add_argument("--no-cli", action="store_true", help="run without the interactive console")
     parser.add_argument("--log-level", default=None, help="override logging.level")

@@ -9,7 +9,7 @@
 set -euo pipefail
 
 PI="${1:-${PI_HOST:-}}"
-DIR="${2:-${PI_DIR:-stackchan-ai-companion}}"
+DIR="${2:-${PI_DIR:-JFG3rd-AI-Companion}}"
 if [[ -z "$PI" ]]; then
   echo "usage: $0 user@host [remote_dir]   (or set PI_HOST)" >&2
   exit 2

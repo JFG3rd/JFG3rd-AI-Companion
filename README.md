@@ -1,4 +1,7 @@
-# StackChan AI Companion
+# JFG3rd-AI-Companion
+
+An AI companion robot: a StackChan head (M5Stack CoreS3 with an LD2450 radar), an ESP32-P4X
+body display and a Raspberry Pi running the conversation with Claude.
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
@@ -114,8 +117,8 @@ STACKCHAN_OTA_HOST=<ip-from-screen> STACKCHAN_OTA_PASSWORD=<password> pio run -e
 On the Pi (Raspberry Pi OS Bookworm or newer, Python ≥ 3.11):
 
 ```bash
-git clone <this repo> stackchan-ai-companion     # or, from your dev machine: tools/deploy_pi.sh pi@<pi-host>
-cd stackchan-ai-companion
+git clone <this repo> JFG3rd-AI-Companion        # or, from your dev machine: tools/deploy_pi.sh pi@<pi-host>
+cd JFG3rd-AI-Companion
 tools/pi_setup.sh                                # creates pi-companion/.venv
 cd pi-companion && .venv/bin/companion           # server on ws://0.0.0.0:8765/stackchan + console
 ```

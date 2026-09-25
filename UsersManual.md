@@ -1,4 +1,4 @@
-# StackChan AI Companion User Manual
+# JFG3rd-AI-Companion User Manual
 
 This manual covers the current Milestone 1 bring-up state for the M5Stack
 StackChan/CoreS3, Raspberry Pi 5, and the local device portal.
@@ -83,9 +83,9 @@ ssh -t <pi-user>@<pi-ip> \
 From the repository root on the Mac:
 
 ```bash
-tools/deploy_pi.sh <pi-user>@<pi-ip> stackchan-ai-companion
+tools/deploy_pi.sh <pi-user>@<pi-ip> JFG3rd-AI-Companion
 ssh -t <pi-user>@<pi-ip> \
-  'cd ~/stackchan-ai-companion && tools/pi_setup.sh'
+  'cd ~/JFG3rd-AI-Companion && tools/pi_setup.sh'
 ```
 
 The setup creates `pi-companion/.venv` on the Pi. Do not try to activate the
@@ -98,7 +98,7 @@ Keep this SSH session open:
 
 ```bash
 ssh -t <pi-user>@<pi-ip> \
-  'cd ~/stackchan-ai-companion/pi-companion && .venv/bin/companion'
+  'cd ~/JFG3rd-AI-Companion/pi-companion && .venv/bin/companion'
 ```
 
 Expected output includes:
@@ -136,7 +136,7 @@ connected device; the `body …` commands need the ESP32-P4 body display (or `to
 From the Mac repository root:
 
 ```bash
-cd /path/to/stackchan-ai-companion
+cd /path/to/JFG3rd-AI-Companion
 cp stackchan-firmware/include/secrets.example.h stackchan-firmware/include/secrets.h
 ```
 

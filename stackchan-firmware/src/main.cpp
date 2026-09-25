@@ -1,4 +1,4 @@
-// StackChan AI Companion firmware entry point.
+// JFG3rd-AI-Companion: StackChan head firmware entry point.
 // All behaviour lives in App and the libraries under lib/.
 #include <Arduino.h>
 

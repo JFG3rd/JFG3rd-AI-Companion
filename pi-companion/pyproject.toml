@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stackchan-companion"
 version = "0.1.0"
-description = "Raspberry Pi orchestration backend for the StackChan AI companion"
+description = "Raspberry Pi orchestration backend for JFG3rd-AI-Companion"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [

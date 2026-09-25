@@ -3,7 +3,7 @@
   // PlatformIO only detects platformio.ini at the root of a workspace folder, so each
   // firmware project is listed as its own folder next to the repository root.
   "folders": [
-    { "name": "stackchan-ai-companion", "path": "." },
+    { "name": "JFG3rd-AI-Companion", "path": "." },
     { "name": "stackchan-firmware (PlatformIO)", "path": "stackchan-firmware" }
   ],
   "settings": {

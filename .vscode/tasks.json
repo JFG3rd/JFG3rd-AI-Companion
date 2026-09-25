@@ -85,14 +85,14 @@
     {
       "label": "Pi: Tail Logs (SSH)",
       "type": "shell",
-      "command": "ssh ${input:piHost} 'tail -n 100 -f stackchan-ai-companion/pi-companion/logs/companion.log'",
+      "command": "ssh ${input:piHost} 'tail -n 100 -f JFG3rd-AI-Companion/pi-companion/logs/companion.log'",
       "isBackground": true,
       "problemMatcher": []
     },
     {
       "label": "Pi: Tail Latency Log (SSH)",
       "type": "shell",
-      "command": "ssh ${input:piHost} 'tail -n 50 -f stackchan-ai-companion/pi-companion/logs/latency.jsonl'",
+      "command": "ssh ${input:piHost} 'tail -n 50 -f JFG3rd-AI-Companion/pi-companion/logs/latency.jsonl'",
       "isBackground": true,
       "problemMatcher": []
     }
