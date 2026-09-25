@@ -13,6 +13,9 @@ Verified on the working unit:
 - Raspberry Pi WebSocket connectivity works.
 - Servo zero calibration survives normal firmware uploads.
 
+Body display (ESP32-P4X, Milestone 1.2): the firmware builds for both P4 boards but has not been
+flashed yet. Its bring-up checklist is in `HARDWARE.md` (Body display bring-up checklist).
+
 Not yet completed:
 
 - LD2450 wiring and radar data validation.
@@ -179,6 +182,47 @@ The portal reports:
 
 The portal is currently read-only. Wi-Fi credentials remain in `secrets.h`.
 
+## Body Display Setup
+
+The body display is the ESP32-P4X-Function-EV-Board v1.6 with its 7" screen. Power the board and the
+LCD adapter from separate USB supplies. The StackChan is usually plugged in too, so always name the
+port when flashing:
+
+```bash
+cd p4-body-firmware
+python3 tools/list_p4_ports.py                                  # which port is the P4
+pio run -e esp32-p4x-evboard -t upload --upload-port <port>
+pio device monitor -e esp32-p4x-evboard --port <port>
+```
+
+The upload first checks the chip revision and refuses to flash an image built for the other board.
+If the board keeps rebooting into "waiting for download", press its RST button.
+
+**Wi-Fi (first boot).** The body has no Wi-Fi settings in its build. With no saved network it opens
+its own access point, `StackChan-Body-XXXX`, and shows the network name and password on screen. Join it
+from a phone or laptop; the setup page opens by itself (otherwise go to `http://192.168.4.1/`). Pick
+your network and save: the body restarts and joins it. It remembers up to 8 networks and falls back to
+the access point when none is in range.
+
+**Device console.** On your network, open `http://stackchan-body-xxxx.local/` (the name is in the boot
+log and the status bar). It shows the status and lets you set:
+
+- the **Pi address** (IP or host name) and port, applied at once;
+- the **rotation** (0/90/180/270; applied after a restart);
+- the **brightness** and whether the status bar is shown.
+
+**Keycaps.**
+
+| Key | Click | Hold |
+|---|---|---|
+| Key 1 (Talk) | "talk" event to the Pi | 2 s: restart the body |
+| Key 2 (Privacy) | privacy on/off (Key 2 LED red while on) | reported to the Pi |
+
+LED colours: green = connected to the Pi, amber = joining Wi-Fi or looking for the Pi, blue = setup
+access point, dim white = no network.
+
+Try it from the Pi console: `emotion happy`, `body show Hello!`, `body clear`, `body status`.
+
 ## Bring-Up Order
 
 Do these in order:
@@ -191,6 +235,8 @@ Do these in order:
 6. Power the radar and check for `RADAR OK` and rising valid-frame counts.
 7. Test servo direction with `head` commands while keeping fingers clear.
 8. Test `look`, `auto`, `selftest`, and link recovery.
+
+For the body display, follow its own checklist in `HARDWARE.md` (Body display bring-up checklist).
 
 ## Watchouts and Lessons Learned
 
@@ -254,6 +300,15 @@ The supplied LD2450 cable is not Grove-colour-coded:
 
 Connect by labelled function, not matching colours. The complete crossover and
 power mapping is in `HARDWARE.md`. The radar is intentionally not connected yet.
+
+### The body firmware needs PlatformIO Core 6.1.x
+
+PlatformIO Core 6.2.0 and the pinned ESP32-P4 platform (pioarduino 55.03.39) want different SCons
+versions and swap them during every ESP-IDF build, which fails with
+`No module named 'SCons.Tool.FortranCommon'`. Core 6.1.19 is installed on the Mac
+(`~/.platformio/penv/bin/python -m pip install "platformio==6.1.19"`). Don't let PlatformIO upgrade
+itself until the P4 platform pin moves to a release that expects SCons 4.11.1. The head's Arduino
+build works with either.
 
 ## Pi Software Cleanup
 

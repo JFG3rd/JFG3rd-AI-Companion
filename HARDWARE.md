@@ -11,7 +11,8 @@
 |---|---|---|
 | M5Stack StackChan (official "Kawaii" body, FCC ID 2AN3QM5ARXKCHN) with CoreS3 (ESP32-S3, 16 MB flash, 8 MB PSRAM) | Embodiment: face, eyes, head, radar reflex loop | Body adds 2 SCS0009 serial servos, 550 mAh battery, 12 RGB LEDs, IR, 3-zone touch, NFC, INA226 |
 | HLK-LD2450 24 GHz mmWave radar | Real-time position of up to 3 people | UART, on CoreS3 **PORT.C**, via a [Seeed Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) |
-| Raspberry Pi 5 | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan over Wi-Fi (WebSocket) |
+| ESP32-P4X-Function-EV-Board v1.6 + 7" 1024×600 LCD | Body display (Milestone 1.2): body, emotions, info cards, 2 keycaps | See [Body display (ESP32-P4X)](#body-display-esp32-p4x) |
+| Raspberry Pi 5 | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan and the body over Wi-Fi (WebSocket) |
 | Microphone + speaker | Voice I/O | Location configurable, see [Audio architecture](#microphone--audio-architecture) |
 
 ## LD2450 connection (PORT.C)
@@ -324,6 +325,97 @@ For every option, lip-sync on the StackChan is driven by a mouth-amplitude or
 viseme stream (`mouth` message, reserved). In options B and C it can come from
 local playback instead.
 
+## Body display (ESP32-P4X)
+
+Firmware: [`p4-body-firmware/`](p4-body-firmware/). Its hardware plumbing is copied from the author's
+[SpectraLab-P4](https://github.com/JFG3rd/SpectraLab-P4), which is verified on both board variants below;
+the gotchas that still apply are in [`p4-body-firmware/CLAUDE.md`](p4-body-firmware/CLAUDE.md).
+
+### Board variants and how to tell them apart
+
+| Board | P4 silicon | PlatformIO env | Upload | Role |
+|---|---|---|---|---|
+| **ESP32-P4X-Function-EV-Board v1.6** | rev v3.x (400 MHz) | `esp32-p4x-evboard` (default) | **esptool only** | The body board |
+| ESP32-P4-Function-EV-Board v1.5.2 | rev v1.x (360 MHz); ours is v1.3, USB serial `30:ED:A0:E2:20:DC` | `esp32-p4-evboard` | esp-builtin (OpenOCD) | Goes back to SpectraLab; the env keeps building |
+
+Rev 3 is a breaking major revision: an image for one will not boot on the other. `tools/check_chip_rev.py`
+reads the chip over esptool before every upload and refuses a mismatch. Identify a board with
+`esptool --port <port> read-mac` ("Chip is ESP32-P4 (revision vX.Y)") or from the boot log.
+
+- **Never flash the P4X through OpenOCD** (esp-builtin): on rev 3 it writes corrupt flash and the board
+  boot-loops with "Checksum failure". The env pins `upload_protocol = esptool`.
+- After some esptool/OpenOCD sessions the P4X keeps rebooting into ROM download mode ("waiting for
+  download"). Only the physical **RST** button or a power cycle clears it.
+- Manual download mode: hold **BOOT**, press **RST**, release BOOT.
+
+Both boards: 32 MB HEX PSRAM at 200 MHz, 16 MB flash, Wi-Fi through the on-board **ESP32-C6** over SDIO
+(ESP-Hosted). The C6 on both boards has been reflashed to slave **2.12.9**, matching `esp_hosted 2.12.9`
+in the firmware; the boot log must not show "Version mismatch" (per SpectraLab's `KNOWN_GOOD.md`, P4X MAC
+`e8:f6:0a:e7:6f:cb`).
+
+### Ports, display and power
+
+- The StackChan head is usually on USB at the same time, so **always name the port** (`--upload-port`,
+  `--port`); `python3 p4-body-firmware/tools/list_p4_ports.py` shows which port is which. On 2026-09-25 the
+  head was `/dev/cu.usbmodem1101` and the v1.5.2 `/dev/cu.usbmodem2101`; numbers change with the USB topology.
+- 7" 1024×600 MIPI-DSI LCD (EK79007) on the LCD adapter board, reverse ribbon. GPIO27 = LCD reset,
+  GPIO26 = backlight (LEDC PWM; never reset or force this pin, or brightness stops working). Touch: GT911 on
+  the board I2C (GPIO 7/8); its address can latch at 0x5D or 0x14, and the firmware probes both.
+- The LCD panel has **no hardware `swap_xy`**, so portrait (600×1024) is LVGL software rotation. The rotation
+  is a setting (device console); it is decided at bring-up by measuring fps in both orientations.
+- Power the P4 board and the LCD adapter (its own USB into adapter J1) from **separate 5 V USB feeds**; one
+  multi-port supply is fine. The Pi 5 needs its own 5 V / 5 A supply.
+
+### Keycaps (Seeed Grove-Mech Keycap × 2)
+
+MX switch + SK6805 RGB LED per key, wired to the J1 header. **Power them from 3V3 only:** the switch ties
+SIG1 straight to VCC and P4 GPIOs are not 5 V tolerant. Each key needs its own pins.
+
+| Key | Switch SIG1 (active HIGH) | LED SIG2 (SK6805) | Function |
+|---|---|---|---|
+| Key 1 "Talk" | GPIO22 | GPIO21 | click = talk / pay attention (`button talk click`); **hold 2 s = restart** (works even if the UI hangs) |
+| Key 2 "Privacy" | GPIO20 | GPIO6 | click toggles privacy (`button` + `privacy` to the Pi); long press is reported as `button privacy long_press` |
+
+LED colours are a local reflex, never waiting on the Pi: **green** = Pi connected, **amber** = joining
+Wi-Fi or connecting to the Pi, **blue** = setup access point, **dim white** = no network at all. Key 2 is
+**red** while privacy is on, whatever the link does. Brightness is capped at 64/255.
+
+Pins to avoid on this board: 7/8 (I2C), 9–13 (I2S), 14–19 (SDIO to the C6), 24/25 (USB), 26/27 (LCD),
+37/38 (console UART), 39–44 (SD card), 54 (C6 reset), and every RMII pad of the on-board Ethernet PHY
+(23, 28–36, 39–54). GPIO 20/21/22 are the only J1 pins with no alternate function; GPIO 6 has only SPI2_HOLD.
+
+### Body display bring-up checklist (Slice D)
+
+Every step is **UNVERIFIED** until done; record results in the log below.
+
+0. **Identify the chip:** `esptool --port <p4-port> read-mac` shows revision v3.x (P4X). The boot log shows
+   the C6 slave with no "Version mismatch".
+1. **Flash and boot:** `pio run -d p4-body-firmware -e esp32-p4x-evboard -t upload --upload-port <p4-port>`,
+   then `pio device monitor -d p4-body-firmware -e esp32-p4x-evboard --port <p4-port>`. Expect
+   `StackChan body display 0.1.0 starting`, 32 MB PSRAM and 16 MB flash in the boot log.
+2. **Display:** the body (torso, arms, heart) and the status bar appear; backlight on. Try rotation 0 and 90
+   (device console → restart) and decide the orientation.
+3. **Touch:** tapping the heart, torso and each arm logs the right region, in the chosen rotation.
+4. **Animation without network:** the heart beats and the body breathes at ≥ 30 fps (status bar).
+5. **Wi-Fi:** first boot opens the setup AP `StackChan-Body-XXXX` (password on the screen); the portal at
+   `http://192.168.4.1/` joins the router. Then `http://stackchan-body-xxxx.local/` shows the console.
+6. **Pi link:** set the Pi host in the console. `devices` on the Pi lists the body; the status bar shows
+   `Pi ✓` with an RTT; key LEDs turn green.
+7. **Emotion:** `emotion happy` changes the body in under 200 ms.
+8. **Card:** `body show Hello!` shows a card; it expires after its ttl or goes with `body clear`.
+9. **Touch to the Pi:** tapping the heart logs a `touch` on the Pi.
+10. **Keys:** a Talk click appears on the Pi; Privacy toggles the red LED and `body status` on the Pi;
+    holding Talk for 2 s restarts the board.
+11. **Resilience:** stop the Pi: the body keeps animating, LEDs go amber, and it reconnects when the Pi is
+    back. The real head keeps working at the same time.
+
+### Body display bring-up log
+
+| Date | Item | Result |
+|---|---|---|
+| 2026-09-25 | v1.5.2 identification (read-only boot log) | Chip rev v1.3, 32 MB PSRAM OK, 16 MB flash, C6 slave matches (no "Version mismatch"). Not the body board. |
+| 2026-09-25 | Firmware builds | ✅ Both envs build (`esp32-p4x-evboard`, `esp32-p4-evboard`); 25 native BodyModel tests pass. Nothing flashed yet. |
+
 ## Warnings
 
 - **Check the TX/RX crossover before powering the radar** (see the table above). Wrong wiring won't damage 3.3 V lines, but no data will arrive.
@@ -332,6 +424,8 @@ local playback instead.
 - Don't run `selftest` on battery with the radar attached until the current draw has been measured.
 - The LD2450's radar face must not be covered by metal. Mount it upright, facing the user, as close to the head as practical.
 - `include/secrets.h` holds Wi-Fi and OTA credentials. It's gitignored; never commit it.
+- The body's setup-AP password is derived from its MAC and printed in its boot log and on its screen. Never copy it into the docs.
+- Keycaps on the P4 board: 3V3 only (see [Keycaps](#keycaps-seeed-grove-mech-keycap--2)).
 
 ## Bring-up log (our unit)
 

@@ -7,10 +7,10 @@ validates every example, every Pi-generated command, and all simulator traffic
 against the schemas.
 
 Implementations:
-- Firmware (head and body): [`shared/firmware/Protocol`](shared/firmware/Protocol), tested by `pio test -d stackchan-firmware -e native -f test_protocol`
+- Firmware (head and body): [`shared/firmware/Protocol`](shared/firmware/Protocol), tested by `pio test -d stackchan-firmware -e native -f test_protocol` (the body's enum mapping is also checked by `pio test -d p4-body-firmware -e native`)
 - Pi: [`pi-companion/src/companion/stackchan/protocol.py`](pi-companion/src/companion/stackchan/protocol.py) and the multi-device server [`websocket.py`](pi-companion/src/companion/stackchan/websocket.py)
 - Simulators: [`fake_stackchan.py`](pi-companion/src/companion/sim/fake_stackchan.py) (head) and [`fake_body.py`](pi-companion/src/companion/sim/fake_body.py) (body display)
-- Body firmware (ESP32-P4): planned in `p4-body-firmware/` (Milestone 1.2)
+- Body firmware (ESP32-P4): [`p4-body-firmware/src/App.cpp`](p4-body-firmware/src/App.cpp) (Milestone 1.2; builds, not yet verified on hardware). It answers head-only commands (`look`, `head`, `auto`, `selftest`, `get_diag`) with `ok:false, error:"unsupported"`
 
 ## Devices and roles
 
@@ -251,7 +251,8 @@ Show an information card; the body returns to its animation when the card is cle
 ```
 
 ### `display_clear`
-Remove the current card, or only the card with this `id`. Acked.
+Remove the current card, or only the card with this `id`. Acked with `ok:true` even when there was no
+matching card (clearing is idempotent).
 
 ```json
 {"v":1,"type":"display_clear","seq":53,"t_ms":91000,"request_id":"pi-18"}
@@ -289,7 +290,9 @@ A touch on the body display, rate-limited to 5 per second. `gesture`: `tap`, `lo
 
 ### `button`
 A keycap event. `key`: `talk` (Key 1) or `privacy` (Key 2). `action`: `click` or `long_press`.
-A long press on `talk` also restarts the body locally (the escape hatch), so the Pi may see the body reconnect.
+A long press on `talk` restarts the body locally (the escape hatch, handled in the keycap driver so it
+works even when the app hangs). It is **not** sent: the Pi just sees the body disconnect and reconnect.
+`privacy` long presses are sent.
 
 ```json
 {"v":1,"type":"button","seq":14,"t_ms":16100,"key":"talk","action":"click"}

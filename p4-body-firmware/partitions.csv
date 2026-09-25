@@ -1,0 +1,21 @@
+# Partition table for the ESP32-P4 Function EV Board (16 MB flash).
+# Copied from SpectraLab-P4 (see components/README.md) so both projects can be
+# flashed onto the same board without an erase.
+#
+#   nvs        NVS: Wi-Fi networks (net_mgr), body settings (24 KB)
+#   otadata    OTA selector metadata (8 KB)
+#   phy_init   PHY calibration data (4 KB)
+#   ota_0      application slot 0 (6 MB)
+#   ota_1      application slot 1 (6 MB)
+#   spiffs     reserved (2 MB); unused by the body firmware so far
+#   storage    reserved (1.9 MB)
+#
+# Total: 16 MB. App partitions must be aligned to 0x10000; ota_0 starts at 0x20000.
+# Name,   Type, SubType, Offset,   Size,    Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+otadata,  data, ota,     0xF000,   0x2000,
+phy_init, data, phy,     0x11000,  0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x600000,
+ota_1,    app,  ota_1,   0x620000, 0x600000,
+spiffs,   data, spiffs,  0xC20000, 0x200000,
+storage,  data, spiffs,  0xE20000, 0x1E0000,

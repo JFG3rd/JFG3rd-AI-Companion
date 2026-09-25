@@ -1,0 +1,41 @@
+menu "Network manager (net_mgr)"
+
+config NET_MGR_NTP_SERVER
+    string "NTP server"
+    default "pool.ntp.org"
+    help
+        Fallback time server, used when the DHCP lease does not advertise one.
+
+        The board has no RTC, so the clock reads 1970 until SNTP (or a browser
+        via POST /api/time) sets it. A server advertised by DHCP is always
+        preferred, which is what makes this work on a LAN with no route to the
+        public internet.
+
+config NET_MGR_AP_SSID_PREFIX
+    string "Setup access point SSID prefix"
+    default "StackChan-Body"
+    help
+        The setup AP is named <prefix>-XXXX, XXXX being the last two bytes of
+        the eFuse MAC in upper-case hex.
+
+config NET_MGR_AP_PASS_PREFIX
+    string "Setup access point password prefix"
+    default "SB-"
+    help
+        The WPA2 password is <prefix> + four MAC bytes in hex. It is printed
+        in the boot log and on the setup screen; never write a real one into
+        the docs.
+
+config NET_MGR_MDNS_PREFIX
+    string "mDNS hostname prefix"
+    default "stackchan-body"
+    help
+        The device answers as <prefix>-xxxx.local (lower-case MAC suffix).
+
+config NET_MGR_INSTANCE_PREFIX
+    string "mDNS instance name prefix"
+    default "StackChan Body"
+    help
+        Human-readable label shown by mDNS browsers: <prefix> XXXX.
+
+endmenu

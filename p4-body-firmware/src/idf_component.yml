@@ -1,0 +1,38 @@
+## ESP Component Manager manifest for the body display.
+##
+## Versions follow SpectraLab-P4's hardware-verified dependencies.lock
+## (SpectraLab commit 9cf6571). Dropped for now: esp-dsp, es8311 (audio),
+## usb_host_uac, esp_video, quirc and esp_ipa (no audio or camera yet).
+dependencies:
+  ## Board support: LCD/touch pins, backlight, I2C. BSP 3.0.1 is the version
+  ## display_init.c's workarounds were written against.
+  espressif/esp32_p4_function_ev_board:
+    version: "3.0.1"
+
+  ## 2.4.x: 3.x reintroduces assert(dsi_cfg != NULL) with BSP 3.0.1.
+  espressif/esp_lvgl_port:
+    version: "~2.4.0"
+
+  ## mDNS: stackchan-body-xxxx.local for the device console.
+  espressif/mdns:
+    version: "^1"
+
+  ## Wi-Fi through the on-board ESP32-C6 over SDIO. The C6 on both boards runs
+  ## esp_hosted slave 2.12.9, and the host MUST match it (a mismatch logs
+  ## "Version mismatch" and Wi-Fi then misbehaves).
+  espressif/esp_wifi_remote:
+    version: "1.6.1"
+  espressif/esp_hosted:
+    version: "2.12.9"
+
+  ## Pi link (PiLink.cpp).
+  espressif/esp_websocket_client:
+    version: "^1.4.0"
+
+  ## Grove-Mech keycaps (components/panel_button). button stays on 3.x:
+  ## esp_lvgl_port 2.4 compiles esp_lvgl_port_button.c whenever this component
+  ## is present, and that file uses the v3 API. The SK6805 is WS2812-compatible.
+  espressif/button:
+    version: "^3.5.0"
+  espressif/led_strip:
+    version: "^3.0.0"

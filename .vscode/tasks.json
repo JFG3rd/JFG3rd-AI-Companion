@@ -54,6 +54,52 @@
       "problemMatcher": []
     },
     {
+      "label": "Body: Build",
+      "type": "shell",
+      "command": "pio run -d p4-body-firmware -e ${input:p4Env}",
+      "group": "build",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Body: Upload (USB)",
+      "type": "shell",
+      "command": "pio run -d p4-body-firmware -e ${input:p4Env} -t upload --upload-port ${input:p4Port}",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Body: Serial Monitor",
+      "type": "shell",
+      "command": "pio device monitor -d p4-body-firmware -e ${input:p4Env} --port ${input:p4Port}",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Body: Unit Tests (native)",
+      "type": "shell",
+      "command": "pio test -d p4-body-firmware -e native",
+      "group": "test",
+      "problemMatcher": ["$platformio"]
+    },
+    {
+      "label": "Body: Chip Info (list ports)",
+      "type": "shell",
+      "command": "python3 p4-body-firmware/tools/list_p4_ports.py",
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Fake Body",
+      "type": "shell",
+      "command": "${workspaceFolder}/pi-companion/.venv/bin/python tools/fake_body.py --touch-every 3",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Pi: Fake Robot (head + body)",
+      "dependsOn": ["Pi: Fake StackChan", "Pi: Fake Body"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
       "label": "Pi: Run Backend (local)",
       "type": "shell",
       "command": "${workspaceFolder}/pi-companion/.venv/bin/companion",
@@ -100,6 +146,8 @@
   "inputs": [
     { "id": "piHost", "type": "promptString", "description": "Raspberry Pi SSH target", "default": "pi@raspberrypi.local" },
     { "id": "otaHost", "type": "promptString", "description": "StackChan IP or hostname (shown on its screen)" },
+    { "id": "p4Env", "type": "pickString", "description": "Body board", "options": ["esp32-p4x-evboard", "esp32-p4-evboard"], "default": "esp32-p4x-evboard" },
+    { "id": "p4Port", "type": "promptString", "description": "Body display serial port (Body: Chip Info lists them; the head is on another port)" },
     { "id": "otaPassword", "type": "promptString", "description": "OTA_PASSWORD from include/secrets.h", "password": true }
   ]
 }

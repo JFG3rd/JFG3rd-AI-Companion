@@ -3,38 +3,49 @@
 ## Principle
 
 > **Claude provides cognition. The Raspberry Pi provides orchestration, speech
-> and memory. StackChan provides embodiment. The LD2450 provides reflexive
-> spatial awareness.**
+> and memory. StackChan (the head) and the ESP32-P4X body display provide
+> embodiment. The LD2450 provides reflexive spatial awareness.**
 
 - Claude never controls anything in real time.
-- The Pi never runs the eye or servo loop.
-- The StackChan must stay visually alive when Claude is thinking, the network stalls, the Pi is busy, or nobody is talking.
+- The Pi never runs the eye, servo or body animation loop. It sends meaning (an emotion, a card, a
+  command); each device turns that into motion and pixels itself.
+- The head and the body must each stay visually alive when Claude is thinking, the network stalls, the
+  Pi is busy, the other device is off, or nobody is talking.
+- Local inputs are reflexes: the body's keycaps (restart, privacy LED) work without the Pi.
 
 ## System overview
 
 ```
-            ┌──────────────────────── Raspberry Pi 5 (Python, asyncio) ─────────────────────────┐
- mic ──────►│ audio/ (M4): VAD ─ STT(partial) ─┐                                                  │
-            │                                  ▼                                                  │
+            ┌────────────────────────── Raspberry Pi 5 (Python, asyncio) ──────────────────────────┐
+ mic ──────►│ audio/ (M4): VAD ─ STT(partial) ─┐                                                   │
+            │                                  ▼                                                   │
             │ conversation/ (M6-8): turn state, memory ── llm/ (M6): Claude streaming ──► emotion  │
-            │                                  │                          │           extraction │
+            │                                  │                          │           extraction   │
  speaker ◄──│ audio/ (M4): TTS (sentence chunks) ◄──────────────────────────┘                      │
-            │                                                                                     │
-            │ stackchan/ (M1): WebSocket server · protocol v1 · device state                      │
-            │ radar/ (M1): presence summary        services/ (M1): logging · latency JSONL        │
-            └───────────────────────────────▲──────────────────────┬──────────────────────────────┘
-                     presence 5/1 Hz, state, │                      │ look / head / auto / selftest
-                     diag 1 Hz, acks         │  Wi-Fi WebSocket     │ (M3+: emotion, gesture, speech, mouth)
-            ┌────────────────────────────────┴──────────────────────▼──────────────────────────────┐
-            │ StackChan / CoreS3 (ESP32-S3, PlatformIO, C++)                                        │
-            │  core 0: WebSocketBridge task (Wi-Fi, WS client, OTA)                                 │
-            │  core 1: App loop ─ RadarTracker ─ GazeController ─ MotionController ─ StatusView     │
-            │          (M3: FaceEngine · ExpressionMixer · BlinkEngine · IdleBehaviour; M7: Gestures)│
-            │  BSP motion_task (50 Hz spring animation) ─► SCS0009 servos (UART1, G6/G7)            │
-            └───────────────────────────────▲──────────────────────────────────────────────────────┘
-                                            │ UART2 256000 8N1 (PORT.C: G18 RX, G17 TX)
-                                     HLK-LD2450 radar (3 targets, ~10 frames/s)
+            │                                                                                      │
+            │ stackchan/ (M1, M1.2): DeviceServer · one session per role · protocol v1             │
+            │ radar/ (M1): presence summary        services/ (M1): logging · latency JSONL         │
+            └───────────▲──────────────────┬────────────────────────────▲────────────────────┬─────┘
+       presence 5/1 Hz, │                  │ look / head / auto /       │ body_state 1 Hz,   │ emotion,
+      state, diag 1 Hz, │                  │ selftest, emotion          │ touch, button,     │ display_show,
+                   acks │                  │ (M3+: gesture,             │ privacy, acks      │ display_clear
+       (no role = head) │                  ▼  speech, mouth)            │ (role = body)      ▼
+┌───────────────────────┴──────────────────┴───────────┐   ┌────────────┴────────────────────┴───────────┐
+│ StackChan head / CoreS3 (ESP32-S3, Arduino)          │   │ Body display / ESP32-P4X (ESP-IDF)          │
+│  core 0: WebSocketBridge task (Wi-Fi, WS, OTA)       │   │  PiLink task (WS client, backoff)           │
+│  core 1: App loop ─ RadarTracker ─ GazeController    │   │  App task: BodyModel ─ BodyView ─ cards     │
+│          ─ MotionController ─ StatusView             │   │  LVGL: 7" 1024×600 DSI, GT911 touch         │
+│  (M3: FaceEngine · ExpressionMixer · BlinkEngine     │   │  keycaps: Talk, Privacy (+ status LEDs)     │
+│   · IdleBehaviour; M7: Gestures)                     │   │  Wi-Fi via on-board ESP32-C6 (SDIO)         │
+│  BSP motion_task (50 Hz) ─► SCS0009 servos           │   │  device console (setup AP, settings)        │
+└───────────────────────┬──────────────────────────────┘   └─────────────────────────────────────────────┘
+                        ▲ UART2 256000 8N1 (PORT.C: G18 RX, G17 TX)
+                 HLK-LD2450 radar (3 targets, ~10 frames/s)
 ```
+
+Both devices use the same WebSocket path and protocol; the `role` in `hello` tells them apart (see
+[PROTOCOL.md](PROTOCOL.md)). They never talk to each other directly: anything the body needs to know
+about the head, or the other way round, goes through the Pi.
 
 ## Responsibilities
 
@@ -42,7 +53,8 @@
 |---|---|---|
 | **LD2450** | Raw positions of up to 3 people | — |
 | **StackChan** | Radar decoding, target choice, gaze, head motion, face rendering, blinking, idle life, lip-sync playback, local reactions | Wait on the Pi for any reflex |
-| **Pi** | Speech I/O, conversation state, memory, Claude API, TTS, emotion/intent extraction, high-level commands | Stream servo angles or per-frame gaze |
+| **Body display** | Body animation (breathing, heartbeat, arms), rendering emotions, info cards, touch hit-testing, keycaps and their LEDs, the privacy switch | Wait on the Pi to animate or to show privacy |
+| **Pi** | Speech I/O, conversation state, memory, Claude API, TTS, emotion/intent extraction, high-level commands, one session per device role | Stream servo angles, per-frame gaze or body poses |
 | **Claude** | What to say, plus high-level intent (emotion, gesture name) | Produce servo angles or eye coordinates |
 
 ## Firmware structure (`stackchan-firmware/`)
@@ -110,6 +122,39 @@ cancels a running self-test. OTA suspends all servo writes.
 - `look` is **attention**: a normalized direction the robot should attend to. The StackChan decides how the eyes and head achieve it.
   - M2 implements the natural sequence: eyes jump first (0 ms), the head starts after 100–250 ms and catches up, then the eyes drift back to centre. Dead zones, smoothing, velocity/acceleration limits and hysteresis apply.
 - `head` is an **explicit physical pose** for diagnostics, calibration and overrides. It bypasses gaze logic.
+
+## Body display firmware (`p4-body-firmware/`, Milestone 1.2)
+
+The ESP32-P4X body display is a second device on the same WebSocket path, with `role: "body"` in its
+`hello`. It follows the head's rule: **it never waits on the Pi**. With no Pi, no Wi-Fi or even no
+display it keeps breathing, its heart keeps beating, and the keycaps and their LEDs keep working.
+ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
+(`p4-body-firmware/components/README.md`).
+
+| Module | Kind | Responsibility |
+|---|---|---|
+| `lib/BodyModel` | pure C++ | `BodyModel`: emotion + intensity → pose (arm angles, heart rate and colour, breathing, glow) with easing; `BodyLayout`: geometry and touch hit-testing for landscape and portrait; `CardModel`: card lifetime; `StatusLeds`: keycap colours. Native-tested |
+| `shared/firmware/Protocol`, `Timing` | pure C++ | Same library as the head |
+| `src/PiLink` | FreeRTOS | `esp_websocket_client` in its own task: ring buffers, backoff, keepalive, RSSI polling |
+| `src/App` | app | The non-blocking tick: link, messages, keys, touches, model, render, telemetry |
+| `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | Torso, arms, heart; the text card; status bar and setup panel |
+| `components/net_mgr` | from SpectraLab | Wi-Fi via the C6 (ESP-Hosted), known-network list, setup AP + captive DNS, mDNS, SNTP |
+| `components/display_hw` | from SpectraLab | EK79007 DSI panel, GT911 multi-touch, LVGL port, rotation |
+| `components/panel_button` | from SpectraLab | Keycaps: debounced switches, SK6805 LEDs, 2 s hold = restart |
+| `components/web_server`, `settings_mgr` | from SpectraLab | Device console (Wi-Fi setup, Pi address, rotation, brightness, status); settings in NVS |
+
+| Context | Core | What runs | Why |
+|---|---|---|---|
+| `app` task, prio 3 | 1 | `App::tick` every 5 ms: render at 30 Hz, `body_state` 1 Hz, ping 0.5 Hz | Takes the LVGL lock with a 10 ms timeout: a busy UI costs a frame, never a stall |
+| `pi_link` task, prio 3 | 0 | Connect/backoff, TX drain, RSSI | Socket and C6 RPC calls may block; the app never makes them |
+| `esp_websocket_client` task | any | RX frames → reassembly → RX ring | Library-owned |
+| LVGL port task, prio 4 | any | Drawing, touch read; touch events → app queue | Above the app so rendering is never starved |
+| button timer task | any | Keycap events → app queue; the restart hold | Must never block |
+| httpd task | any | Device console | Reads a snapshot, posts setting changes |
+
+Touches are hit-tested on the device (heart, torso, arms, card) and sent as `touch` events, at most
+5 per second. The privacy state belongs to the body: Key 2 toggles it locally (red LED at once) and
+reports it; later the Pi enforces it by stopping audio and camera.
 
 ## Pi structure (`pi-companion/src/companion/`)
 
@@ -189,7 +234,8 @@ The final choice will be made in M6 after measuring TTFT with each approach.
 
 ## Web interfaces
 
-There are two web interfaces with different jobs. Neither depends on the internet: no cloud, no CDNs,
+There are two web interfaces with different jobs (the body display has a smaller console of its own,
+`http://stackchan-body-xxxx.local/`: status, Wi-Fi setup portal, Pi address, rotation, brightness). Neither depends on the internet: no cloud, no CDNs,
 and no external fonts or scripts. Both are reachable only on the local network and require a password.
 
 ### StackChan device console (standalone)
@@ -253,6 +299,8 @@ cables latch (important on a moving head), and the colour convention is the same
 | LD2450 radar (fixed base) → StackChan head | PORT.C, UART G17/G18 | [Grove - 4 pin Male Jumper to Grove 4 pin Conversion Cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) into the radar's supplied Dupont cable |
 | Future Grove sensors | PORT.A / PORT.B | [Grove Universal 4 Pin Buckled Cable](https://www.seeedstudio.com/Grove-Universal-4-Pin-Buckled-20cm-Cable-5-PCs-pack.html) (20 / 30 / 50 cm) |
 | StackChan ↔ Raspberry Pi 5 | none (Wi-Fi) | no cable; WebSocket over the LAN |
+| Body display (ESP32-P4X) ↔ Raspberry Pi 5 | none (Wi-Fi via the on-board C6) | no cable; the same WebSocket path, `role: "body"`. Power: its own 5 V USB, plus one for the LCD |
+| Keycaps → body display | J1 header, 3V3 only | Grove to jumper; pins in [HARDWARE.md](HARDWARE.md#keycaps-seeed-grove-mech-keycap--2) |
 
 Exact pin mapping, cable routing across the servo joints and the radar's non-standard wire colours
 are in [HARDWARE.md](HARDWARE.md#ld2450-connection-portc).

@@ -1,0 +1,57 @@
+# Body display: shared ESP-IDF defaults for both boards.
+#
+# Seeded from SpectraLab-P4's sdkconfig.defaults, minus audio, DSP, USB host,
+# SD card and camera (none of which the body uses yet).
+#
+# IMPORTANT: this file only seeds keys that are MISSING from sdkconfig.<env>.
+# PlatformIO compiles sdkconfig.<env>, so change a key that already exists
+# there in that file (both of them), not here.
+#
+# Silicon revision keys live ONLY in sdkconfig.<env> (rev <3.0 and >=3.0 are
+# mutually exclusive in ESP-IDF):
+#   sdkconfig.esp32-p4-evboard   SELECTS_REV_LESS_V3=y, REV_MIN v0.1 (v1.5.2 board)
+#   sdkconfig.esp32-p4x-evboard  gate off, REV_MIN v3.1 (P4X v1.6 board)
+
+# PSRAM: this board is HEX-8 mode, not OCT (OCT fails init and every PSRAM
+# allocation crashes).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=32768
+
+# Flash: 16 MB, custom partition table (see platformio.ini board_build.partitions)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The bootloader must stay below 0x6000 bytes or it overlaps the partition
+# table at 0x8000; WARN logging keeps it small.
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+
+# The GT911 touch uses the BSP's legacy I2C driver.
+CONFIG_I2C_SKIP_LEGACY_CONFLICT_CHECK=y
+
+# Device console (web_server): captive-portal probes send long headers.
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_MDNS_MAX_SERVICES=5
+CONFIG_NVS_ASSERT_ERROR_CHECK=y
+
+# LVGL. CLIB malloc (ESP heap + PSRAM) is required: the builtin 64 KB pool runs
+# out and LVGL then spins forever retrying a draw-layer allocation.
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_DEF_REFR_PERIOD=16
+# Pinch recognition in touch_gesture.c; both MUST be set so LVGL and the app
+# compile with identical struct layouts.
+CONFIG_LV_USE_FLOAT=y
+CONFIG_LV_USE_GESTURE_RECOGNITION=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_24=y
+CONFIG_LV_FONT_MONTSERRAT_48=y

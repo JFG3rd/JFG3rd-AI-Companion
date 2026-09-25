@@ -1,0 +1,168 @@
+// App: the body display's application task.
+//
+// One FreeRTOS task runs a non-blocking tick (every APP_TICK_MS): Wi-Fi state
+// -> LEDs and the Pi link, inbound protocol messages, keycap and touch events,
+// the body model, rendering, telemetry. Nothing in the tick waits on the
+// network: PiLink owns the sockets in its own task, and rendering takes the
+// LVGL lock with a timeout (a skipped frame, never a stall). The body keeps
+// breathing with no Pi, no Wi-Fi and even no display.
+//
+// Other tasks only post to the app:
+//   LVGL task      touch events      -> _input queue
+//   button task    keycap events     -> _input queue
+//   httpd task     settings changes  -> _pending (mutex)
+//                  /api/status       <- _snap (mutex)
+#pragma once
+
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+
+#include "BodyLayout.h"
+#include "BodyModel.h"
+#include "BodyView.h"
+#include "CardModel.h"
+#include "CardView.h"
+#include "PiLink.h"
+#include "Protocol.h"
+#include "RateLimiter.h"
+#include "StatusLeds.h"
+#include "StatusOverlay.h"
+#include "lvgl.h"
+#include "settings_mgr.h"
+
+class App {
+public:
+    static App& instance();
+    // Called once from app_main: brings everything up and starts the task.
+    void begin();
+
+private:
+    App() = default;
+
+    struct InputEvent {
+        enum class Kind : uint8_t { Touch, Key } kind;
+        uint8_t a;  // Touch: proto::TouchGesture   Key: proto::ButtonKey
+        uint8_t b;  // Touch: body::Region          Key: proto::ButtonAction
+        int16_t x;
+        int16_t y;
+    };
+
+    // Copy of the state /api/status reports, refreshed by the app task.
+    struct Snapshot {
+        char network[96]   = "";
+        char pi_host[64]   = "";
+        bool pi_connected  = false;
+        int32_t rtt_ms     = -1;
+        const char* emotion = "neutral";
+        char card_id[proto::kCardIdLen] = "";
+        bool privacy       = false;
+        float fps          = 0.0f;
+        uint16_t rotation  = 0;
+        uint32_t free_heap = 0;
+        uint32_t free_psram = 0;
+        uint32_t uptime_ms = 0;
+        PiLinkStatus link;
+    };
+
+    // --- boot ---
+    void initSettings();
+    void initDisplay();
+    void buildUi();
+    void initKeys();
+    void initNetwork();
+
+    // --- app task ---
+    static void taskEntry(void* arg);
+    void tick(uint32_t now);
+    void applyPendingSettings();
+    void pollNetwork(uint32_t now);
+    void pollLink(uint32_t now);
+    void handleInbound(const proto::Inbound& in, size_t len, uint32_t now);
+    void pollInput(uint32_t now);
+    void render(uint32_t now);
+    void updateLeds();
+    void updateSnapshot(uint32_t now);
+    body::LinkState linkState() const;
+
+    bool transmit(size_t len);
+    void sendHello(uint32_t now);
+    void sendBodyState(uint32_t now);
+    void sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now);
+    void sendLinkPing(uint32_t now);
+
+    // --- other tasks ---
+    static void onScreenEvent(lv_event_t* e);   // LVGL task
+    static void onRenderReady(lv_event_t* e);   // LVGL task
+    static void onTalkClick(void* ctx);         // button timer task
+    static void onPrivacyClick(void* ctx);
+    static void onPrivacyLong(void* ctx);
+    static size_t webStatus(char* buf, size_t cap);                 // httpd task
+    static void webGetSettings(body_settings_t* out);
+    static void webSettingsChanged(const body_settings_t* s);
+    void postInput(const InputEvent& ev);
+
+    // Devices and subsystems
+    PiLink _link;
+    body::BodyModel _model;
+    body::CardModel _card;
+    body::BodyLayout _layout;
+    BodyView _body_view;
+    CardView _card_view;
+    StatusOverlay _overlay;
+    lv_display_t* _disp = nullptr;
+    bool _display_ok    = false;
+    bool _net_ok        = false;
+    QueueHandle_t _input = nullptr;
+
+    // Settings: the saved values, plus a change posted by the web console.
+    // _rotation is what the display actually runs with (set at boot).
+    std::mutex _settings_mutex;
+    body_settings_t _settings{};
+    uint16_t _rotation = 0;
+    body_settings_t _pending{};
+    bool _pending_valid = false;
+
+    std::mutex _snap_mutex;
+    Snapshot _snap;
+
+    // Link / protocol
+    char _device_id[16] = "";
+    char _board_name[24] = "";
+    char _rx[proto::kMaxMessage + 1];
+    char _tx[proto::kMaxMessage];
+    uint32_t _seq = 0;
+    bool _session = false;
+    int32_t _rtt_ms = -1;
+    uint32_t _ping_counter = 0;
+    uint32_t _unknown_msgs = 0;
+    uint32_t _last_unknown_log_ms = 0;
+    uint32_t _touches = 0;
+
+    // Body state
+    bool _privacy = false;
+    proto::DisplayCard _card_content;
+    bool _card_dirty = false;                  // card shown or hidden since the last frame
+    std::atomic<bool> _card_visible{false};    // read by the LVGL task for hit-testing
+    body::LinkState _link_state = body::LinkState::Offline;
+    char _net_line[96] = "";
+    body::LinkState _led_state  = body::LinkState::Offline;
+    bool _led_privacy = false;
+    bool _leds_valid  = false;
+
+    // fps: frames counted in the LVGL task, turned into a rate once a second
+    std::atomic<uint32_t> _frames{0};
+    uint32_t _fps_window_ms = 0;
+    float _fps = 0.0f;
+
+    RateLimiter _render_rate{0.0f};
+    RateLimiter _status_rate{0.0f};
+    RateLimiter _net_rate{0.0f};
+    RateLimiter _body_state_rate{0.0f};
+    RateLimiter _snapshot_rate{0.0f};
+    RateLimiter _touch_rate{0.0f};
+    uint32_t _last_ping_ms = 0;
+};

@@ -1,0 +1,76 @@
+# CLAUDE.md: p4-body-firmware
+
+Body display of the JFG3rd AI Companion: ESP32-P4X-Function-EV-Board v1.6 (7" 1024×600 MIPI-DSI,
+GT911 touch, 2 Grove-Mech keycaps, Wi-Fi via the on-board ESP32-C6). ESP-IDF 5.5.4 through PlatformIO
+(pioarduino 55.03.39). Hardware plumbing comes from SpectraLab-P4; see `components/README.md`.
+
+## Build / flash / test
+
+```bash
+pio run -e esp32-p4x-evboard                                  # the body board (chip rev v3.x)
+pio run -e esp32-p4-evboard                                   # v1.5.2 board (rev v1.x), keeps building
+pio run -e esp32-p4x-evboard -t upload --upload-port <port>   # ALWAYS name the port: the head is on USB too
+pio device monitor -e esp32-p4x-evboard --port <port>
+pio test -e native                                            # lib/BodyModel + protocol ordering, no hardware
+python3 tools/list_p4_ports.py                                # which USB port is which board
+```
+
+- **PlatformIO Core must be 6.1.x** (6.1.19 installed on 2026-09-25). Core 6.2.0 ships SCons 4.11.1 while
+  platform 55.03.39 enforces SCons 4.8.1 for ESP-IDF builds; they swap `tool-scons` mid-build and the link
+  fails with `No module named 'SCons.Tool.FortranCommon'`. The head (Arduino) is not affected.
+- `tools/check_chip_rev.py` guards every upload; don't remove it. Never set `upload_protocol` to
+  esp-builtin/OpenOCD for the P4X env.
+- `sdkconfig.<env>` is what compiles. `sdkconfig.defaults` only seeds keys missing from it, so change
+  existing keys in both env files. Revision keys (`ESP32P4_SELECTS_REV_LESS_V3`, `ESP32P4_REV_MIN_*`) live
+  only in the env files.
+- `web/` is baked into `components/web_server/src/web_assets.c` by `tools/gen_web_assets.py`, which runs
+  before every build. A new page needs an entry in its `ASSETS` list and a route in `web_server.c`
+  (before the `/*` catch-all, which must stay last).
+
+## Architecture
+
+- `src/App` — one non-blocking task: Wi-Fi state → LEDs and Pi link, inbound messages, keys and touches
+  (via a queue), `BodyModel`, rendering at 30 Hz, `body_state` at 1 Hz. Rendering takes the LVGL lock with
+  a 10 ms timeout and skips the frame otherwise. The body animates with no Pi, Wi-Fi or display.
+- `src/PiLink` — `esp_websocket_client` in its own task, ring buffers both ways, its own backoff
+  (client auto-reconnect disabled). Also polls RSSI, because that is an RPC to the C6 that may block.
+- `lib/BodyModel` — pure C++ (native tests): mood → pose with easing, heartbeat and breathing
+  (`BodyModel`), layout and hit-testing for both orientations (`BodyLayout`), card lifetime
+  (`CardModel`), LED colours (`StatusLeds`).
+- `src/BodyView`, `CardView`, `StatusOverlay` — LVGL drawing; call only with the LVGL lock held.
+- `components/` — `net_mgr` (Wi-Fi, setup AP, mDNS, SNTP), `display_hw` (panel, touch, LVGL port),
+  `panel_button` (keycaps), `settings_mgr` (NVS), `web_server` (device console).
+- Shared with the head: `../shared/firmware/Protocol` and `Timing` (`lib_extra_dirs`).
+
+## Hardware gotchas (from SpectraLab-P4, still true here)
+
+1. **P4X DSI clock:** `MIPI_DSI_PHY_CLK_SRC_DEFAULT` is the rev<3-only legacy source; on rev 3 the LL
+   driver aborts in `esp_lcd_new_dsi_bus`. `display_init.c` selects per revision.
+2. **LVGL memory:** `CONFIG_LV_USE_CLIB_MALLOC=y`. The builtin pool runs out and LVGL spins forever.
+3. **GPIO26 backlight** is LEDC PWM. Never `gpio_reset`/force it, or brightness pins at 100 %.
+4. **esp_hosted:** `esp_hosted_init()` before `esp_wifi_init()` (net_mgr does it). Use `ESP_MAC_BASE` for
+   identity; the SoftAP MAC reads zeros on the radio-less P4.
+5. **SDMMC slot 1 is the C6 link.** If an SD card is ever added, mount it on slot 0 and never call
+   `bsp_sdcard_mount()`.
+6. **httpd:** the default `max_uri_handlers` (8) silently drops routes; set explicitly. The wildcard
+   matcher also stops query strings from 404ing.
+7. **`EMBED_TXTFILES` is broken under PlatformIO**: hence generated C arrays for the web assets.
+8. **Fonts:** Montserrat has ASCII/Latin-1 only; use `LV_SYMBOL_*`, not Unicode symbols.
+9. **Growing `body_settings_t`** changes the NVS blob size: the device boots on defaults once. Expected.
+10. **The bootloader must stay below 0x6000 bytes** (partition table at 0x8000); WARN log level keeps it
+    small.
+11. **Camera SCCB shares the touch I2C pads (GPIO 7/8)**: starting the camera kills touch until the pads
+    are reclaimed. Relevant when the camera is added (deferred).
+12. **Keycap handlers** run in the button component's timer task: post to the app queue only, never
+    block, never touch LVGL, or the 2 s restart hold stops working.
+13. **Panel has no hardware `swap_xy`**: portrait is LVGL software rotation (`sw_rotate`); LVGL rotates
+    touch coordinates itself. The fps cost is measured at bring-up.
+14. **ESP-Hosted versions must match**: the C6 runs slave 2.12.9; keep `esp_hosted` at 2.12.9 in
+    `src/idf_component.yml` unless the C6 is reflashed.
+
+## Conventions
+
+- Rates, timings and defaults live in `include/Config.h`; keycap pins in Kconfig; board pins in the BSP.
+- Everything from outside is hostile: size-check before buffering, validate every field, never truncate
+  a protocol message (drop and count it).
+- Protocol changes go to `../shared/firmware/Protocol`, `../PROTOCOL.md` and the Pi together.

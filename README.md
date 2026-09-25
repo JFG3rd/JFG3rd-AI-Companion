@@ -30,6 +30,7 @@ even while it is thinking.
 ## What is in this repo?
 
 - **StackChan (ESP32-S3):** embodiment and reflexes, including the face, gaze, head motion, and radar tracking.
+- **Body display (ESP32-P4X, Milestone 1.2):** a 7" touch screen under the head showing the body, its emotions and info cards, with two keycaps (Talk, Privacy). Firmware in `p4-body-firmware/`, built on [SpectraLab-P4](https://github.com/JFG3rd/SpectraLab-P4).
 - **Raspberry Pi 5 (Python):** orchestration, speech, conversation, memory, and the Claude API integration.
 - **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
@@ -81,6 +82,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Device portal:** a lightweight local status page at `http://<stackchan-ip>/`, styled from the imported web interface. It reports firmware, Wi-Fi, IP, RSSI, and Pi WebSocket state.
 - **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`) and latency logging to JSONL.
 - **Simulator:** a simulated StackChan for working without hardware.
+- **Body display firmware (M1.2):** builds for the ESP32-P4X, with an animated body, emotions, text cards, touch, keycaps and a device console. Not yet flashed (bring-up is Slice D).
 
 Not yet implemented: radar-driven tracking (M2), the procedural face (M3),
 speech (M4–M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
@@ -111,6 +113,24 @@ OTA, after one USB flash with `OTA_PASSWORD` set:
 ```bash
 STACKCHAN_OTA_HOST=<ip-from-screen> STACKCHAN_OTA_PASSWORD=<password> pio run -e cores3_ota -t upload
 ```
+
+### 1b. Body display firmware (ESP32-P4X, bring-up pending)
+
+Requires PlatformIO Core 6.1.x (see `p4-body-firmware/CLAUDE.md`). The head is usually on USB at the same
+time, so always name the port (`python3 tools/list_p4_ports.py` shows which is which).
+
+```bash
+cd p4-body-firmware
+pio run -e esp32-p4x-evboard                                   # build (P4X v1.6, chip rev v3.x)
+pio run -e esp32-p4x-evboard -t upload --upload-port <port>    # flash (esptool; the chip revision is checked first)
+pio device monitor -e esp32-p4x-evboard --port <port>
+pio test -e native                                             # BodyModel tests, no hardware needed
+```
+
+No Wi-Fi credentials go into the build. On first boot the body opens a setup access point
+`StackChan-Body-XXXX` (the password is on its screen); join it and pick your network at
+`http://192.168.4.1/`. Then set the Pi address in the device console at `http://stackchan-body-xxxx.local/`.
+The full bring-up checklist is in [HARDWARE.md](HARDWARE.md#body-display-bring-up-checklist-slice-d).
 
 ### 2. Raspberry Pi backend
 
@@ -155,6 +175,7 @@ Both simulators connect to the same server; `devices` in the console lists them.
 - **Python checks:** `cd pi-companion && .venv/bin/pytest && .venv/bin/ruff check src tests ../tools`.
 - **Configuration:**
   - Firmware: `stackchan-firmware/include/Config.h` for pins, rates and limits, and `include/secrets.h` for credentials.
+  - Body firmware: `p4-body-firmware/include/Config.h`; Wi-Fi and the Pi address are set on the device (setup portal, device console).
   - Pi: `pi-companion/config/config.yaml`, with overrides such as `COMPANION_STACKCHAN__LISTEN_PORT=9000`. The Claude model comes from `CLAUDE_MODEL`.
 
 **macOS note:** `pio test -e native` uses the host C++ compiler. If it fails with "You have not agreed to the Xcode license agreements", either run `sudo xcodebuild -license accept` or use the Command Line Tools compiler for that command: `DEVELOPER_DIR=/Library/Developer/CommandLineTools pio test -e native`.
@@ -162,11 +183,12 @@ Both simulators connect to the same server; `devices` in the console lists them.
 ## Repository layout
 
 ```
-stackchan-firmware/   PlatformIO project (src/, include/Config.h, lib/<modules>, test/)
+stackchan-firmware/   PlatformIO project for the head (src/, include/Config.h, lib/<modules>, test/)
+p4-body-firmware/     PlatformIO/ESP-IDF project for the body display (src/, components/, lib/BodyModel, web/)
 pi-companion/         Python package `companion` (src/), config/, tests/
 shared/protocol/      JSON Schemas + example messages (protocol contract)
 shared/firmware/      C++ libraries shared by the head and body firmware (Protocol, Timing)
-tools/                fake_stackchan.py, deploy_pi.sh, pi_setup.sh
+tools/                fake_stackchan.py, fake_body.py, firmware.sh, deploy_pi.sh, pi_setup.sh
 docs/                 plan/ (master plan, M1 brief), diagrams/, wiring/, screenshots/
 ```
 
@@ -183,6 +205,8 @@ Planning documents: [complete project plan](docs/plan/StackChan_AI_Companion_COM
 - [StackChan-BSP](https://github.com/m5stack/StackChan-BSP) (MIT)
 - [M5Unified](https://github.com/m5stack/M5Unified) and [M5GFX](https://github.com/m5stack/M5GFX) (MIT)
 - [ArduinoJson](https://arduinojson.org) (MIT)
+- [SpectraLab-P4](https://github.com/JFG3rd/SpectraLab-P4) (Apache-2.0, same author): body display components, copied with provenance (`p4-body-firmware/components/README.md`)
+- [ESP-IDF](https://github.com/espressif/esp-idf), the ESP32-P4 board support package, esp_lvgl_port, esp_hosted, esp_wifi_remote, esp_websocket_client, mdns, button and led_strip (Apache-2.0); [LVGL](https://lvgl.io) (MIT)
 - [arduinoWebSockets](https://github.com/Links2004/arduinoWebSockets) and [IRremoteESP8266](https://github.com/crankyoldgit/IRremoteESP8266) (LGPL-2.1; the latter is a StackChan-BSP dependency)
 - [websockets](https://github.com/python-websockets/websockets) (BSD-3)
 - [PyYAML](https://pyyaml.org) (MIT)

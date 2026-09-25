@@ -1,0 +1,646 @@
+/* On-device HTTP server (the body's device console): Wi-Fi provisioning
+ * portal, network and body settings, status API.
+ *
+ * Copied from SpectraLab-P4 (Apache-2.0, commit 9cf6571; see
+ * components/README.md) and cut down: the calibration upload, SD file
+ * browser, screenshot and analyzer config endpoints are gone; /api/status
+ * and /api/settings are filled by the application through callbacks.
+ *
+ * All input is treated as hostile: body sizes are checked against
+ * Content-Length BEFORE buffering, and every field is validated before it
+ * is stored. */
+
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "esp_log.h"
+#include "esp_check.h"
+#include "esp_timer.h"
+#include "esp_http_server.h"
+#include "esp_system.h"
+#include "cJSON.h"
+#include "net_mgr.h"
+#include "settings_mgr.h"
+#include "web_server.h"
+
+static const char *TAG = "web_server";
+
+#define SAVEWIFI_MAX_BODY   256
+#define SETTINGS_MAX_BODY   512
+#define STATUS_MAX_BYTES    1024
+#define SAVEWIFI_MIN_INTERVAL_US  (500 * 1000)
+#define SETTINGS_MIN_INTERVAL_US  (250 * 1000)   /* throttle flash-writing PUTs */
+#define TIME_MAX_BODY             256
+#define TIME_MIN_INTERVAL_US      (500 * 1000)
+
+static httpd_handle_t s_server;
+static int64_t s_last_savewifi_us;
+static int64_t s_last_settings_us;
+static web_callbacks_t s_cb;
+
+static esp_err_t send_too_many_requests(httpd_req_t *req, const char *msg)
+{
+    httpd_resp_set_status(req, "429 Too Many Requests");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, msg ? msg : "Too many requests");
+}
+
+/* ── embedded assets (generated from web/ by tools/gen_web_assets.py) ── */
+#include "web_assets.h"
+
+static esp_err_t send_asset(httpd_req_t *req, const char *type,
+                            const char *data, size_t len)
+{
+    httpd_resp_set_type(req, type);
+    /* These pages are baked into the firmware, so they change on every update
+     * — and without this a browser that has seen a page before keeps serving
+     * its cached copy after a flash, making the update invisible. That is not
+     * hypothetical: it silently hid a fixed download button behind a stale
+     * page. We have no ETag/Last-Modified to revalidate against, so ask for
+     * no storage at all; the assets are small and served over the LAN. */
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store, must-revalidate");
+    return httpd_resp_send(req, data, len);
+}
+
+static esp_err_t index_get(httpd_req_t *req)
+{ return send_asset(req, "text/html", index_html, index_html_len); }
+static esp_err_t wifi_setup_get(httpd_req_t *req)
+{ return send_asset(req, "text/html", wifi_setup_html, wifi_setup_html_len); }
+static esp_err_t style_get(httpd_req_t *req)
+{ return send_asset(req, "text/css", style_css, style_css_len); }
+static esp_err_t app_js_get(httpd_req_t *req)
+{ return send_asset(req, "application/javascript", app_js, app_js_len); }
+
+/* ── WiFi endpoints (contract of wifi-setup.html) ─────────────── */
+
+static esp_err_t scan_wifi_get(httpd_req_t *req)
+{
+    net_mgr_start_scan();
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "OK");
+}
+
+static esp_err_t scan_results_get(httpd_req_t *req)
+{
+    static char names[20][NET_SSID_MAX];
+    bool in_progress = false;
+    int n = net_mgr_get_scan_results(names, 20, &in_progress);
+
+    /* Self-heal: if nothing is cached and no scan is running, kick one off
+     * so the very first poll after page load populates the list — the page
+     * no longer has to have explicitly started a scan first. */
+    if (n == 0 && !in_progress) {
+        if (net_mgr_start_scan() == ESP_OK) in_progress = true;
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    cJSON *arr  = cJSON_AddArrayToObject(root, "ssids");
+    for (int i = 0; i < n; i++)
+        cJSON_AddItemToArray(arr, cJSON_CreateString(names[i]));
+    cJSON_AddBoolToObject(root, "inProgress", in_progress);
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t r = httpd_resp_sendstr(req, out);
+    free(out);
+    return r;
+}
+
+static esp_err_t save_wifi_post(httpd_req_t *req)
+{
+    int64_t now = esp_timer_get_time();
+    if (now - s_last_savewifi_us < SAVEWIFI_MIN_INTERVAL_US) {
+        return send_too_many_requests(req, "Too many requests");
+    }
+
+    if (req->content_len == 0 || req->content_len > SAVEWIFI_MAX_BODY) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad body size");
+    }
+    char body[SAVEWIFI_MAX_BODY + 1];
+    int got = 0;
+    while (got < (int)req->content_len) {
+        int r = httpd_req_recv(req, body + got, req->content_len - got);
+        if (r <= 0) return ESP_FAIL;
+        got += r;
+    }
+    body[got] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (!root) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad JSON");
+    }
+    const cJSON *ssid = cJSON_GetObjectItem(root, "ssid");
+    const cJSON *pass = cJSON_GetObjectItem(root, "password");
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (cJSON_IsString(ssid) && ssid->valuestring[0])
+        err = net_mgr_save_credentials(ssid->valuestring,
+                                       cJSON_IsString(pass) ? pass->valuestring : "");
+    cJSON_Delete(root);
+
+    if (err != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid credentials");
+    }
+    s_last_savewifi_us = now;
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "WiFi credentials saved.");
+}
+
+
+/* ── status API ───────────────────────────────────────────────── */
+
+/* GET /api/status: a JSON object written by the application (body state,
+ * network, Pi link). The page polls it, so it must never block. */
+static esp_err_t status_get(httpd_req_t *req)
+{
+    char *buf = malloc(STATUS_MAX_BYTES);
+    if (!buf) return httpd_resp_send_500(req);
+    size_t n = s_cb.status ? s_cb.status(buf, STATUS_MAX_BYTES) : 0;
+    if (n == 0) {
+        free(buf);
+        return httpd_resp_send_500(req);
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, buf, n);
+    free(buf);
+    return r;
+}
+
+/* ── body settings ────────────────────────────────────────────────
+ *
+ * GET  /api/settings  {"pi_host","pi_port","rotation","brightness","show_status"}
+ * PUT  /api/settings  any subset of the same fields
+ *
+ * PUT validates every field it receives and refuses the whole request on the
+ * first bad one, rather than storing a silently clamped value. Brightness,
+ * the status overlay and the Pi address apply live; rotation at next boot. */
+
+static void settings_to_json(cJSON *o, const body_settings_t *s)
+{
+    cJSON_AddStringToObject(o, "pi_host", s->pi_host);
+    cJSON_AddNumberToObject(o, "pi_port", s->pi_port);
+    cJSON_AddNumberToObject(o, "rotation", s->rotation);
+    cJSON_AddNumberToObject(o, "brightness", s->brightness);
+    cJSON_AddBoolToObject(o, "show_status", s->show_status);
+}
+
+static esp_err_t settings_get(httpd_req_t *req)
+{
+    body_settings_t s;
+    if (!s_cb.get_settings) return httpd_resp_send_500(req);
+    s_cb.get_settings(&s);
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    settings_to_json(root, &s);
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t r = httpd_resp_sendstr(req, out);
+    free(out);
+    return r;
+}
+
+static esp_err_t settings_put(httpd_req_t *req)
+{
+    int64_t now = esp_timer_get_time();
+    if (now - s_last_settings_us < SETTINGS_MIN_INTERVAL_US)
+        return send_too_many_requests(req, "Slow down");
+    s_last_settings_us = now;
+
+    if (!s_cb.get_settings || !s_cb.settings_changed) return httpd_resp_send_500(req);
+    if (req->content_len <= 0 || req->content_len > SETTINGS_MAX_BODY)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad body size");
+
+    char body[SETTINGS_MAX_BODY + 1];
+    int got = 0;
+    while (got < (int)req->content_len) {
+        int r = httpd_req_recv(req, body + got, req->content_len - got);
+        if (r <= 0) return ESP_FAIL;
+        got += r;
+    }
+    body[got] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (!root || !cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+    }
+
+    body_settings_t s;
+    s_cb.get_settings(&s);
+    const uint16_t old_rotation = s.rotation;
+    const char *fail = NULL;
+
+    const cJSON *j = cJSON_GetObjectItem(root, "pi_host");
+    if (j) {
+        if (!cJSON_IsString(j)) fail = "pi_host must be a string";
+        else if (j->valuestring[0] && !settings_mgr_host_valid(j->valuestring))
+            fail = "pi_host: use an IP address or host name (letters, digits, '.', '-')";
+        else strlcpy(s.pi_host, j->valuestring, sizeof(s.pi_host));
+    }
+    j = cJSON_GetObjectItem(root, "pi_port");
+    if (!fail && j) {
+        if (!cJSON_IsNumber(j) || j->valuedouble < 1 || j->valuedouble > 65535)
+            fail = "pi_port must be 1..65535";
+        else s.pi_port = (uint16_t)j->valuedouble;
+    }
+    j = cJSON_GetObjectItem(root, "rotation");
+    if (!fail && j) {
+        const int v = cJSON_IsNumber(j) ? (int)j->valuedouble : -1;
+        if (v != 0 && v != 90 && v != 180 && v != 270) fail = "rotation must be 0, 90, 180 or 270";
+        else s.rotation = (uint16_t)v;
+    }
+    j = cJSON_GetObjectItem(root, "brightness");
+    if (!fail && j) {
+        if (!cJSON_IsNumber(j) || j->valuedouble < 5 || j->valuedouble > 100)
+            fail = "brightness must be 5..100";
+        else s.brightness = (uint8_t)j->valuedouble;
+    }
+    j = cJSON_GetObjectItem(root, "show_status");
+    if (!fail && j) {
+        if (!cJSON_IsBool(j)) fail = "show_status must be true or false";
+        else s.show_status = cJSON_IsTrue(j);
+    }
+    cJSON_Delete(root);
+
+    if (fail) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, fail);
+    if (settings_mgr_save(&s) != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save");
+    s_cb.settings_changed(&s);
+
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, s.rotation != old_rotation
+        ? "Saved. The new rotation applies after a restart."
+        : "Saved.");
+}
+
+/* ── device restart ───────────────────────────────────────────────
+ * A plain reboot. Useful when a rejoin to a known network stalls or never
+ * completes (the ESP-Hosted C6 link occasionally times out) — a fresh boot
+ * re-runs the join from scratch and usually recovers. Nothing is erased;
+ * saved WiFi credentials and settings are untouched. The reboot is deferred
+ * ~1.2 s so the HTTP response can flush to the browser first. */
+
+static esp_timer_handle_t s_reboot_timer;
+
+static void reboot_timer_cb(void *arg)
+{
+    (void)arg;
+    ESP_LOGW(TAG, "restart requested via web — rebooting");
+    esp_restart();
+}
+
+/* ── per-network IP configuration ─────────────────────────────────
+ *
+ * Mirrors the on-device IP settings screen, minus the saved passwords: this
+ * portal is plain HTTP with no authentication, so anything on the LAN can
+ * reach it and stored Wi-Fi keys must not travel over it.
+ */
+
+#define NETWORK_MAX_BODY        512
+#define NETWORK_MIN_INTERVAL_US (500 * 1000)
+#define ARP_PROBE_MS            2000
+
+static int64_t s_last_network_us;
+
+static void add_ip(cJSON *o, const char *key, uint32_t ip)
+{
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%u.%u.%u.%u",
+             (unsigned)((ip >> 24) & 0xFF), (unsigned)((ip >> 16) & 0xFF),
+             (unsigned)((ip >> 8) & 0xFF),  (unsigned)(ip & 0xFF));
+    cJSON_AddStringToObject(o, key, ip ? buf : "");
+}
+
+static bool parse_ip(const char *s, uint32_t *out)
+{
+    unsigned a, b, c, d;
+    char tail;
+    if (!s || sscanf(s, "%u.%u.%u.%u%c", &a, &b, &c, &d, &tail) != 4) return false;
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+    *out = ((uint32_t)a << 24) | ((uint32_t)b << 16) | ((uint32_t)c << 8) | (uint32_t)d;
+    return true;
+}
+
+static esp_err_t network_get(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+
+    char ssid[NET_SSID_MAX] = "";
+    net_link_state_t st = net_mgr_get_link_state(ssid, sizeof(ssid));
+
+    cJSON_AddBoolToObject(root, "connected", st == NET_LINK_STA_UP);
+    cJSON_AddStringToObject(root, "mode",
+        net_mgr_get_mode() == NET_MODE_AP ? "ap" : "auto");
+    cJSON_AddStringToObject(root, "ssid", ssid);
+    cJSON_AddStringToObject(root, "hostname", net_mgr_get_mdns_host());
+    add_ip(root, "ip",      net_mgr_get_sta_ip());
+    add_ip(root, "netmask", net_mgr_get_sta_netmask());
+    add_ip(root, "gateway", net_mgr_get_sta_gateway());
+
+    cJSON *arr = cJSON_AddArrayToObject(root, "saved");
+    for (int i = 0; arr && i < NET_MAX_KNOWN; i++) {
+        char         s[NET_SSID_MAX];
+        net_ip_cfg_t ipc;
+        /* Password intentionally not requested — see the note above. */
+        if (net_mgr_get_network(i, s, sizeof(s), NULL, 0, &ipc) != ESP_OK) break;
+
+        cJSON *e = cJSON_CreateObject();
+        if (!e) break;
+        cJSON_AddStringToObject(e, "ssid", s);
+        cJSON_AddBoolToObject(e, "static", ipc.use_static);
+        add_ip(e, "ip",      ipc.ip);
+        add_ip(e, "netmask", ipc.netmask);
+        add_ip(e, "gateway", ipc.gateway);
+        add_ip(e, "dns",     ipc.dns);
+        cJSON_AddItemToArray(arr, e);
+    }
+
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t r = httpd_resp_sendstr(req, out);
+    free(out);
+    return r;
+}
+
+/* esp_http_server's httpd_err_code_t has no 409, and "address already taken"
+ * is exactly what 409 is for — the page keys off it to distinguish a clash
+ * from a malformed field. */
+static esp_err_t send_conflict(httpd_req_t *req, const char *msg)
+{
+    httpd_resp_set_status(req, "409 Conflict");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, msg);
+}
+
+/* POST /api/network/mode  {"mode": "auto"|"ap"}
+ *
+ * Reboots to apply: the mode decides what happens during net_mgr_init(), so
+ * switching live would mean tearing down and rebuilding the whole Wi-Fi stack
+ * mid-flight for no benefit. */
+static esp_err_t network_mode_post(httpd_req_t *req)
+{
+    if (req->content_len <= 0 || req->content_len > NETWORK_MAX_BODY)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Body too large");
+
+    char body[NETWORK_MAX_BODY + 1];
+    int received = httpd_req_recv(req, body, req->content_len);
+    if (received <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Read failed");
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (!root) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+
+    const cJSON *j = cJSON_GetObjectItem(root, "mode");
+    bool want_ap  = cJSON_IsString(j) && strcmp(j->valuestring, "ap")   == 0;
+    bool want_auto= cJSON_IsString(j) && strcmp(j->valuestring, "auto") == 0;
+    cJSON_Delete(root);
+
+    if (!want_ap && !want_auto)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "mode must be \"auto\" or \"ap\"");
+
+    if (net_mgr_set_mode(want_ap ? NET_MODE_AP : NET_MODE_AUTO) != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save");
+
+    httpd_resp_set_type(req, "text/plain");
+    esp_err_t r = httpd_resp_sendstr(req,
+        want_ap ? "Access-point mode saved. Restarting — then join the "
+                  "StackChan-Body network shown on the body display."
+                : "Auto mode saved. Restarting — the body will rejoin your network.");
+
+    if (!s_reboot_timer) {
+        const esp_timer_create_args_t targs = {
+            .callback = reboot_timer_cb, .name = "web_reboot",
+        };
+        esp_timer_create(&targs, &s_reboot_timer);
+    }
+    if (s_reboot_timer) esp_timer_start_once(s_reboot_timer, 1200 * 1000);
+    else                esp_restart();
+    return r;
+}
+
+static esp_err_t network_ip_post(httpd_req_t *req)
+{
+    int64_t now = esp_timer_get_time();
+    if (now - s_last_network_us < NETWORK_MIN_INTERVAL_US)
+        return send_too_many_requests(req, "Slow down");
+    s_last_network_us = now;
+
+    if (req->content_len <= 0 || req->content_len > NETWORK_MAX_BODY)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Body too large");
+
+    char body[NETWORK_MAX_BODY + 1];
+    int received = httpd_req_recv(req, body, req->content_len);
+    if (received <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Read failed");
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (!root) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+
+    /* Everything needed after the JSON is freed, copied out up front. */
+    char         ssid[NET_SSID_MAX] = "";
+    net_ip_cfg_t cfg   = { 0 };
+    bool         ok    = false;
+    bool         clash = false;
+    const char  *fail  = NULL;
+
+    const cJSON *j_ssid = cJSON_GetObjectItem(root, "ssid");
+    if (!cJSON_IsString(j_ssid) || j_ssid->valuestring[0] == '\0') {
+        fail = "Missing ssid";
+    } else {
+        strlcpy(ssid, j_ssid->valuestring, sizeof(ssid));
+        cfg.use_static = cJSON_IsTrue(cJSON_GetObjectItem(root, "static"));
+
+        if (cfg.use_static) {
+            static const char *keys[4] = { "ip", "netmask", "gateway", "dns" };
+            uint32_t          *dst[4]  = { &cfg.ip, &cfg.netmask, &cfg.gateway, &cfg.dns };
+            ok = true;
+            for (int i = 0; i < 4 && ok; i++) {
+                const cJSON *v = cJSON_GetObjectItem(root, keys[i]);
+                const char  *s = cJSON_IsString(v) ? v->valuestring : "";
+                /* DNS is the only optional field; blank means "use the gateway". */
+                if (i == 3 && s[0] == '\0') { *dst[i] = 0; continue; }
+                if (!parse_ip(s, dst[i])) {
+                    fail = "Invalid address (expected a.b.c.d)";
+                    ok   = false;
+                }
+            }
+        } else {
+            ok = true;   /* DHCP: no addresses to validate */
+        }
+    }
+    cJSON_Delete(root);
+
+    if (!ok) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, fail);
+
+    /* Same check the on-device form does, and with the same caveat: a
+     * powered-off device still owns its address but will not answer, so a pass
+     * is not proof the address is free. Blocking the httpd task for the probe
+     * is fine — unlike LVGL, this is the request's own thread. */
+    if (cfg.use_static && net_mgr_is_sta_connected() &&
+        net_mgr_ip_in_use(cfg.ip, ARP_PROBE_MS)) {
+        clash = true;
+    }
+    if (clash)
+        return send_conflict(req, "That address is already answering on this network");
+
+    if (net_mgr_set_network_ip(ssid, &cfg) != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND,
+                                   "No saved network with that name");
+
+    char msg[160];
+    snprintf(msg, sizeof(msg), "Saved for '%s'. Restarting to apply the change...", ssid);
+
+    httpd_resp_set_type(req, "text/plain");
+    esp_err_t r = httpd_resp_sendstr(req, msg);
+
+    /* Addressing only takes effect on the next join, so reboot — after the
+     * response has flushed, exactly like /saveWiFi does. */
+    if (!s_reboot_timer) {
+        const esp_timer_create_args_t targs = {
+            .callback = reboot_timer_cb, .name = "web_reboot",
+        };
+        esp_timer_create(&targs, &s_reboot_timer);
+    }
+    if (s_reboot_timer) esp_timer_start_once(s_reboot_timer, 1200 * 1000);
+    else                esp_restart();
+    return r;
+}
+
+/* POST /api/time  {"epoch": <unix seconds>}
+ *
+ * The browser fallback for boards with no route to an NTP server.
+ * net_mgr_set_time() refuses a browser clock once SNTP has supplied one, so a
+ * machine with a skewed clock cannot degrade a good sync. (SpectraLab's "tz"
+ * field is not supported: the body keeps UTC.) */
+static int64_t s_last_time_us;
+
+static esp_err_t time_post(httpd_req_t *req)
+{
+    int64_t now = esp_timer_get_time();
+    if (now - s_last_time_us < TIME_MIN_INTERVAL_US)
+        return send_too_many_requests(req, "Slow down");
+    s_last_time_us = now;
+
+    if (req->content_len <= 0 || req->content_len > TIME_MAX_BODY)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad body size");
+
+    char body[TIME_MAX_BODY + 1];
+    int received = httpd_req_recv(req, body, req->content_len);
+    if (received <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Read failed");
+    body[received] = '\0';
+
+    cJSON *root = cJSON_Parse(body);
+    if (!root) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+
+    int64_t epoch = 0;
+    const cJSON *j_ep = cJSON_GetObjectItem(root, "epoch");
+    if (cJSON_IsNumber(j_ep)) epoch = (int64_t)j_ep->valuedouble;
+    cJSON_Delete(root);
+
+    bool clock_set = false;
+    if (epoch > 0 && net_mgr_set_time(epoch, NET_TIME_BROWSER) == ESP_OK)
+        clock_set = true;
+
+    const char *msg = clock_set ? "Clock set from browser." : "Clock already set; kept.";
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, msg);
+}
+
+/* Catch-all, registered LAST so it is a true fallback.
+ *
+ * esp_http_server returns the first handler whose URI matches, walking the
+ * list in registration order, so a trailing "/*" cannot shadow an exact route
+ * or the earlier /api/download/* wildcard.
+ *
+ * Only redirects while the access point is up. In station mode an unknown URL
+ * must still 404 — otherwise every typo silently becomes a redirect, and a
+ * missing asset looks like a working page. */
+static esp_err_t catch_all_get(httpd_req_t *req)
+{
+    char ssid[NET_SSID_MAX];
+    if (net_mgr_get_link_state(ssid, sizeof(ssid)) != NET_LINK_AP_UP)
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not found");
+
+    /* 302 to the portal. This is what the OS captive-portal detector sees
+     * when it probes /generate_204, /hotspot-detect.html or /ncsi.txt: one
+     * handler covers every platform's URL, so no per-OS endpoints are needed. */
+    httpd_resp_set_status(req, "302 Found");
+    httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, NULL, 0);
+}
+
+static esp_err_t reboot_post(httpd_req_t *req)
+{
+    if (!s_reboot_timer) {
+        const esp_timer_create_args_t targs = {
+            .callback = reboot_timer_cb, .name = "web_reboot",
+        };
+        esp_timer_create(&targs, &s_reboot_timer);
+    }
+    httpd_resp_set_type(req, "text/plain");
+    esp_err_t r = httpd_resp_sendstr(req, "Restarting the device now...");
+    if (s_reboot_timer) esp_timer_start_once(s_reboot_timer, 1200 * 1000);
+    else                esp_restart();   /* timer alloc failed: reboot immediately */
+    return r;
+}
+
+/* ── server ───────────────────────────────────────────────────── */
+
+esp_err_t web_server_start(const web_callbacks_t *callbacks)
+{
+    if (s_server) return ESP_OK;
+    if (callbacks) s_cb = *callbacks;
+
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.max_open_sockets  = 7;
+    cfg.max_uri_handlers  = 24;   /* default 8 silently drops routes past #8 */
+    cfg.stack_size        = 8192;
+    cfg.lru_purge_enable  = true;
+    /* Wildcard matching for the "/*" catch-all; it also ignores query
+     * strings, which the default matcher would 404. */
+    cfg.uri_match_fn      = httpd_uri_match_wildcard;
+
+    ESP_RETURN_ON_ERROR(httpd_start(&s_server, &cfg), TAG, "httpd_start failed");
+
+    const httpd_uri_t uris[] = {
+        { .uri = "/",                .method = HTTP_GET,  .handler = index_get },
+        { .uri = "/index.html",      .method = HTTP_GET,  .handler = index_get },
+        { .uri = "/wifi-setup.html", .method = HTTP_GET,  .handler = wifi_setup_get },
+        { .uri = "/style.css",       .method = HTTP_GET,  .handler = style_get },
+        { .uri = "/app.js",          .method = HTTP_GET,  .handler = app_js_get },
+        { .uri = "/scanWifi",        .method = HTTP_GET,  .handler = scan_wifi_get },
+        { .uri = "/wifiScanResults", .method = HTTP_GET,  .handler = scan_results_get },
+        { .uri = "/saveWiFi",        .method = HTTP_POST, .handler = save_wifi_post },
+        { .uri = "/api/status",      .method = HTTP_GET,  .handler = status_get },
+        { .uri = "/api/settings",    .method = HTTP_GET,  .handler = settings_get },
+        { .uri = "/api/settings",    .method = HTTP_PUT,  .handler = settings_put },
+        { .uri = "/api/network",     .method = HTTP_GET,  .handler = network_get },
+        { .uri = "/api/network/ip",  .method = HTTP_POST, .handler = network_ip_post },
+        { .uri = "/api/network/mode",.method = HTTP_POST, .handler = network_mode_post },
+        { .uri = "/api/time",        .method = HTTP_POST, .handler = time_post },
+        { .uri = "/reboot",          .method = HTTP_POST, .handler = reboot_post },
+        /* MUST stay last — see catch_all_get(). */
+        { .uri = "/*",               .method = HTTP_GET,  .handler = catch_all_get },
+    };
+    for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
+        esp_err_t err = httpd_register_uri_handler(s_server, &uris[i]);
+        if (err != ESP_OK) {
+            httpd_stop(s_server);
+            s_server = NULL;
+            ESP_RETURN_ON_ERROR(err, TAG, "uri handler registration failed");
+        }
+    }
+
+    ESP_LOGI(TAG, "web server up (%u routes)", (unsigned)(sizeof(uris) / sizeof(uris[0])));
+    return ESP_OK;
+}

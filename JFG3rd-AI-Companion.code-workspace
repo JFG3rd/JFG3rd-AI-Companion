@@ -4,14 +4,16 @@
   // firmware project is listed as its own folder next to the repository root.
   "folders": [
     { "name": "JFG3rd-AI-Companion", "path": "." },
-    { "name": "stackchan-firmware (PlatformIO)", "path": "stackchan-firmware" }
+    { "name": "stackchan-firmware (PlatformIO)", "path": "stackchan-firmware" },
+    { "name": "p4-body-firmware (PlatformIO)", "path": "p4-body-firmware" }
   ],
   "settings": {
     "cmake.configureOnOpen": false,
     "cmake.ignoreCMakeListsMissing": true,
     // Avoid showing the firmware tree twice (it is its own workspace folder).
     "files.exclude": {
-      "stackchan-firmware": true
+      "stackchan-firmware": true,
+      "p4-body-firmware": true
     }
   },
   "extensions": {

@@ -1,0 +1,667 @@
+#include "App.h"
+
+#include <ArduinoJson.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "Config.h"
+#include "Credentials.h"
+#include "bsp/esp32_p4_function_ev_board.h"
+#include "display_init.h"
+#include "esp_event.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_lvgl_port.h"
+#include "esp_mac.h"
+#include "esp_netif.h"
+#include "esp_ota_ops.h"
+#include "esp_timer.h"
+#include "net_mgr.h"
+#include "nvs_flash.h"
+#include "panel_button.h"
+#include "web_server.h"
+
+static const char* TAG = "app";
+
+namespace {
+
+uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2"};
+
+// body::Mood and body::Region mirror the protocol enums (also checked by the native tests).
+static_assert(static_cast<int>(body::Mood::Excited) == static_cast<int>(proto::Emotion::Excited), "mood order");
+static_assert(static_cast<int>(body::Region::None) == static_cast<int>(proto::TouchRegion::None), "region order");
+
+const char* moodName(body::Mood m) { return proto::toString(static_cast<proto::Emotion>(m)); }
+
+void formatIp(uint32_t ip, char* out, size_t cap)
+{
+    std::snprintf(out, cap, "%u.%u.%u.%u", static_cast<unsigned>((ip >> 24) & 0xFF),
+                  static_cast<unsigned>((ip >> 16) & 0xFF), static_cast<unsigned>((ip >> 8) & 0xFF),
+                  static_cast<unsigned>(ip & 0xFF));
+}
+
+}  // namespace
+
+App& App::instance()
+{
+    static App app;
+    return app;
+}
+
+// ================================================================= boot
+
+void App::begin()
+{
+    ESP_LOGI(TAG, "=== StackChan body display %s starting ===", config::FIRMWARE_VERSION);
+
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_BASE);
+    std::snprintf(_device_id, sizeof(_device_id), "%s-%02x%02x%02x", config::DEVICE_ID_PREFIX, mac[3], mac[4],
+                  mac[5]);
+    std::snprintf(_board_name, sizeof(_board_name), "StackChan Body %02X%02X", mac[4], mac[5]);
+
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGW(TAG, "NVS partition needs erase, erasing...");
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    _input = xQueueCreate(16, sizeof(InputEvent));
+    _render_rate.setHz(config::RENDER_RATE_HZ);
+    _status_rate.setHz(config::STATUS_RATE_HZ);
+    _net_rate.setHz(config::NET_POLL_RATE_HZ);
+    _body_state_rate.setHz(config::BODY_STATE_RATE_HZ);
+    _snapshot_rate.setHz(config::WEB_SNAPSHOT_RATE_HZ);
+    _touch_rate.setHz(config::TOUCH_MAX_RATE_HZ);
+
+    initSettings();
+    initDisplay();  // non-fatal: the body still talks to the Pi without a screen
+    initKeys();     // non-fatal: no keycaps fitted is fine
+    initNetwork();  // non-fatal: the body animates without a network
+
+    // Everything is up: accept this image (no-op until OTA rollback is enabled).
+    esp_ota_mark_app_valid_cancel_rollback();
+
+    xTaskCreatePinnedToCore(taskEntry, "app", config::APP_TASK_STACK, this, config::APP_TASK_PRIORITY, nullptr,
+                            config::APP_TASK_CORE);
+    ESP_LOGI(TAG, "=== running as %s ===", _device_id);
+}
+
+void App::initSettings()
+{
+    body_settings_t defaults = {};
+    std::snprintf(defaults.pi_host, sizeof(defaults.pi_host), "%s", PI_HOST);
+    defaults.pi_port     = PI_PORT;
+    defaults.rotation    = config::DEFAULT_ROTATION;
+    defaults.brightness  = config::DEFAULT_BRIGHTNESS;
+    defaults.show_status = config::DEFAULT_SHOW_STATUS;
+    settings_mgr_load(&_settings, &defaults);
+}
+
+void App::initDisplay()
+{
+    _rotation = _settings.rotation;
+    if (display_hw_init(&_disp, _rotation) != ESP_OK || !_disp) {
+        ESP_LOGE(TAG, "display init failed; running without a screen");
+        return;
+    }
+    _display_ok = true;
+    bsp_display_brightness_set(_settings.brightness);
+
+    lvgl_port_lock(0);
+    buildUi();
+    lvgl_port_unlock();
+}
+
+void App::buildUi()
+{
+    const int32_t w = lv_display_get_horizontal_resolution(_disp);
+    const int32_t h = lv_display_get_vertical_resolution(_disp);
+    _layout = body::makeLayout(w, h);
+    ESP_LOGI(TAG, "layout %ldx%ld (%s)", static_cast<long>(w), static_cast<long>(h),
+             _layout.portrait ? "portrait" : "landscape");
+
+    lv_obj_t* screen = lv_screen_active();
+    lv_obj_clean(screen);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(0x0E1216), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);  // swipes are gestures, not scrolls
+
+    _body_view.create(screen, _layout);
+    _card_view.create(screen, _layout);
+    _overlay.create(screen, _layout);
+    _body_view.update(_model.pose());
+
+    // All touches land on the screen (the body parts are not clickable) and
+    // are hit-tested against the layout.
+    lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_SHORT_CLICKED, this);
+    lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_LONG_PRESSED, this);
+    lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_GESTURE, this);
+    lv_display_add_event_cb(_disp, onRenderReady, LV_EVENT_RENDER_READY, this);
+}
+
+void App::initKeys()
+{
+    if (panel_button_init() != ESP_OK) {
+        ESP_LOGW(TAG, "no keycaps");
+        return;
+    }
+    // Key 0's long press (restart) is built into panel_button.
+    panel_button_set_click_cb(PANEL_KEY_TALK, onTalkClick, this);
+    panel_button_set_click_cb(PANEL_KEY_PRIVACY, onPrivacyClick, this);
+    panel_button_set_long_cb(PANEL_KEY_PRIVACY, onPrivacyLong, this);
+    updateLeds();
+}
+
+void App::initNetwork()
+{
+    _link.begin();
+    _link.setTarget(_settings.pi_host, _settings.pi_port);
+
+    _net_ok = net_mgr_init() == ESP_OK;
+    if (!_net_ok) {
+        ESP_LOGW(TAG, "Wi-Fi unavailable; continuing without network");
+        return;
+    }
+    const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged};
+    web_server_start(&cb);
+    ESP_LOGI(TAG, "device console: http://%s.local/", net_mgr_get_mdns_host());
+}
+
+// ================================================================= app task
+
+void App::taskEntry(void* arg)
+{
+    auto* self = static_cast<App*>(arg);
+    for (;;) {
+        self->tick(nowMs());
+        vTaskDelay(pdMS_TO_TICKS(config::APP_TICK_MS));
+    }
+}
+
+void App::tick(uint32_t now)
+{
+    applyPendingSettings();
+    if (_net_rate.due(now)) {
+        pollNetwork(now);
+    }
+    pollLink(now);
+    pollInput(now);
+
+    if (_card.expire(now)) {
+        ESP_LOGI(TAG, "card expired");
+        _card_visible.store(false);
+        _card_dirty = true;
+    }
+    _model.update(now);
+    if (_render_rate.due(now)) {
+        render(now);
+    }
+
+    if (_session && _body_state_rate.due(now)) {
+        sendBodyState(now);
+    }
+    if (_session && now - _last_ping_ms >= config::LINK_PING_INTERVAL_MS) {
+        _last_ping_ms = now;
+        sendLinkPing(now);
+    }
+
+    if (now - _fps_window_ms >= 1000) {
+        _fps           = static_cast<float>(_frames.exchange(0)) * 1000.0f / static_cast<float>(now - _fps_window_ms);
+        _fps_window_ms = now;
+    }
+    if (_snapshot_rate.due(now)) {
+        updateSnapshot(now);
+    }
+}
+
+void App::applyPendingSettings()
+{
+    body_settings_t s;
+    {
+        std::lock_guard<std::mutex> lock(_settings_mutex);
+        if (!_pending_valid) {
+            return;
+        }
+        _pending_valid = false;
+        s         = _pending;
+        _settings = s;  // saved values; the rotation itself only changes at the next boot
+    }
+    if (_display_ok) {
+        bsp_display_brightness_set(s.brightness);
+    }
+    _link.setTarget(s.pi_host, s.pi_port);
+    ESP_LOGI(TAG, "settings applied: pi=%s:%u brightness=%u%% status=%d", s.pi_host[0] ? s.pi_host : "(unset)",
+             s.pi_port, s.brightness, s.show_status);
+}
+
+body::LinkState App::linkState() const
+{
+    if (!_net_ok) {
+        return body::LinkState::Offline;
+    }
+    switch (net_mgr_get_link_state(nullptr, 0)) {
+        case NET_LINK_AP_UP:  return body::LinkState::SetupAp;
+        case NET_LINK_STA_UP: return _session ? body::LinkState::PiConnected : body::LinkState::WifiUp;
+        case NET_LINK_JOINING:
+        case NET_LINK_OFF:
+        default:              return body::LinkState::Joining;
+    }
+}
+
+void App::pollNetwork(uint32_t)
+{
+    _link_state = linkState();
+    _link.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
+    if (_net_ok) {
+        net_mgr_get_status(_net_line, sizeof(_net_line));
+    }
+    updateLeds();
+}
+
+void App::updateLeds()
+{
+    if (_leds_valid && _led_state == _link_state && _led_privacy == _privacy) {
+        return;  // only on change: each write is an RMT transaction
+    }
+    _leds_valid  = true;
+    _led_state   = _link_state;
+    _led_privacy = _privacy;
+    const body::LedColors c = body::ledColors(_link_state, _privacy);
+    panel_button_set_rgb(PANEL_KEY_TALK, c.talk.r, c.talk.g, c.talk.b);
+    panel_button_set_rgb(PANEL_KEY_PRIVACY, c.privacy.r, c.privacy.g, c.privacy.b);
+}
+
+void App::pollLink(uint32_t now)
+{
+    if (_link.takeDisconnectedEvent()) {
+        _session = false;
+        _rtt_ms  = -1;
+        ESP_LOGI(TAG, "Pi link down");
+    }
+    if (_link.takeConnectedEvent()) {
+        _session = false;
+        sendHello(now);
+    }
+    for (int i = 0; i < config::MAX_INBOUND_PER_TICK; ++i) {
+        size_t len = 0;
+        if (!_link.receive(_rx, sizeof(_rx), len)) {
+            break;
+        }
+        proto::Inbound in;
+        const proto::ParseResult r = proto::parse(_rx, len, in);
+        if (r != proto::ParseResult::Ok) {
+            ESP_LOGW(TAG, "dropping inbound message (%s)", r == proto::ParseResult::Malformed ? "malformed" : "no type");
+            continue;
+        }
+        handleInbound(in, len, now);
+    }
+}
+
+void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
+{
+    using proto::InType;
+    switch (in.type) {
+        case InType::HelloAck:
+            _session = in.accepted;
+            if (in.accepted) {
+                ESP_LOGI(TAG, "session established (protocol v%d)", in.proto);
+                sendBodyState(now);
+                updateLeds();
+            } else {
+                ESP_LOGE(TAG, "Pi rejected hello (protocol or role mismatch?)");
+            }
+            break;
+
+        case InType::Ping:
+            transmit(proto::encodePong(_tx, sizeof(_tx), in.request_id, in.t_ms, ++_seq, now));
+            break;
+
+        case InType::Pong:
+            if (in.echo_t_ms != 0) {
+                _rtt_ms = static_cast<int32_t>(now - in.echo_t_ms);
+            }
+            break;
+
+        case InType::Emotion:
+            if (!in.valid) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _model.setMood(static_cast<body::Mood>(in.emotion), in.intensity);
+            ESP_LOGI(TAG, "emotion %s %.2f", proto::toString(in.emotion), static_cast<double>(in.intensity));
+            sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::DisplayShow: {
+            const proto::CardResult r = proto::parseDisplayCard(_rx, len, _card_content);
+            if (r != proto::CardResult::Ok) {
+                ESP_LOGW(TAG, "display_show refused: %s", proto::ackError(r));
+                sendAck(in, false, proto::ackError(r), now);
+                break;
+            }
+            _card.show(_card_content.id, _card_content.ttl_s, now);
+            _card_visible.store(true);
+            _card_dirty = true;
+            ESP_LOGI(TAG, "card '%s' shown (ttl %lu s)", _card_content.id, static_cast<unsigned long>(_card_content.ttl_s));
+            sendAck(in, true, nullptr, now);
+            break;
+        }
+        case InType::DisplayClear:
+            if (_card.clear(in.card_id)) {
+                _card_visible.store(false);
+                _card_dirty = true;
+                ESP_LOGI(TAG, "card cleared");
+            }
+            sendAck(in, true, nullptr, now);  // clearing an absent card is not an error
+            break;
+
+        case InType::Look:
+        case InType::Head:
+        case InType::Auto:
+        case InType::SelfTest:
+        case InType::GetDiag:
+        case InType::Reserved:
+        case InType::Unknown:
+        default:
+            // Head commands and future types: never an error, never a disconnect.
+            ++_unknown_msgs;
+            if (now - _last_unknown_log_ms > 5000) {
+                _last_unknown_log_ms = now;
+                ESP_LOGI(TAG, "ignoring '%s' (not supported by the body; %lu ignored so far)", in.type_name,
+                         static_cast<unsigned long>(_unknown_msgs));
+            }
+            sendAck(in, false, "unsupported", now);
+            break;
+    }
+}
+
+void App::pollInput(uint32_t now)
+{
+    InputEvent ev;
+    while (xQueueReceive(_input, &ev, 0) == pdTRUE) {
+        if (ev.kind == InputEvent::Kind::Touch) {
+            ++_touches;
+            const auto gesture = static_cast<proto::TouchGesture>(ev.a);
+            const auto region  = static_cast<proto::TouchRegion>(ev.b);
+            ESP_LOGI(TAG, "touch gesture=%u region=%u at %d,%d", ev.a, ev.b, ev.x, ev.y);
+            // The protocol allows at most 5 touch events per second.
+            if (_session && _touch_rate.due(now)) {
+                transmit(proto::encodeTouch(_tx, sizeof(_tx), gesture, region, ev.x, ev.y, ++_seq, now));
+            }
+            continue;
+        }
+
+        const auto key    = static_cast<proto::ButtonKey>(ev.a);
+        const auto action = static_cast<proto::ButtonAction>(ev.b);
+        if (key == proto::ButtonKey::Privacy && action == proto::ButtonAction::Click) {
+            // The body owns the privacy state; it works (and shows red) without the Pi.
+            _privacy = !_privacy;
+            ESP_LOGI(TAG, "privacy %s", _privacy ? "ON" : "off");
+            updateLeds();
+        } else {
+            ESP_LOGI(TAG, "key %s %s", key == proto::ButtonKey::Talk ? "talk" : "privacy",
+                     action == proto::ButtonAction::Click ? "click" : "long_press");
+        }
+        if (_session) {
+            transmit(proto::encodeButton(_tx, sizeof(_tx), key, action, ++_seq, now));
+            if (key == proto::ButtonKey::Privacy && action == proto::ButtonAction::Click) {
+                transmit(proto::encodePrivacy(_tx, sizeof(_tx), _privacy, ++_seq, now));
+            }
+        }
+    }
+}
+
+void App::render(uint32_t now)
+{
+    if (!_display_ok || !lvgl_port_lock(config::LVGL_LOCK_TIMEOUT_MS)) {
+        return;  // LVGL busy: skip this frame, never wait
+    }
+    _body_view.update(_model.pose());
+    if (_card_dirty) {
+        _card_dirty = false;
+        if (_card.visible()) {
+            _card_view.show(_card_content.title, _card_content.text);
+        } else {
+            _card_view.hide();
+        }
+    }
+    if (_status_rate.due(now)) {
+        StatusInfo s;
+        s.link = _link_state;
+        std::snprintf(s.net_line, sizeof(s.net_line), "%s", _net_line);
+        s.rtt_ms   = _rtt_ms;
+        s.fps      = _fps;
+        s.privacy  = _privacy;
+        {
+            std::lock_guard<std::mutex> lock(_settings_mutex);
+            s.show_bar = _settings.show_status;
+            std::snprintf(s.pi_host, sizeof(s.pi_host), "%s", _settings.pi_host);
+        }
+        _overlay.update(s);
+    }
+    lvgl_port_unlock();
+}
+
+void App::updateSnapshot(uint32_t now)
+{
+    Snapshot s;
+    std::snprintf(s.network, sizeof(s.network), "%s", _net_line[0] ? _net_line : "Wi-Fi off");
+    {
+        std::lock_guard<std::mutex> lock(_settings_mutex);
+        std::snprintf(s.pi_host, sizeof(s.pi_host), "%s", _settings.pi_host);
+    }
+    s.rotation     = _rotation;
+    s.pi_connected = _session;
+    s.rtt_ms       = _rtt_ms;
+    s.emotion      = moodName(_model.mood());
+    std::snprintf(s.card_id, sizeof(s.card_id), "%s", _card.visible() ? _card.id() : "");
+    s.privacy    = _privacy;
+    s.fps        = _fps;
+    s.free_heap  = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    s.free_psram = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    s.uptime_ms  = now;
+    s.link       = _link.status();
+    std::lock_guard<std::mutex> lock(_snap_mutex);
+    _snap = s;
+}
+
+// ================================================================= protocol out
+
+bool App::transmit(size_t len)
+{
+    if (len == 0) {
+        ESP_LOGW(TAG, "encode failed (buffer too small)");
+        return false;
+    }
+    return _link.send(_tx, len);
+}
+
+void App::sendHello(uint32_t now)
+{
+    proto::HelloInfo info;
+    info.device_id  = _device_id;
+    info.firmware   = config::FIRMWARE_VERSION;
+    info.caps       = kCaps;
+    info.caps_count = sizeof(kCaps) / sizeof(kCaps[0]);
+    info.role       = "body";
+    transmit(proto::encodeHello(_tx, sizeof(_tx), info, ++_seq, now));
+}
+
+void App::sendBodyState(uint32_t now)
+{
+    proto::BodyStateReport r;
+    r.screen = _link_state == body::LinkState::SetupAp ? proto::BodyScreen::Setup
+               : _card.visible()                        ? proto::BodyScreen::Card
+                                                        : proto::BodyScreen::Body;
+    r.emotion    = static_cast<proto::Emotion>(_model.mood());
+    r.card_id    = _card.visible() ? _card.id() : nullptr;
+    r.privacy    = _privacy;
+    r.fps        = _fps;
+    r.free_heap  = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    r.free_psram = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    r.uptime_ms  = now;
+    r.touches    = _touches;
+
+    char ip[16] = "";
+    const net_link_state_t st = _net_ok ? net_mgr_get_link_state(nullptr, 0) : NET_LINK_OFF;
+    if (st == NET_LINK_STA_UP) {
+        r.net       = proto::BodyNet::Wifi;
+        r.wifi_rssi = _link.rssi();
+        formatIp(net_mgr_get_sta_ip(), ip, sizeof(ip));
+        r.ip = ip;
+    } else if (st == NET_LINK_AP_UP) {
+        r.net = proto::BodyNet::Ap;
+    }
+
+    const PiLinkStatus ls = _link.status();
+    r.link.ws_connects = ls.connects;
+    r.link.rtt_ms      = _rtt_ms;
+    r.link.tx_dropped  = ls.tx_dropped;
+    r.link.rx_dropped  = ls.rx_dropped;
+    transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
+}
+
+void App::sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now)
+{
+    if (!in.hasRequestId()) {
+        return;  // request/response correlation only when the sender asked for it
+    }
+    transmit(proto::encodeAck(_tx, sizeof(_tx), in.request_id, in.type_name, ok, error, ++_seq, now));
+}
+
+void App::sendLinkPing(uint32_t now)
+{
+    char rid[16];
+    std::snprintf(rid, sizeof(rid), "body-%lu", static_cast<unsigned long>(++_ping_counter));
+    transmit(proto::encodePing(_tx, sizeof(_tx), rid, ++_seq, now));
+}
+
+// ================================================================= other tasks
+
+void App::postInput(const InputEvent& ev)
+{
+    if (_input && xQueueSend(_input, &ev, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "input queue full; event dropped");
+    }
+}
+
+// LVGL task.
+void App::onScreenEvent(lv_event_t* e)
+{
+    auto* self          = static_cast<App*>(lv_event_get_user_data(e));
+    lv_indev_t* indev   = lv_indev_active();
+    if (!indev) {
+        return;
+    }
+    proto::TouchGesture gesture;
+    switch (lv_event_get_code(e)) {
+        case LV_EVENT_SHORT_CLICKED: gesture = proto::TouchGesture::Tap; break;
+        case LV_EVENT_LONG_PRESSED:  gesture = proto::TouchGesture::LongPress; break;
+        case LV_EVENT_GESTURE: {
+            const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+            if (dir == LV_DIR_LEFT) {
+                gesture = proto::TouchGesture::SwipeLeft;
+            } else if (dir == LV_DIR_RIGHT) {
+                gesture = proto::TouchGesture::SwipeRight;
+            } else {
+                return;  // up/down swipes are not part of the protocol
+            }
+            break;
+        }
+        default:
+            return;
+    }
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);  // already in rotated display coordinates
+    const body::Region region = body::hitTest(self->_layout, p.x, p.y, self->_card_visible.load());
+    InputEvent ev{InputEvent::Kind::Touch, static_cast<uint8_t>(gesture), static_cast<uint8_t>(region),
+                  static_cast<int16_t>(p.x), static_cast<int16_t>(p.y)};
+    self->postInput(ev);
+}
+
+// LVGL task: one call per rendered frame.
+void App::onRenderReady(lv_event_t* e)
+{
+    static_cast<App*>(lv_event_get_user_data(e))->_frames.fetch_add(1);
+}
+
+// Button timer task: post only, never block (a stalled handler would also
+// stop key 0's restart hold from being detected).
+void App::onTalkClick(void* ctx)
+{
+    static_cast<App*>(ctx)->postInput({InputEvent::Kind::Key, static_cast<uint8_t>(proto::ButtonKey::Talk),
+                                       static_cast<uint8_t>(proto::ButtonAction::Click), -1, -1});
+}
+
+void App::onPrivacyClick(void* ctx)
+{
+    static_cast<App*>(ctx)->postInput({InputEvent::Kind::Key, static_cast<uint8_t>(proto::ButtonKey::Privacy),
+                                       static_cast<uint8_t>(proto::ButtonAction::Click), -1, -1});
+}
+
+void App::onPrivacyLong(void* ctx)
+{
+    static_cast<App*>(ctx)->postInput({InputEvent::Kind::Key, static_cast<uint8_t>(proto::ButtonKey::Privacy),
+                                       static_cast<uint8_t>(proto::ButtonAction::LongPress), -1, -1});
+}
+
+// httpd task.
+size_t App::webStatus(char* buf, size_t cap)
+{
+    App& app = instance();
+    Snapshot s;
+    {
+        std::lock_guard<std::mutex> lock(app._snap_mutex);
+        s = app._snap;
+    }
+    JsonDocument doc;
+    doc["version"]      = config::FIRMWARE_VERSION;
+    doc["board"]        = app._board_name;
+    doc["device_id"]    = app._device_id;
+    doc["network"]      = s.network;
+    doc["pi_host"]      = s.pi_host;
+    doc["pi_connected"] = s.pi_connected;
+    doc["rtt_ms"]       = s.rtt_ms;
+    doc["emotion"]      = s.emotion;
+    doc["card_id"]      = s.card_id;
+    doc["privacy"]      = s.privacy;
+    doc["fps"]          = static_cast<int>(s.fps + 0.5f);
+    doc["rotation"]     = s.rotation;
+    doc["free_heap"]    = s.free_heap;
+    doc["free_psram"]   = s.free_psram;
+    doc["uptime_ms"]    = s.uptime_ms;
+    doc["ws_connects"]  = s.link.connects;
+    doc["tx_dropped"]   = s.link.tx_dropped;
+    doc["rx_dropped"]   = s.link.rx_dropped;
+    if (app._net_ok) {
+        char url[48];
+        std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());
+        doc["url"] = url;
+    }
+    const size_t n = serializeJson(doc, buf, cap);
+    return n < cap ? n : 0;
+}
+
+void App::webGetSettings(body_settings_t* out)
+{
+    App& app = instance();
+    std::lock_guard<std::mutex> lock(app._settings_mutex);
+    // A saved-but-not-yet-applied change wins, so a quick second edit builds on it.
+    *out = app._pending_valid ? app._pending : app._settings;
+}
+
+void App::webSettingsChanged(const body_settings_t* s)
+{
+    App& app = instance();
+    std::lock_guard<std::mutex> lock(app._settings_mutex);
+    app._pending       = *s;
+    app._pending_valid = true;
+}

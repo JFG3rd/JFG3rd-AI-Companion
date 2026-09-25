@@ -2,3 +2,8 @@ JFG3rd-AI-Companion
 Copyright 2026 Jesse Greene
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+p4-body-firmware/ contains code and web assets from SpectraLab-P4
+(https://github.com/JFG3rd/SpectraLab-P4), Copyright 2026 JFG3rd, licensed under
+the Apache License, Version 2.0. The copied files are listed, with the source
+revision and the changes made, in p4-body-firmware/components/README.md.

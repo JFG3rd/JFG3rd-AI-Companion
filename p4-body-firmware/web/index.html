@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!-- Body display device console: status and settings. Styles and app.js come
+     from SpectraLab-P4 (Apache-2.0, commit 9cf6571). -->
+<html>
+<head>
+    <title>StackChan Body</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js"></script>
+    <script>
+        function row(label, value) {
+            return label + ": " + (value === undefined || value === "" ? "—" : value);
+        }
+
+        function showStatus(s) {
+            var pi = s.pi_connected ? "connected" + (s.rtt_ms >= 0 ? " (" + s.rtt_ms + " ms)" : "")
+                                    : "not connected";
+            document.getElementById("status").textContent = [
+                row("Firmware", s.version),
+                row("Network", s.network),
+                row("Pi", (s.pi_host || "(not set)") + " · " + pi),
+                row("Body", s.emotion + (s.card_id ? " · card " + s.card_id : "") +
+                            (s.privacy ? " · privacy ON" : "")),
+                row("Display", s.fps + " fps · rotation " + s.rotation),
+                row("Memory", Math.round(s.free_heap / 1024) + " KB heap · " +
+                              Math.round(s.free_psram / 1024) + " KB PSRAM"),
+                row("Uptime", Math.round(s.uptime_ms / 1000) + " s")
+            ].join("\n");
+        }
+
+        function loadStatus() {
+            slFetchStatus(showStatus);
+        }
+
+        function loadSettings() {
+            fetch("/api/settings").then(function (r) { return r.json(); }).then(function (s) {
+                document.getElementById("piHost").value = s.pi_host;
+                document.getElementById("piPort").value = s.pi_port;
+                document.getElementById("rotation").value = String(s.rotation);
+                document.getElementById("brightness").value = s.brightness;
+                document.getElementById("brightnessVal").textContent = s.brightness + " %";
+                document.getElementById("showStatus").checked = s.show_status;
+            }).catch(function () {});
+        }
+
+        function saveSettings() {
+            var body = {
+                pi_host: document.getElementById("piHost").value.trim(),
+                pi_port: parseInt(document.getElementById("piPort").value, 10),
+                rotation: parseInt(document.getElementById("rotation").value, 10),
+                brightness: parseInt(document.getElementById("brightness").value, 10),
+                show_status: document.getElementById("showStatus").checked
+            };
+            fetch("/api/settings", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            }).then(function (r) {
+                return r.text().then(function (t) { slStatus("settingsMsg", t, r.ok ? "" : "error"); });
+            }).catch(function (e) { slStatus("settingsMsg", e.message, "error"); });
+        }
+
+        function restartDevice() {
+            fetch("/reboot", { method: "POST" })
+                .then(function (r) { return r.text(); })
+                .then(function (t) { slStatus("settingsMsg", t); })
+                .catch(function () {});
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            loadStatus();
+            loadSettings();
+            setInterval(loadStatus, 2000);
+            document.getElementById("brightness").addEventListener("input", function (e) {
+                document.getElementById("brightnessVal").textContent = e.target.value + " %";
+            });
+        });
+    </script>
+</head>
+<body>
+    <button class="button theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle dark / light mode">🌙 Dark Mode</button>
+    <div class="wifi-setup-container">
+        <h1><span data-board>StackChan Body</span></h1>
+        <nav class="sl-nav" id="slNav"></nav>
+        <p>Body display of the JFG3rd AI Companion (ESP32-P4)</p>
+
+        <h2>Status</h2>
+        <div class="flash-stats" id="status" style="white-space: pre-line; text-align: left;">loading…</div>
+
+        <hr style="margin: 24px 0;">
+
+        <h2>Settings</h2>
+        <label><strong>Pi host (IP or name):</strong></label>
+        <input type="text" id="piHost" placeholder="192.168.1.10" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+
+        <label><strong>Pi port:</strong></label>
+        <input type="number" id="piPort" min="1" max="65535" placeholder="8765">
+
+        <label><strong>Rotation (applies after a restart):</strong></label>
+        <select id="rotation">
+            <option value="0">0° landscape 1024×600 (native)</option>
+            <option value="90">90° portrait 600×1024</option>
+            <option value="180">180° landscape, upside down</option>
+            <option value="270">270° portrait 600×1024</option>
+        </select>
+
+        <label><strong>Brightness: <span id="brightnessVal"></span></strong></label>
+        <input type="range" id="brightness" min="5" max="100" step="5">
+
+        <label><input type="checkbox" id="showStatus"> Show the status bar on the display</label>
+
+        <button class="button btn-save" onclick="saveSettings()">💾 Save</button>
+        <button class="button btn-test" onclick="restartDevice()" style="margin-top:10px;">🔁 Restart Device</button>
+        <div class="flash-stats" id="settingsMsg" style="margin-top: 12px;"></div>
+
+        <footer>
+            <p class="disclaimer"><span data-board>StackChan Body</span> — JFG3rd-AI-Companion</p>
+            <p class="disclaimer">
+                <a href="https://github.com/JFG3rd/JFG3rd-AI-Companion" target="_blank" rel="noopener">GitHub</a>
+                &middot; Based on <a href="https://github.com/JFG3rd/SpectraLab-P4" target="_blank" rel="noopener">SpectraLab-P4</a>
+                &middot; Apache&nbsp;2.0
+            </p>
+        </footer>
+    </div>
+</body>
+</html>
