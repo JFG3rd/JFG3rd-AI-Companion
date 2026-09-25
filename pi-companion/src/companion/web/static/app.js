@@ -6,6 +6,7 @@ const EMOTIONS = ["neutral", "happy", "sad", "surprised", "curious", "thinking",
 const $ = (id) => document.getElementById(id);
 
 let ws = null;
+let refusals = 0;
 let nextId = 1;
 
 // ------------------------------------------------------------------ link
@@ -13,8 +14,20 @@ let nextId = 1;
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(window.SESSION_TOKEN)}`);
-  ws.onopen = () => pill("pillLink", "panel connected", "ok");
+  let opened = false;
+  ws.onopen = () => {
+    opened = true;
+    refusals = 0;
+    pill("pillLink", "panel connected", "ok");
+  };
   ws.onclose = () => {
+    // Refused before opening: after a companion restart this page's session
+    // token is stale. Reloading fetches the page (and a new token) again.
+    if (!opened && ++refusals >= 2) {
+      pill("pillLink", "reloading…", "bad");
+      setTimeout(() => location.reload(), 1000);
+      return;
+    }
     pill("pillLink", "panel reconnecting…", "bad");
     setTimeout(connect, 1500);
   };
