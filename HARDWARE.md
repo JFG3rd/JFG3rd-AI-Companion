@@ -242,7 +242,7 @@ commit pinned in `platformio.ini`. Re-check them whenever that pin changes.
 | Bus | `SCSCL` on **UART1**, **1 Mbaud**, **TX G6 / RX G7** (`servo_init()`) |
 | Units | 0.1°. Yaw −1280…+1280 (±128°), pitch 0…900 (0–90°) |
 | Raw mapping | 1 raw step = 0.3125°. Zero positions stored in NVS (`servo/zero_pos_1`, `zero_pos_2`; defaults 460 / 620) |
-| Direction | BSP +yaw = **left** (CCW seen from above), +pitch = **up** |
+| Direction | Measured on our unit (2026-09-25): BSP **+yaw = robot's right**, +pitch = **up**. (Reading the source had suggested +yaw = left; the hardware says otherwise.) |
 | `move(yaw, pitch, speed)` | Speed 0…1000, mapped to spring stiffness 10…650 with critical damping |
 | `lookAtNormalized(x, y)` | x ∈ [−1, 1] → full yaw range. y ∈ [−1, 1] → pitch range **0…900** (y = −1 is pitch 0, not "centre") |
 | Motion task | FreeRTOS `motion_task`, priority 10, 20 ms period (50 Hz), spring-animates each servo and writes positions |
@@ -253,7 +253,7 @@ commit pinned in `platformio.ini`. Re-check them whenever that pin changes.
 
 **Project convention** (all code outside the actuator uses it):
 - `yaw_deg > 0` = the robot's **right**; `pitch_deg > 0` = **up**; units are degrees.
-- `StackChanHeadActuator` alone converts to BSP units and sign, using `HEAD_YAW_BSP_SIGN = -1` and `HEAD_PITCH_BSP_SIGN = +1`. **UNVERIFIED** until the first head test.
+- `StackChanHeadActuator` alone converts to BSP units and sign, using `HEAD_YAW_BSP_SIGN = +1` and `HEAD_PITCH_BSP_SIGN = +1`, both **VERIFIED** on 2026-09-25 (the yaw sign was −1 until the first head test showed it turning the wrong way).
 
 **One motion path:**
 - Only `MotionController` → `StackChanHeadActuator` calls `M5StackChan.Motion`.
@@ -481,7 +481,9 @@ Results recorded during bring-up. Items here are **VERIFIED** on this physical u
 | 2026-09-24 | Main loop without Wi-Fi/radar | ✅ Runs. `radar NO_DATA` every 5 s. Wi-Fi retries with placeholder credentials (`NO_AP_FOUND`), as expected. |
 | 2026-09-24 | Wi-Fi and device portal | ✅ VERIFIED. StackChan connected on the private LAN; portal reports Wi-Fi and RSSI. The portal had to start after Wi-Fi initialization to avoid a FreeRTOS queue assertion. |
 | 2026-09-24 | Raspberry Pi WebSocket link | ✅ VERIFIED. The Pi runs `pi-companion`; portal reports `Pi link: Connected`. The Pi clock required correction before HTTPS package installation. |
-| 2026-09-24 | LD2450 wiring | **PENDING.** Radar is not connected yet; current firmware correctly reports `RADAR NO_DATA`. |
+| 2026-09-25 | LD2450 wiring | ✅ Radar now wired to the body display and forwarded to the head over UDP (see [Body display bring-up log](#body-display-bring-up-log)); `radar OK 11 Hz` on the head. PORT.C stays free. |
+| 2026-09-25 | Servo safety at boot (step 3) | ✅ VERIFIED. After flashing, the head stays limp (`torque: False`) and still until the first command. |
+| 2026-09-25 | Head direction (step 6) | Pitch sign ✅ correct (+ = up); 10° looks slightly up, 25° a clear tilt. **Yaw sign was wrong:** `head 30 25` turned to the robot's left. `HEAD_YAW_BSP_SIGN` flipped to +1 and the head reflashed: ✅ VERIFIED, `head 30 0` now turns to the robot's right. Neutral pitch set to 0° (10° looked tilted up), looks level; fine-tune later. |
 
 > ⚠️ **Never run a full flash erase** (`pio run -t erase`, or "Erase" in M5Burner). It wipes the NVS partition,
 > including the factory servo zero calibration above, and the BSP falls back to its defaults (pitch would be

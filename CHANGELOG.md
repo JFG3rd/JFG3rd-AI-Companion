@@ -16,6 +16,7 @@ Protocol changes are always listed explicitly.
 - Planned audio output: TTS streamed to the body display's 3 W speaker (M4), recorded in ROADMAP, ARCHITECTURE, PROTOCOL and HARDWARE (option D).
 
 ### Fixed
+- Head: the yaw sign was inverted (`head 30` turned to the robot's left); `HEAD_YAW_BSP_SIGN` is now +1, verified on hardware. Neutral pitch 10° → 0° (10° looked tilted up). HARDWARE's BSP direction note corrected.
 - Body display: the screen-right arm's line was clipped short of its hand; empty space beside the body was reported as `arm_right` (hit test now follows the arms' current pose); privacy mode now survives a restart (NVS).
 - Pi: a device dropping while a request was still being sent left "Future exception was never retrieved" in the log.
 - `list_p4_ports.py` labelled the head's ESP32-S3 as a P4.

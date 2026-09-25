@@ -57,14 +57,14 @@ constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostic
 
 // ------------------------------------------------------------------ head (project convention: +yaw = right, +pitch = up)
 // StackChan-BSP convention: +yaw = left (CCW seen from above), +pitch = up, units 0.1 deg.
-constexpr int HEAD_YAW_BSP_SIGN      = -1;  // UNVERIFIED on hardware
-constexpr int HEAD_PITCH_BSP_SIGN    = 1;   // UNVERIFIED on hardware
+constexpr int HEAD_YAW_BSP_SIGN      = 1;   // VERIFIED 2026-09-25: +1 turns the head to the robot's right
+constexpr int HEAD_PITCH_BSP_SIGN    = 1;   // VERIFIED 2026-09-25: + tilts the head up
 constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside BSP limits (+/-128 yaw, 0..90 pitch)
 constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
 constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
 constexpr float HEAD_PITCH_MAX_DEG   = 45.0f;
 constexpr float HEAD_NEUTRAL_YAW_DEG   = 0.0f;
-constexpr float HEAD_NEUTRAL_PITCH_DEG = 10.0f;  // UNVERIFIED: depends on BSP zero calibration
+constexpr float HEAD_NEUTRAL_PITCH_DEG = 0.0f;   // 2026-09-25: 10 looked tilted up; 0 = factory zero (fine-tune later)
 constexpr float HEAD_DEADZONE_DEG    = 0.5f;
 constexpr float HEAD_DEFAULT_SPEED   = 0.4f;     // 0..1 (maps to BSP 0..1000)
 constexpr float SELFTEST_SPEED       = 0.3f;
