@@ -16,15 +16,18 @@ static const char* TAG = "App";
 namespace {
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "status_view", "ota"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gesture_tantrum", "status_view", "ota"};
 
-static_assert(static_cast<int>(face::Mood::Excited) == static_cast<int>(proto::Emotion::Excited), "mood order");
+static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
+static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
 
 MotionConfig motionConfig()
 {
     MotionConfig c;
     c.limits           = {config::HEAD_YAW_MIN_DEG, config::HEAD_YAW_MAX_DEG, config::HEAD_PITCH_MIN_DEG,
                           config::HEAD_PITCH_MAX_DEG};
+    c.gesture_limits   = {config::HEAD_YAW_MIN_DEG, config::HEAD_YAW_MAX_DEG, config::HEAD_PITCH_MIN_DEG,
+                          config::HEAD_GESTURE_PITCH_MAX_DEG};
     c.neutral          = {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG};
     c.deadzone_deg     = config::HEAD_DEADZONE_DEG;
     c.head_update_hz   = config::HEAD_UPDATE_RATE_HZ;
@@ -285,7 +288,24 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             _mixer.setMood(static_cast<face::Mood>(in.emotion), in.intensity);
             _blink.trigger(now);  // a blink on a change of mind looks natural
             ESP_LOGI(TAG, "emotion %s %.2f", proto::toString(in.emotion), static_cast<double>(in.intensity));
+            // Really angry: a tantrum too. The body gets the same emotion and
+            // plays its part (the huff) at the same moment.
+            if (in.emotion == proto::Emotion::Angry && in.intensity >= config::ANGRY_TANTRUM_INTENSITY) {
+                playGesture(gestures::Gesture::Tantrum, in.intensity, now);
+            }
             sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::Gesture:
+            if (!in.valid) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            ESP_LOGI(TAG, "gesture %s %.2f", proto::toString(in.gesture), static_cast<double>(in.intensity));
+            {
+                const bool ok = playGesture(static_cast<gestures::Gesture>(in.gesture), in.intensity, now);
+                sendAck(in, ok, ok ? nullptr : "busy", now);
+            }
             break;
 
         case InType::Reserved:
@@ -429,6 +449,16 @@ void App::logRadar(uint32_t now)
     }
 }
 
+bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now)
+{
+    const size_t n = gestures::headFrames(g, intensity, _gesture_frames, gestures::kMaxFrames);
+    if (n == 0 || !_motion.startGesture(_gesture_frames, n, now)) {
+        ESP_LOGW(TAG, "gesture refused (self-test, another gesture, or OTA)");
+        return false;
+    }
+    return true;
+}
+
 void App::pollTouch(uint32_t now)
 {
     M5.update();
@@ -441,11 +471,17 @@ void App::pollTouch(uint32_t now)
 
 void App::renderFace(uint32_t now, bool force)
 {
-    // Eyes follow the gaze while someone steers it; otherwise idle glances.
-    const bool steered = _motion.owner() == MotionOwner::ManualGaze;
-    _idle_gaze.update(now, !steered);
+    // Eyes: a gesture's keyframes (e.g. rolled up), else the steered gaze,
+    // else idle glances.
+    const Keyframe* frame = _motion.gestureFrame();
+    const bool steered    = _motion.owner() == MotionOwner::ManualGaze;
+    _idle_gaze.update(now, !steered && !_motion.gestureActive());
     const GazeTarget& g = _gaze.target();
-    _mixer.setGaze(steered ? g.x : _idle_gaze.x(), steered ? g.y : _idle_gaze.y());
+    if (_motion.gestureActive()) {
+        _mixer.setGaze(0.0f, frame ? frame->eyes_y : 0.0f);
+    } else {
+        _mixer.setGaze(steered ? g.x : _idle_gaze.x(), steered ? g.y : _idle_gaze.y());
+    }
     _mixer.update(now);
     _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);
     _blink.update(now);

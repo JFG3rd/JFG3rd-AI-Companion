@@ -90,10 +90,33 @@ void test_unknown_type_is_not_an_error()
 void test_reserved_types()
 {
     Inbound in;
-    parseStr(R"({"v":1,"type":"gesture","name":"wave"})", in);
+    parseStr(R"({"v":1,"type":"speech","text":"hi"})", in);
     TEST_ASSERT_EQUAL(InType::Reserved, in.type);
     parseStr(R"({"v":1,"type":"audio_chunk"})", in);
     TEST_ASSERT_EQUAL(InType::Reserved, in.type);
+}
+
+void test_parse_gesture()
+{
+    Inbound in;
+    parseStr(R"({"v":1,"type":"gesture","name":"tantrum","intensity":0.9,"request_id":"pi-3"})", in);
+    TEST_ASSERT_EQUAL(InType::Gesture, in.type);
+    TEST_ASSERT_TRUE(in.valid);
+    TEST_ASSERT_EQUAL(static_cast<int>(Gesture::Tantrum), static_cast<int>(in.gesture));
+    TEST_ASSERT_EQUAL_FLOAT(0.9f, in.intensity);
+    TEST_ASSERT_EQUAL_STRING("gesture", toString(in.type));
+
+    // Unknown names are not a link error, just invalid (the device acks invalid_fields).
+    parseStr(R"({"v":1,"type":"gesture","name":"wave"})", in);
+    TEST_ASSERT_EQUAL(InType::Gesture, in.type);
+    TEST_ASSERT_FALSE(in.valid);
+    parseStr(R"({"v":1,"type":"gesture","name":"tantrum","intensity":7})", in);
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, in.intensity);  // clamped
+
+    Gesture g;
+    TEST_ASSERT_TRUE(gestureFromString("tantrum", g));
+    TEST_ASSERT_EQUAL_STRING("tantrum", toString(g));
+    TEST_ASSERT_FALSE(gestureFromString(nullptr, g));
 }
 
 void test_malformed_and_missing_type()
@@ -265,7 +288,8 @@ void test_parse_emotion_defaults_and_unknown_name()
 
 void test_emotion_names_round_trip()
 {
-    const char* names[] = {"neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited"};
+    const char* names[] = {"neutral", "happy",  "sad",     "surprised", "curious",
+                           "thinking", "sleepy", "excited", "angry"};
     for (const char* n : names) {
         Emotion e;
         TEST_ASSERT_TRUE(emotionFromString(n, e));
@@ -489,6 +513,7 @@ int main(int, char**)
     RUN_TEST(test_unknown_fields_ignored);
     RUN_TEST(test_unknown_type_is_not_an_error);
     RUN_TEST(test_reserved_types);
+    RUN_TEST(test_parse_gesture);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);
     RUN_TEST(test_encode_hello);

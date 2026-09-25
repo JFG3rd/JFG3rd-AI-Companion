@@ -73,6 +73,7 @@ FaceParams moodTarget(Mood m)
         case Mood::Thinking:  return both({0.85f, 0.2f, 0.1f, 1.0f}, -0.1f, 0.0f, 0.55f, -0.45f, 0.45f);
         case Mood::Sleepy:    return both({0.30f, -0.25f, 0.0f, 0.90f}, 0.0f, 0.0f, 0.70f, 0.0f, -0.2f);
         case Mood::Excited:   return both({1.15f, 0.0f, 0.35f, 1.30f}, 1.0f, 0.55f, 1.20f);
+        case Mood::Angry:     return both({0.80f, 0.85f, 0.15f, 0.80f}, -0.55f, 0.08f, 0.80f);
         case Mood::Neutral:
         default:              return both({1.0f, 0.0f, 0.0f, 1.0f}, 0.1f, 0.0f, 1.0f);
     }

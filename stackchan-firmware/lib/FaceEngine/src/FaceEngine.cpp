@@ -11,15 +11,24 @@ static const char* TAG = "FaceEngine";
 
 namespace {
 
-// Layout for the 320x240 CoreS3 screen.
+// The face is drawn into a sprite that covers only the face area, not the
+// whole screen: in internal RAM (fast to draw, fast to push) when it fits.
+// A full-screen PSRAM sprite took ~57 ms per frame, blocking the main loop.
+constexpr int kAreaX = 40;   // sprite origin on the screen
+constexpr int kAreaY = 30;
+constexpr int kAreaW = 240;
+constexpr int kAreaH = 210;
+
+// Layout in sprite coordinates (screen position minus kAreaX / kAreaY): on the
+// 320x240 screen the eyes sit at x 98 / 222, y 100, and the mouth at 160, 192.
 constexpr int kEyeW      = 78;   // eye width
 constexpr int kEyeH      = 96;   // eye height at open = 1
-constexpr int kEyeY      = 100;  // eye centre line
-constexpr int kEyeLeftX  = 98;
-constexpr int kEyeRightX = 222;
+constexpr int kEyeY      = 100 - kAreaY;
+constexpr int kEyeLeftX  = 98 - kAreaX;
+constexpr int kEyeRightX = 222 - kAreaX;
 constexpr int kPupilR    = 20;
-constexpr int kMouthX    = 160;
-constexpr int kMouthY    = 192;
+constexpr int kMouthX    = 160 - kAreaX;
+constexpr int kMouthY    = 192 - kAreaY;
 constexpr int kMouthW    = 90;
 
 constexpr uint16_t kBg        = TFT_BLACK;
@@ -34,9 +43,14 @@ int q(float v, float step) { return static_cast<int>(std::lround(v / step)); }
 bool FaceEngine::begin(M5GFX& display)
 {
     _display = &display;
-    _canvas.setPsram(true);
     _canvas.setColorDepth(16);
-    _ok = _canvas.createSprite(display.width(), display.height()) != nullptr;
+    _canvas.setPsram(false);
+    _ok = _canvas.createSprite(kAreaW, kAreaH) != nullptr;
+    if (!_ok) {
+        ESP_LOGW(TAG, "no internal RAM for the face sprite; using PSRAM (slower)");
+        _canvas.setPsram(true);
+        _ok = _canvas.createSprite(kAreaW, kAreaH) != nullptr;
+    }
     if (!_ok) {
         ESP_LOGE(TAG, "face canvas allocation failed; face disabled");
     }
@@ -66,13 +80,16 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
     _have_key = true;
 
     const int64_t t0 = esp_timer_get_time();
+    if (force) {
+        _display->fillScreen(kBg);  // clear what another screen left outside the face area
+    }
     _canvas.fillScreen(kBg);
     // The screen's left eye is the robot's right eye: its inner corner is on
     // the right, next to the nose.
     drawEye(kEyeLeftX, kEyeY, p.left, p.gaze_x, p.gaze_y, closure, true);
     drawEye(kEyeRightX, kEyeY, p.right, p.gaze_x, p.gaze_y, closure, false);
     drawMouth(p);
-    _canvas.pushSprite(_display, 0, 0);
+    _canvas.pushSprite(_display, kAreaX, kAreaY);
     _last_frame_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
     return true;
 }

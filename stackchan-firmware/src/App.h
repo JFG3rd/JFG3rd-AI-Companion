@@ -9,6 +9,7 @@
 #include "ExpressionMixer.h"
 #include "FaceEngine.h"
 #include "GazeController.h"
+#include "Gestures.h"
 #include "MotionController.h"
 #include "Protocol.h"
 #include "RadarTracker.h"
@@ -38,6 +39,7 @@ private:
     void renderStatus();
     void renderFace(uint32_t now, bool force);
     void pollTouch(uint32_t now);
+    bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     bool transmit(size_t len);
 
     proto::RadarDiagReport radarDiag() const;
@@ -54,6 +56,7 @@ private:
     face::ExpressionMixer _mixer;
     face::BlinkEngine _blink;
     face::IdleGaze _idle_gaze;
+    Keyframe _gesture_frames[gestures::kMaxFrames];
 
     RateLimiter _rate_radar_read;
     RateLimiter _rate_radar_process;

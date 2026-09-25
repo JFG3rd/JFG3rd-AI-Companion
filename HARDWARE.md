@@ -260,7 +260,7 @@ commit pinned in `platformio.ini`. Re-check them whenever that pin changes.
 - The BSP itself has no idle or random motion. Flashing this firmware replaces the factory application entirely, so no factory behaviour can move the servos.
 - Nothing moves at boot unless the firmware is built with `-DBOOT_SERVO_SELF_TEST=1`.
 
-Soft limits (`Config.h`): yaw ±60°, pitch 0–25, neutral pitch 0 (set on 2026-09-25 on our unit). **The pitch unit is not a real degree:** at 45 the face pointed at the ceiling and 25 looks like roughly 45° of tilt, so the StackChan's pitch linkage appears to about double the servo angle. Yaw looks 1:1. Measuring the real scale (phone level app) belongs to the calibration routine planned in Milestone 2.
+Soft limits (`Config.h`): yaw ±60°, pitch 0–25 (gestures only, e.g. the tantrum: up to 45, the ceiling), neutral pitch 0 (set on 2026-09-25 on our unit). **The pitch unit is not a real degree:** at 45 the face pointed at the ceiling and 25 looks like roughly 45° of tilt, so the StackChan's pitch linkage appears to about double the servo angle. Yaw looks 1:1. Measuring the real scale (phone level app) belongs to the calibration routine planned in Milestone 2.
 
 ## Pin ownership
 

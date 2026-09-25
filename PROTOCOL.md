@@ -246,14 +246,30 @@ loop never goes through the Pi. Binary UDP on the LAN, implemented in
 
 ### `emotion`
 Semantic emotion, **broadcast** to every connected device without a `request_id`. Each device renders it
-itself: the body animates arms, heart and colour; the head's face follows in Milestone 3. It is never
+itself: the body animates arms, heart and colour; the head shows it on its face. It is never
 pixels or servo angles.
-- `name`: `neutral`, `happy`, `sad`, `surprised`, `curious`, `thinking`, `sleepy`, `excited`.
+- `name`: `neutral`, `happy`, `sad`, `surprised`, `curious`, `thinking`, `sleepy`, `excited`, `angry`.
+  `angry` at intensity ≥ 0.85 also plays the `tantrum` gesture on each device (both receive the same
+  broadcast, so they act together without the Pi coordinating them).
 - `intensity`: 0…1 (default 0.7).
 - Optional `valence` (−1…1) and `arousal` (0…1) for the continuous ExpressionMixer (M3).
 
 ```json
 {"v":1,"type":"emotion","seq":51,"t_ms":90112,"name":"happy","intensity":0.8}
+```
+
+### `gesture`
+An expressive movement, **broadcast** to every device; each plays its own part. Acked when a `request_id`
+is present: `ok:false, error:"busy"` when the head cannot play it now (self-test, another gesture, OTA),
+`invalid_fields` for an unknown name.
+- `name`: `tantrum`: the head shakes "no, no, no" a few times, then looks all the way up at the ceiling
+  with its eyes rolled up (the only time it goes past the everyday pitch limit), then returns to where it
+  was; the body's arms jerk up and its heart flashes red.
+- `intensity`: 0…1 (default 1.0 from the Pi): the size of the movements.
+- A head command arriving mid-gesture cancels it; the head returns to the start pose first.
+
+```json
+{"v":1,"type":"gesture","seq":54,"t_ms":91500,"request_id":"pi-19","name":"tantrum","intensity":1.0}
 ```
 
 ## Pi → body
@@ -343,7 +359,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | Type | Direction | Milestone | Purpose (draft) |
 |---|---|---|---|
 | `emotion` extensions | Pi → all | 3 / 6 | More continuous parameters (`attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
-| `gesture` | Pi → head, body | 7 | `{name, intensity}`: head gesture as an offset over the base pose; arm gestures on the body |
+| `gesture` names | Pi → head, body | 7 | More than `tantrum`: nods, tilts, arm gestures on the body (small ones as offsets over the base pose) |
 | `display_show` cards | Pi → body | 6 / 11 | `weather`, `image` (by URL from the Pi), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` | Pi → SC | 5 | Mouth amplitude / viseme stream for lip-sync |

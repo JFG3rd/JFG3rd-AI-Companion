@@ -74,11 +74,12 @@ about the head, or the other way round, goes through the Pi.
 | `lib/StatusView` | M5GFX | Engineering status screen; shown for 10 s on a screen tap, and during OTA |
 | `lib/ExpressionMixer` | pure C++ | Basic M3: emotion + intensity → `FaceParams` (eyes: openness, lid tilt, squint, pupil size; mouth: smile, openness, width), each eased with its own time constant; `IdleGaze` glances when nothing steers the eyes |
 | `lib/BlinkEngine` | pure C++ | Basic M3: irregular blinks (deterministic per seed), double blinks, slower when sleepy |
-| `lib/FaceEngine` | M5GFX | Basic M3: draws `FaceParams` (anti-aliased eyes, pupils with highlight, lid cuts, squint, curved mouth) into a PSRAM sprite, pushed only when the frame changed |
+| `lib/FaceEngine` | M5GFX | Basic M3: draws `FaceParams` (anti-aliased eyes, pupils with highlight, lid cuts, squint, curved mouth) into a face-area sprite in internal RAM, pushed only when the frame changed (≤ 28 ms per frame on the unit) |
+| `lib/GestureEngine` | pure C++ | Keyframe gestures (`tantrum`), played by `MotionController::startGesture()` as the `Gesture` owner with wider pitch limits; returns to the start pose, and a command mid-gesture returns there first |
 | `src/HardwareInit` | app | StackChan-BSP bring-up and motion safety configuration |
 | `src/StackChanHeadActuator` | app | `IHeadActuator` over BSP `Motion`: the only code that touches the servos |
 | `src/App` | app | Wires the modules together, routes messages, runs the rate-limited loop |
-| `lib/{GestureEngine,LipSync,IdleBehaviour}` | placeholders | README only; responsibilities defined, no code yet |
+| `lib/{LipSync,IdleBehaviour}` | placeholders | README only; responsibilities defined, no code yet |
 
 The pure modules build for the host (`pio test -e native`), so parsing, protocol
 and motion logic are tested without hardware.

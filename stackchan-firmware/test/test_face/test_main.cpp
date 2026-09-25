@@ -121,8 +121,8 @@ static void test_all_moods_in_range()
 
 static void test_mood_order_matches_protocol()
 {
-    const char* names[kMoodCount] = {"neutral", "happy", "sad", "surprised",
-                                     "curious", "thinking", "sleepy", "excited"};
+    const char* names[kMoodCount] = {"neutral",  "happy",  "sad",     "surprised", "curious",
+                                     "thinking", "sleepy", "excited", "angry"};
     for (int i = 0; i < kMoodCount; ++i) {
         proto::Emotion e;
         TEST_ASSERT_TRUE(proto::emotionFromString(names[i], e));

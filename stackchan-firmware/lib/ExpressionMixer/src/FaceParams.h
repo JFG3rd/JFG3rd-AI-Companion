@@ -10,8 +10,8 @@
 namespace face {
 
 // Same order and names as proto::Emotion (checked in App.cpp).
-enum class Mood : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited };
-constexpr int kMoodCount = 8;
+enum class Mood : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited, Angry };
+constexpr int kMoodCount = 9;
 
 struct EyeParams {
     float open     = 1.0f;  // eye height scale: 0 = shut .. 1 = normal .. ~1.3 = wide (surprise)

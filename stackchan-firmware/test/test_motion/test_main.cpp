@@ -3,6 +3,7 @@
 #include <unity.h>
 
 #include "GazeController.h"
+#include "Gestures.h"
 #include "MotionController.h"
 #include "RateLimiter.h"
 
@@ -33,6 +34,7 @@ MotionConfig testConfig()
     c.deadzone_deg     = 0.5f;
     c.head_update_hz   = 20.0f;  // 50 ms
     c.selftest_step_ms = 1000;
+    c.gesture_limits   = {-60.0f, 60.0f, 0.0f, 45.0f};
     return c;
 }
 
@@ -181,6 +183,84 @@ void test_rate_limiter()
     TEST_ASSERT_TRUE(w.due(0x00000060u));
 }
 
+
+// Run the controller for `ms` in 10 ms steps, remembering the highest pitch written.
+static float runFor(MotionController& m, FakeActuator& a, uint32_t& now, uint32_t ms)
+{
+    float max_pitch = -1000.0f;
+    for (uint32_t t = 0; t < ms; t += 10) {
+        now += 10;
+        m.tick(now);
+        if (a.moves > 0 && a.last.pitch_deg > max_pitch) max_pitch = a.last.pitch_deg;
+    }
+    return max_pitch;
+}
+
+void test_tantrum_reaches_the_ceiling_and_returns()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {10.0f, 0.0f}, 0.5f);
+    runFor(m, a, now, 200);
+
+    Keyframe frames[gestures::kMaxFrames];
+    const size_t n = gestures::headFrames(gestures::Gesture::Tantrum, 1.0f, frames, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(n > 0);
+    TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+    TEST_ASSERT_EQUAL(MotionOwner::Gesture, m.owner());
+    // Everyday limit is 30 in this config; the gesture may go to 45.
+    const float peak = runFor(m, a, now, 5000);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 45.0f, peak);
+    // Back where it started, and the previous owner has the head again.
+    TEST_ASSERT_FALSE(m.gestureActive());
+    TEST_ASSERT_EQUAL(MotionOwner::ManualHead, m.owner());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, a.last.yaw_deg);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, a.last.pitch_deg);
+}
+
+void test_everyday_limit_still_applies_outside_gestures()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {0.0f, 45.0f}, 0.5f);
+    runFor(m, a, now, 200);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 30.0f, a.last.pitch_deg);
+}
+
+void test_command_cancels_gesture_and_returns_first()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    uint32_t now = 0;
+    Keyframe frames[gestures::kMaxFrames];
+    const size_t n = gestures::headFrames(gestures::Gesture::Tantrum, 1.0f, frames, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+    runFor(m, a, now, 1100);  // into the look-up
+    TEST_ASSERT_TRUE(a.last.pitch_deg > 30.0f);
+    m.setOwner(MotionOwner::AutoTrack);  // e.g. an `auto` command
+    TEST_ASSERT_FALSE(m.gestureActive());
+    runFor(m, a, now, 200);
+    TEST_ASSERT_TRUE(a.last.pitch_deg <= 30.0f);  // not left looking at the ceiling
+}
+
+void test_gesture_refused_during_selftest_and_frames_tell_the_eyes()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    Keyframe frames[gestures::kMaxFrames];
+    const size_t n = gestures::headFrames(gestures::Gesture::Tantrum, 0.5f, frames, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(m.startSelfTest(0));
+    TEST_ASSERT_FALSE(m.startGesture(frames, n, 0));
+    TEST_ASSERT_EQUAL(0, gestures::headFrames(gestures::Gesture::Tantrum, 1.0f, frames, 2));  // no room
+    bool eyes_up = false;
+    for (size_t i = 0; i < n; ++i) eyes_up = eyes_up || frames[i].eyes_y > 0.9f;
+    TEST_ASSERT_TRUE(eyes_up);  // the look-up rolls the eyes up
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -194,5 +274,9 @@ int main(int, char**)
     RUN_TEST(test_owner_change_cancels_selftest);
     RUN_TEST(test_gaze_maps_normalized_target);
     RUN_TEST(test_rate_limiter);
+    RUN_TEST(test_tantrum_reaches_the_ceiling_and_returns);
+    RUN_TEST(test_everyday_limit_still_applies_outside_gestures);
+    RUN_TEST(test_command_cancels_gesture_and_returns_first);
+    RUN_TEST(test_gesture_refused_during_selftest_and_frames_tell_the_eyes);
     return UNITY_END();
 }

@@ -30,10 +30,10 @@ namespace {
 
 uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
-const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2"};
+const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "gesture_tantrum"};
 
 // body::Mood and body::Region mirror the protocol enums (also checked by the native tests).
-static_assert(static_cast<int>(body::Mood::Excited) == static_cast<int>(proto::Emotion::Excited), "mood order");
+static_assert(static_cast<int>(body::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(body::Region::None) == static_cast<int>(proto::TouchRegion::None), "region order");
 
 const char* moodName(body::Mood m) { return proto::toString(static_cast<proto::Emotion>(m)); }
@@ -380,6 +380,21 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             }
             _model.setMood(static_cast<body::Mood>(in.emotion), in.intensity);
             ESP_LOGI(TAG, "emotion %s %.2f", proto::toString(in.emotion), static_cast<double>(in.intensity));
+            // Really angry: the body's part of the tantrum. The head gets the
+            // same emotion and plays its part at the same moment.
+            if (in.emotion == proto::Emotion::Angry && in.intensity >= config::ANGRY_TANTRUM_INTENSITY) {
+                _model.huff(now, in.intensity);
+            }
+            sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::Gesture:
+            if (!in.valid) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            ESP_LOGI(TAG, "gesture %s %.2f", proto::toString(in.gesture), static_cast<double>(in.intensity));
+            _model.huff(now, in.intensity);  // tantrum, the only gesture so far
             sendAck(in, true, nullptr, now);
             break;
 

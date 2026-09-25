@@ -18,13 +18,15 @@ constexpr TypeEntry kInboundTypes[] = {
     {"look", InType::Look},          {"head", InType::Head},         {"auto", InType::Auto},
     {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
+    {"gesture", InType::Gesture},
     // Reserved for later milestones: accepted and ignored by current firmware.
-    {"gesture", InType::Reserved},   {"speech", InType::Reserved},   {"mouth", InType::Reserved},
+    {"speech", InType::Reserved},    {"mouth", InType::Reserved},
 };
 
 // Indexed by the enum value; order must match Protocol.h.
-constexpr const char* kEmotionNames[] = {"neutral", "happy",    "sad",    "surprised",
-                                         "curious", "thinking", "sleepy", "excited"};
+constexpr const char* kEmotionNames[] = {"neutral", "happy",    "sad",    "surprised", "curious",
+                                         "thinking", "sleepy",  "excited", "angry"};
+constexpr const char* kPlayGestureNames[] = {"tantrum"};  // `gesture` message (touch gestures below)
 constexpr const char* kScreenNames[]  = {"body", "card", "setup"};
 constexpr const char* kNetNames[]     = {nullptr, "wifi", "eth", "ap"};
 constexpr const char* kGestureNames[] = {"tap", "long_press", "swipe_left", "swipe_right"};
@@ -136,6 +138,8 @@ const char* toString(InType t)
             return "get_diag";
         case InType::Emotion:
             return "emotion";
+        case InType::Gesture:
+            return "gesture";
         case InType::DisplayShow:
             return "display_show";
         case InType::DisplayClear:
@@ -152,6 +156,26 @@ const char* toString(Emotion e)
 {
     const auto i = static_cast<size_t>(e);
     return i < sizeof(kEmotionNames) / sizeof(kEmotionNames[0]) ? kEmotionNames[i] : "neutral";
+}
+
+const char* toString(Gesture g)
+{
+    const size_t i = static_cast<size_t>(g);
+    return i < sizeof(kPlayGestureNames) / sizeof(kPlayGestureNames[0]) ? kPlayGestureNames[i] : "tantrum";
+}
+
+bool gestureFromString(const char* name, Gesture& out)
+{
+    if (name == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(kPlayGestureNames) / sizeof(kPlayGestureNames[0]); ++i) {
+        if (std::strcmp(kPlayGestureNames[i], name) == 0) {
+            out = static_cast<Gesture>(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 bool emotionFromString(const char* name, Emotion& out)
@@ -221,6 +245,16 @@ ParseResult parse(const char* json, size_t len, Inbound& out)
             if (readFiniteFloat(obj["arousal"], f)) {
                 out.has_arousal = true;
                 out.arousal     = clampf(f, 0.0f, 1.0f);
+            }
+            break;
+        }
+        case InType::Gesture: {
+            // An unknown gesture name is not an error for the link: valid = false,
+            // and the device acks "invalid_fields" if the sender asked.
+            out.valid = gestureFromString(obj["name"].as<const char*>(), out.gesture);
+            float f   = 0.0f;
+            if (readFiniteFloat(obj["intensity"], f)) {
+                out.intensity = clampf(f, 0.0f, 1.0f);
             }
             break;
         }

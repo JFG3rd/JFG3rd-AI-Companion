@@ -42,15 +42,26 @@ MotionController::MotionController(IHeadActuator& actuator, const MotionConfig& 
 
 HeadPose MotionController::clamp(const HeadPose& pose) const
 {
+    const HeadLimits& l = _owner == MotionOwner::Gesture ? _cfg.gesture_limits : _cfg.limits;
     HeadPose p;
-    p.yaw_deg   = clampf(pose.yaw_deg, _cfg.limits.yaw_min_deg, _cfg.limits.yaw_max_deg);
-    p.pitch_deg = clampf(pose.pitch_deg, _cfg.limits.pitch_min_deg, _cfg.limits.pitch_max_deg);
+    p.yaw_deg   = clampf(pose.yaw_deg, l.yaw_min_deg, l.yaw_max_deg);
+    p.pitch_deg = clampf(pose.pitch_deg, l.pitch_min_deg, l.pitch_max_deg);
     return p;
 }
 
 void MotionController::setOwner(MotionOwner owner)
 {
     _selftest_step = -1;
+    if (_gesture) {
+        // Cancelled by a command: go back to where the gesture started (inside
+        // the everyday limits) before the new owner takes over.
+        _gesture      = nullptr;
+        _owner        = owner;
+        _target       = clamp(_gesture_origin);
+        _target_speed = 0.6f;
+        _has_target   = true;
+        return;
+    }
     if (owner != _owner) {
         _has_target = false;  // never apply a stale target from the previous owner
     }
@@ -101,6 +112,56 @@ void MotionController::advanceSelfTest(uint32_t now_ms)
            _cfg.selftest_speed);
 }
 
+bool MotionController::startGesture(const Keyframe* frames, size_t count, uint32_t now_ms)
+{
+    if (frames == nullptr || count == 0 || selfTestActive() || gestureActive() || _suspended) {
+        return false;
+    }
+    _gesture_origin       = _has_written ? _last_written : _cfg.neutral;
+    _owner_before_gesture = _owner;
+    _owner                = MotionOwner::Gesture;
+    _gesture              = frames;
+    _gesture_count        = count;
+    _gesture_step         = 0;
+    _gesture_step_at      = now_ms;
+    submitGestureStep();
+    return true;
+}
+
+const Keyframe* MotionController::gestureFrame() const
+{
+    return (_gesture && _gesture_step < _gesture_count) ? &_gesture[_gesture_step] : nullptr;
+}
+
+void MotionController::submitGestureStep()
+{
+    if (_gesture_step < _gesture_count) {
+        const Keyframe& k = _gesture[_gesture_step];
+        submit(MotionOwner::Gesture,
+               {_gesture_origin.yaw_deg + k.offset.yaw_deg, _gesture_origin.pitch_deg + k.offset.pitch_deg}, k.speed);
+    } else {
+        submit(MotionOwner::Gesture, _gesture_origin, 0.6f);  // back to the start pose
+    }
+}
+
+void MotionController::advanceGesture(uint32_t now_ms)
+{
+    // The return step holds long enough for the head to arrive.
+    const uint32_t hold = _gesture_step < _gesture_count ? _gesture[_gesture_step].hold_ms : 600;
+    if (now_ms - _gesture_step_at < hold) {
+        return;
+    }
+    _gesture_step_at = now_ms;
+    if (_gesture_step >= _gesture_count) {
+        _gesture    = nullptr;
+        _owner      = _owner_before_gesture;
+        _has_target = false;  // hold at the origin; the restored owner submits when it wants to move
+        return;
+    }
+    ++_gesture_step;
+    submitGestureStep();
+}
+
 void MotionController::tick(uint32_t now_ms)
 {
     if (_suspended) {
@@ -108,6 +169,9 @@ void MotionController::tick(uint32_t now_ms)
     }
     if (selfTestActive()) {
         advanceSelfTest(now_ms);
+    }
+    if (gestureActive()) {
+        advanceGesture(now_ms);
     }
     if (!_has_target || !_rate.due(now_ms)) {
         return;

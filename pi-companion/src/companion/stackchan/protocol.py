@@ -58,16 +58,17 @@ class MsgType(StrEnum):
     DISPLAY_CLEAR = "display_clear"
     # Pi -> every embodiment device (broadcast)
     EMOTION = "emotion"
+    GESTURE = "gesture"
     # both directions
     PING = "ping"
     PONG = "pong"
     # reserved for later milestones (documented, not sent yet)
-    GESTURE = "gesture"
     SPEECH = "speech"
     MOUTH = "mouth"
 
 
-EMOTIONS = ("neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited")
+EMOTIONS = ("neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited", "angry")
+GESTURES = ("tantrum",)  # head: shakes, then looks up at the ceiling; body: the huff
 CARD_KINDS = ("text",)  # reserved: weather, image, diagram
 CARD_ID_MAX = 23
 CARD_TITLE_MAX_BYTES = 48
@@ -156,6 +157,14 @@ def emotion_fields(
     if arousal is not None:
         fields["arousal"] = round(_clamp(_finite(arousal, "arousal"), 0.0, 1.0), 3)
     return fields
+
+
+def gesture_fields(name: str, intensity: float = 1.0) -> dict[str, Any]:
+    """An expressive movement for every embodiment device; each plays its own part."""
+    name = str(name).lower()
+    if name not in GESTURES:
+        raise ValueError(f"gesture must be one of {', '.join(GESTURES)}")
+    return {"name": name, "intensity": round(_clamp(_finite(intensity, "intensity"), 0.0, 1.0), 3)}
 
 
 def _check_bytes(value: str, limit: int, name: str) -> str:

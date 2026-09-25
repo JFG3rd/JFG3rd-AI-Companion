@@ -154,10 +154,29 @@ static void test_beat_pulse_shape()
     TEST_ASSERT_FLOAT_WITHIN(0.01f, beatPulse(0.999f), beatPulse(-0.001f));  // continuous at the wrap
 }
 
+static void test_huff_jerks_arms_up_then_settles()
+{
+    BodyModel m;
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Angry, 0.9f);
+    run(m, now, 3000);
+    const float rest = m.pose().arm_left_deg;
+    m.huff(now, 1.0f);
+    TEST_ASSERT_TRUE(m.huffing());
+    run(m, now, 300);  // arms up fast
+    TEST_ASSERT_TRUE(m.pose().arm_left_deg > 100.0f);
+    TEST_ASSERT_TRUE(m.pose().heart.r > 240 && m.pose().heart.g < 40);  // red
+    run(m, now, kHuffMs);                                                // over
+    TEST_ASSERT_FALSE(m.huffing());
+    run(m, now, 3000);
+    TEST_ASSERT_FLOAT_WITHIN(1.0f, rest, m.pose().arm_left_deg);  // back to the mood's pose
+}
+
 static void test_mood_order_matches_protocol()
 {
-    const char* names[kMoodCount] = {"neutral", "happy", "sad", "surprised",
-                                     "curious", "thinking", "sleepy", "excited"};
+    const char* names[kMoodCount] = {"neutral",  "happy",  "sad",     "surprised", "curious",
+                                     "thinking", "sleepy", "excited", "angry"};
     for (int i = 0; i < kMoodCount; ++i) {
         proto::Emotion e;
         TEST_ASSERT_TRUE(proto::emotionFromString(names[i], e));
@@ -398,6 +417,7 @@ int main(int, char**)
     RUN_TEST(test_stall_is_capped);
     RUN_TEST(test_clock_wrap_is_safe);
     RUN_TEST(test_beat_pulse_shape);
+    RUN_TEST(test_huff_jerks_arms_up_then_settles);
     RUN_TEST(test_mood_order_matches_protocol);
     RUN_TEST(test_layout_landscape);
     RUN_TEST(test_layout_portrait);

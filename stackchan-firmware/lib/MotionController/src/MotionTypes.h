@@ -18,14 +18,22 @@ struct HeadLimits {
     float pitch_max_deg = 30.0f;
 };
 
+// One step of a gesture, relative to the pose the gesture started at. The head
+// moves there at `speed` and stays for `hold_ms` before the next step.
+// `eyes_y` is where the face's eyes look during the step (-1..1, 0 = centre).
+struct Keyframe {
+    HeadPose offset;
+    float speed      = 0.8f;
+    uint32_t hold_ms = 200;
+    float eyes_y     = 0.0f;
+};
+
 // Which subsystem owns the *base* head pose. Exactly one at a time.
-// Future gestures apply temporary offsets on top of the owner's base pose
-// instead of taking ownership.
 enum class MotionOwner : uint8_t {
     AutoTrack,    // radar-driven attention (M2); in M1 it holds the current pose
     ManualGaze,   // Pi `look` command routed through GazeController
     ManualHead,   // Pi `head` command: explicit pose for diagnostics/calibration
-    Gesture,      // reserved (M8 gesture engine, if a gesture ever needs full ownership)
+    Gesture,      // an expressive keyframe gesture (e.g. tantrum); returns to the start pose
     Calibration,  // servo self-test / calibration routines
 };
 

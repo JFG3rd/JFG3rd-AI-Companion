@@ -125,6 +125,8 @@ head 15 8 0.4
 auto
 selftest
 emotion happy 0.8
+emotion angry 0.9
+gesture tantrum
 body show Hello!
 body clear
 body status
@@ -150,7 +152,10 @@ the companion log at every start (`control panel on … (password for this run: 
 
 What it offers:
 
-- **Emotion:** eight buttons and an intensity slider (sent to the head and the body).
+- **Emotion:** nine buttons and an intensity slider (sent to the head and the body). *angry* at 0.85 or
+  more also plays the tantrum.
+- **Gesture:** *Tantrum* (asks first: the head shakes, then looks all the way up at the ceiling; hold the
+  StackChan) and *Small tantrum*. The body's arms jerk up and its heart flashes red.
 - **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
   sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
 - **Body display:** show a text card, clear it, and see screen, emotion, privacy, last touch and key.

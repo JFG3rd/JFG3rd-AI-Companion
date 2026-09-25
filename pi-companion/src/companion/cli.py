@@ -9,7 +9,10 @@ head YAW PITCH [S]  explicit head pose in degrees, speed 0..1       -> MANUAL_HE
 auto                return head ownership to AUTO_TRACK
 selftest            run the servo self-test (small, slow movements)
 emotion NAME [I]    show an emotion on every device, intensity 0..1
-                    (neutral happy sad surprised curious thinking sleepy excited)
+                    (neutral happy sad surprised curious thinking sleepy excited angry;
+                    angry >= 0.85 also plays the tantrum)
+gesture NAME [I]    an expressive movement on every device (tantrum: the head shakes
+                    and looks up at the ceiling, the body huffs)
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
@@ -35,10 +38,12 @@ from dataclasses import dataclass
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
     EMOTIONS,
+    GESTURES,
     MsgType,
     Role,
     display_text_fields,
     emotion_fields,
+    gesture_fields,
     head_fields,
     look_fields,
 )
@@ -104,6 +109,16 @@ def parse_command(line: str) -> Command | None:
         if intensity and not 0.0 <= intensity[0] <= 1.0:
             raise CommandError("emotion: intensity must be within 0..1")
         return Command("emotion", (emotion, *intensity))
+    if name == "gesture":
+        if not 1 <= len(raw_args) <= 2:
+            raise CommandError("gesture: expected NAME [INTENSITY]")
+        gesture = raw_args[0].lower()
+        if gesture not in GESTURES:
+            raise CommandError(f"gesture: one of {' '.join(GESTURES)}")
+        intensity = _numbers(name, raw_args[1:])
+        if intensity and not 0.0 <= intensity[0] <= 1.0:
+            raise CommandError("gesture: intensity must be within 0..1")
+        return Command("gesture", (gesture, *intensity))
     if name == "body":
         return _parse_body(line, raw_args)
     raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
@@ -190,6 +205,13 @@ class CommandRunner:
                 if not delivered:
                     return "no devices connected"
                 return f"emotion {fields['name']} {fields['intensity']} sent to: {', '.join(delivered)}"
+            case "gesture":
+                name, *rest = cmd.args
+                fields = gesture_fields(str(name), float(rest[0]) if rest else 1.0)
+                delivered = await server.broadcast(MsgType.GESTURE, **fields)
+                if not delivered:
+                    return "no devices connected"
+                return f"gesture {fields['name']} {fields['intensity']} sent to: {', '.join(delivered)}"
             case "body":
                 return await self._body(cmd.args)
             case "latency":

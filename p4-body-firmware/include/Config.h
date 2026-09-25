@@ -50,6 +50,7 @@ constexpr float BODY_STATE_RATE_HZ  = 1.0f;   // body_state telemetry
 constexpr float WEB_SNAPSHOT_RATE_HZ = 4.0f;  // copy for /api/status
 constexpr float TOUCH_MAX_RATE_HZ   = 5.0f;   // protocol limit for `touch`
 constexpr int MAX_INBOUND_PER_TICK  = 8;
+constexpr float ANGRY_TANTRUM_INTENSITY = 0.85f;  // "angry" at or above this also plays the huff (as the head)
 
 // ------------------------------------------------------------------ tasks
 // The LVGL port task runs at priority 4; the app stays below it so rendering

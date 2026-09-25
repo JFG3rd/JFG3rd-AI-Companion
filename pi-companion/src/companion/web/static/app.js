@@ -2,7 +2,7 @@
 // Buttons and sliders send the same command lines as the terminal console.
 "use strict";
 
-const EMOTIONS = ["neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited"];
+const EMOTIONS = ["neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited", "angry"];
 const $ = (id) => document.getElementById(id);
 
 let ws = null;

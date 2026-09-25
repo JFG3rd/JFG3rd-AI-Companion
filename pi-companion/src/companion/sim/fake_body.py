@@ -20,7 +20,15 @@ import time
 from typing import Any
 
 from companion.sim.fake_device import FakeDevice
-from companion.stackchan.protocol import CARD_KINDS, EMOTIONS, PROTOCOL_MAX, PROTOCOL_MIN, MsgType, Role
+from companion.stackchan.protocol import (
+    CARD_KINDS,
+    EMOTIONS,
+    GESTURES,
+    PROTOCOL_MAX,
+    PROTOCOL_MIN,
+    MsgType,
+    Role,
+)
 
 log = logging.getLogger("fake_body")
 
@@ -45,6 +53,7 @@ class FakeBody(FakeDevice):
         self.telemetry_hz = telemetry_hz
 
         self.emotion = "neutral"
+        self.gestures: list[str] = []  # gestures played, oldest first
         self.intensity = 0.5
         self.card: dict[str, Any] | None = None
         self._card_until: float | None = None
@@ -112,6 +121,13 @@ class FakeBody(FakeDevice):
                 self.emotion = name
                 self.intensity = float(msg.get("intensity", 0.7))
                 log.info("emotion %s %.2f", self.emotion, self.intensity)
+                await self._ack(msg, True)
+            case MsgType.GESTURE:
+                if msg.get("name") not in GESTURES:
+                    await self._ack(msg, False, "invalid_fields")
+                    return
+                self.gestures.append(str(msg["name"]))
+                log.info("gesture %s", msg["name"])
                 await self._ack(msg, True)
             case MsgType.DISPLAY_SHOW:
                 if msg.get("card") not in CARD_KINDS:

@@ -15,8 +15,8 @@
 namespace body {
 
 // Same order and names as proto::Emotion (checked in App.cpp).
-enum class Mood : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited };
-constexpr int kMoodCount = 8;
+enum class Mood : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited, Angry };
+constexpr int kMoodCount = 9;
 
 struct Rgb {
     uint8_t r = 0;
@@ -54,6 +54,8 @@ constexpr float kBeatAmplitude  = 0.14f;  // heart grows by up to 14 % on the "l
 constexpr float kArmEaseTauS    = 0.25f;  // arms settle in ~1 s (4 tau)
 constexpr float kRhythmEaseTauS = 1.5f;   // heart rate, breathing and colour change slowly
 constexpr float kMaxStepS       = 0.1f;   // a stalled frame never makes the pose jump
+constexpr uint32_t kHuffMs      = 1600;   // the body's part of a tantrum
+constexpr float kHuffEaseTauS   = 0.07f;  // arms jerk up fast
 
 class BodyModel {
 public:
@@ -61,6 +63,10 @@ public:
 
     // intensity is clamped to 0..1; NaN means the protocol default (0.7).
     void setMood(Mood m, float intensity);
+    // The body's part of a tantrum: arms jerk up, the heart flashes red and
+    // races, then everything settles back to the mood. intensity 0..1.
+    void huff(uint32_t now_ms, float intensity);
+    bool huffing() const { return _huff_active; }
     // Advance to now_ms (wrap-safe, like millis()). The first call only starts the clock.
     void update(uint32_t now_ms);
 
@@ -82,6 +88,9 @@ private:
     float _beat_phase      = 0.0f;  // 0..1
     float _breath_phase    = 0.0f;  // 0..1
     uint32_t _beats        = 0;
+    bool _huff_active      = false;
+    uint32_t _huff_start_ms = 0;
+    float _huff_intensity  = 1.0f;
     uint32_t _last_ms      = 0;
     bool _started          = false;
 };

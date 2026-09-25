@@ -293,3 +293,26 @@ async def test_body_rotate_without_body(server):
 async def test_body_rotate_reports_a_refusal(server, fake_body):
     runner = CommandRunner(server, body_console_port=1)  # nothing listens there
     assert (await runner.run(parse_command("body rotate 90"))).startswith("refused")
+
+
+def test_gesture_parsing():
+    from companion.cli import CommandError
+
+    assert parse_command("gesture tantrum").args == ("tantrum",)
+    assert parse_command("gesture tantrum 0.5").args == ("tantrum", 0.5)
+    assert parse_command("emotion angry 0.9").args == ("angry", 0.9)
+    for bad in ("gesture", "gesture wave", "gesture tantrum 2", "gesture tantrum x"):
+        with pytest.raises(CommandError):
+            parse_command(bad)
+
+
+async def test_gesture_broadcast_reaches_the_body(server, fake, fake_body):
+    runner = CommandRunner(server)
+    text = await runner.run(parse_command("gesture tantrum 0.8"))
+    assert text.startswith("gesture tantrum 0.8 sent to:")
+    assert "head" in text and "body" in text
+    await until(lambda: fake_body.fake.gestures == ["tantrum"])
+
+
+async def test_gesture_with_nobody_connected(server):
+    assert await CommandRunner(server).run(parse_command("gesture tantrum")) == "no devices connected"

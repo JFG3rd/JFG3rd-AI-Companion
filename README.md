@@ -153,7 +153,8 @@ look 0.3 -0.1          gaze target, -1..1           -> MANUAL_GAZE
 head 15 8 0.4          yaw°, pitch°, speed 0..1     -> MANUAL_HEAD
 auto                   back to AUTO_TRACK
 selftest               slow servo test
-emotion happy 0.8      emotion on every device (head and body)
+emotion happy 0.8      emotion on every device (head and body); angry >= 0.85 adds a tantrum
+gesture tantrum [I]    the head shakes, then looks up at the ceiling; the body huffs
 body show Hello!       text card on the body display
 body clear | status    remove the card | body details (screen, privacy, keys)
 ```

@@ -31,7 +31,7 @@ constexpr float kDefaultIntensity = 0.7f;  // emotion without "intensity"
 
 enum class InType : uint8_t {
     Unknown,
-    Reserved,  // defined for a later milestone (gesture, speech, mouth, audio_*)
+    Reserved,  // defined for a later milestone (speech, mouth, audio_*)
     HelloAck,
     Ping,
     Pong,
@@ -40,12 +40,15 @@ enum class InType : uint8_t {
     Auto,
     SelfTest,
     GetDiag,
-    Emotion,       // every device; the head ignores it until the face exists (M3)
+    Emotion,       // every device
+    Gesture,       // every device: an expressive movement (e.g. "tantrum"), played on top of the emotion
     DisplayShow,   // body only; the card itself is read with parseDisplayCard()
     DisplayClear,  // body only
 };
 
-enum class Emotion : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited };
+// Appended values only: the order is shared with the face and body enums.
+enum class Emotion : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited, Angry };
+enum class Gesture : uint8_t { Tantrum };
 
 enum class ParseResult : uint8_t {
     Ok,
@@ -74,8 +77,9 @@ struct Inbound {
     float yaw_deg   = 0.0f;
     float pitch_deg = 0.0f;
     float speed     = 0.5f;
-    // emotion: valid only with a known name; intensity clamped to 0..1
+    // emotion / gesture: valid only with a known name; intensity clamped to 0..1
     Emotion emotion   = Emotion::Neutral;
+    Gesture gesture   = Gesture::Tantrum;
     float intensity   = kDefaultIntensity;
     bool has_valence  = false;
     float valence     = 0.0f;  // -1..1
@@ -91,6 +95,8 @@ ParseResult parse(const char* json, size_t len, Inbound& out);
 const char* toString(InType t);
 const char* toString(Emotion e);
 bool emotionFromString(const char* name, Emotion& out);
+const char* toString(Gesture g);
+bool gestureFromString(const char* name, Gesture& out);
 
 // display_show carries up to ~560 bytes of card, too much for Inbound (which the
 // head also uses), so the body reads the card in a second pass.

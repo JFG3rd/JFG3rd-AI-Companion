@@ -16,6 +16,7 @@ from companion.stackchan.protocol import (
     Role,
     display_text_fields,
     emotion_fields,
+    gesture_fields,
     head_fields,
     look_fields,
 )
@@ -58,6 +59,8 @@ def test_pi_commands_validate():
         enc.encode(MsgType.HELLO_ACK, accepted=True, proto=1, server="pi-companion", server_version="0.1.0"),
         enc.encode(MsgType.HELLO_ACK, accepted=True, proto=1, role="body", server="pi-companion"),
         enc.encode(MsgType.EMOTION, **emotion_fields("happy", 0.8, valence=0.6, arousal=0.4)),
+        enc.encode(MsgType.EMOTION, **emotion_fields("angry", 0.9)),
+        enc.encode(MsgType.GESTURE, request_id="pi-9", **gesture_fields("tantrum", 1.0)),
         enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-6", **display_text_fields("hi", "Title", 30, "c1")),
         enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-7", **display_text_fields("ä" * 240)),
         enc.encode(MsgType.DISPLAY_CLEAR, request_id="pi-8", id="c1"),
