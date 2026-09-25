@@ -62,7 +62,7 @@ constexpr int HEAD_PITCH_BSP_SIGN    = 1;   // VERIFIED 2026-09-25: + tilts the 
 constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside BSP limits (+/-128 yaw, 0..90 pitch)
 constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
 constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
-constexpr float HEAD_PITCH_MAX_DEG   = 45.0f;
+constexpr float HEAD_PITCH_MAX_DEG   = 25.0f;  // 2026-09-25: 45 pointed the face at the ceiling (pitch reads ~2x on this unit)
 constexpr float HEAD_NEUTRAL_YAW_DEG   = 0.0f;
 constexpr float HEAD_NEUTRAL_PITCH_DEG = 0.0f;   // 2026-09-25: 10 looked tilted up; 0 = factory zero (fine-tune later)
 constexpr float HEAD_DEADZONE_DEG    = 0.5f;

@@ -125,7 +125,7 @@ Not suitable for the LD2450 on its own:
 
 **Length:** the radar sits on the fixed base, and PORT.C is on top of the moving head. The run is
 the Seeed cable plus the radar's own supplied cable. Measure it with the head at its extremes
-(yaw ±60°, pitch 0–45°) before fixing anything in place (see [Cable routing](#cable-routing-head-to-fixed-base)).
+(yaw ±60°, pitch 0–25 firmware units, about 45° of real tilt) before fixing anything in place (see [Cable routing](#cable-routing-head-to-fixed-base)).
 
 **Assembly:**
 1. Tape-label the radar cable's plugs: black = 5V, red = RX, white = TX, yellow = GND.
@@ -157,7 +157,7 @@ StackChan PORT.C (Seeed Grove male-jumper)     HLK-LD2450 V1.1 supplied cable
 
 The radar is mounted on the fixed body/base (see [LD2450 mounting](#ld2450-mounting-decided)),
 but PORT.C is on the **moving head**. The cable therefore crosses both servo joints:
-- Leave enough slack for the full firmware range: yaw ±60° and pitch 0–45°
+- Leave enough slack for the full firmware range: yaw ±60° and pitch 0–25 (about 45° of real tilt)
   (`Config.h` soft limits). Then check by hand, **with the power off**, that the
   head can reach every limit without pulling the cable tight.
 - Run the cable down the back of the head, and clip it to the base close to
@@ -260,7 +260,7 @@ commit pinned in `platformio.ini`. Re-check them whenever that pin changes.
 - The BSP itself has no idle or random motion. Flashing this firmware replaces the factory application entirely, so no factory behaviour can move the servos.
 - Nothing moves at boot unless the firmware is built with `-DBOOT_SERVO_SELF_TEST=1`.
 
-Soft limits (`Config.h`): yaw ±60°, pitch 0–45°, neutral pitch 10° (**UNVERIFIED**; the right neutral depends on the stored zero calibration).
+Soft limits (`Config.h`): yaw ±60°, pitch 0–25, neutral pitch 0 (set on 2026-09-25 on our unit). **The pitch unit is not a real degree:** at 45 the face pointed at the ceiling and 25 looks like roughly 45° of tilt, so the StackChan's pitch linkage appears to about double the servo angle. Yaw looks 1:1. Measuring the real scale (phone level app) belongs to the calibration routine planned in Milestone 2.
 
 ## Pin ownership
 
