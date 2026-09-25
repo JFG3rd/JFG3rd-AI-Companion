@@ -218,6 +218,19 @@ static void check_layout_sane(int32_t w, int32_t h)
     TEST_ASSERT_TRUE(l.shoulder_left.x < l.torso.x);
     TEST_ASSERT_TRUE(l.shoulder_right.x > l.torso.right());
     TEST_ASSERT_TRUE(l.shoulder_left.x + l.arm_width / 2 > l.torso.x);
+    // Shirt over pants, legs and shoes below, all above the status bar and
+    // clear of the card.
+    TEST_ASSERT_EQUAL(l.torso.y, l.shirt.y);
+    TEST_ASSERT_EQUAL(l.torso.bottom(), l.hips.bottom());
+    TEST_ASSERT_EQUAL(l.shirt.bottom(), l.hips.y);
+    TEST_ASSERT_TRUE(l.belt.y < l.hips.y && l.belt.bottom() > l.hips.y);
+    for (const Rect* r : {&l.leg_left, &l.leg_right, &l.shoe_left, &l.shoe_right}) {
+        TEST_ASSERT_TRUE(r->h > 10 && r->x >= 0 && r->right() <= w && r->bottom() <= l.status.y);
+        TEST_ASSERT_FALSE(overlaps(*r, l.card));
+    }
+    TEST_ASSERT_TRUE(l.leg_left.y < l.torso.bottom() && l.leg_left.right() <= l.leg_right.x);
+    TEST_ASSERT_EQUAL(l.leg_left.bottom(), l.shoe_left.y);
+    TEST_ASSERT_TRUE(l.heart_center.y < l.shirt.bottom() - l.heart_radius);  // on the chest
     // A horizontal arm stays on screen; a hanging one above the status bar.
     TEST_ASSERT_TRUE(armEnd(l.shoulder_left, 90.0f, l.arm_length, true).x - l.arm_width / 2 >= 0);
     TEST_ASSERT_TRUE(armEnd(l.shoulder_right, 90.0f, l.arm_length, false).x + l.arm_width / 2 <= w);
@@ -244,7 +257,7 @@ static void test_body_is_thinner_and_as_left_as_arms_allow()
     // than the centred 307 px torso, as far left as a horizontal arm allows.
     const BodyLayout l = makeLayout(1024, 600);
     TEST_ASSERT_TRUE(l.torso.w < 307);
-    TEST_ASSERT_TRUE(l.torso.h >= 430);
+    TEST_ASSERT_TRUE(l.leg_left.bottom() - l.torso.y >= 430);  // shirt + pants + legs
     const Point out = armEnd(l.shoulder_left, 90.0f, l.arm_length, true);
     TEST_ASSERT_INT_WITHIN(4, 16, out.x - l.arm_width / 2);  // horizontal hand ends at the margin
 }
@@ -286,6 +299,9 @@ static void test_hit_test()
     };
     TEST_ASSERT_EQUAL(static_cast<int>(Region::Heart), hit(l.heart_center.x, l.heart_center.y, nullptr));
     TEST_ASSERT_EQUAL(static_cast<int>(Region::Torso), hit(l.torso.x + 2, l.torso.bottom() - 2, nullptr));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::Torso),
+                      hit(l.leg_left.x + 4, l.leg_left.y + l.leg_left.h / 2, nullptr, 0.0f, 0.0f));  // legs too
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::Torso), hit(l.shoe_right.x + 4, l.shoe_right.y + 4, nullptr));
     const Point hand_l = armEnd(l.shoulder_left, 45.0f, l.arm_length, true);
     TEST_ASSERT_EQUAL(static_cast<int>(Region::ArmLeft), hit(hand_l.x, hand_l.y, nullptr));
     const Point hand_r = armEnd(l.shoulder_right, 45.0f, l.arm_length, false);

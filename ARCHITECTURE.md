@@ -145,7 +145,7 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 | `src/PiLink` | FreeRTOS | `esp_websocket_client` in its own task: ring buffers, backoff, keepalive, RSSI polling |
 | `src/RadarBridge` | FreeRTOS | Optional LD2450 on UART1 (J1 GPIO4/5): checks frames with the shared parser and forwards them to the subscribed head over UDP |
 | `src/App` | app | The non-blocking tick: link, messages, keys, touches, model, render, telemetry |
-| `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | Torso, arms, heart; the text card (beside the body or full screen); bottom status bar and setup panel |
+| `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | The figure: a blue shirt tapering to a waist and navy pants flaring to the hips (filled polygons with bold outlines, drawn by LVGL triangles and polylines), sleeves, legs, belt, red sneakers, light-grey robot hands and neck, the heart; the text card (beside the body or full screen); bottom status bar and setup panel |
 | `components/net_mgr` | from SpectraLab | Wi-Fi via the C6 (ESP-Hosted), known-network list, setup AP + captive DNS, mDNS, SNTP |
 | `components/display_hw` | from SpectraLab | EK79007 DSI panel, GT911 multi-touch, LVGL port, rotation |
 | `components/panel_button` | from SpectraLab | Keycaps: debounced switches, SK6805 LEDs, 2 s hold = restart |

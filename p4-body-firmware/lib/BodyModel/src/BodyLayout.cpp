@@ -44,10 +44,10 @@ BodyLayout makeLayout(int32_t width, int32_t height)
     const int32_t area_h = l.portrait ? scale(usable, 0.62f) : usable;
     const int32_t tw     = l.portrait ? scale(width, 0.36f) : scale(width, 0.21f);
     const int32_t neck_h = std::max<int32_t>(16, scale(area_h, 0.06f));
-    const int32_t th     = scale(area_h, 0.80f);
+    const int32_t th     = scale(area_h, 0.58f);  // shirt + hips; the legs go below
     l.arm_width          = std::max<int32_t>(14, scale(tw, 0.16f));
     const int32_t out    = l.arm_width / 2 - 2;  // shoulder centre outside the torso edge
-    l.arm_length         = scale(th, 0.45f);
+    l.arm_length         = scale(area_h, 0.36f);
 
     int32_t torso_x;
     if (l.portrait) {
@@ -60,13 +60,30 @@ BodyLayout makeLayout(int32_t width, int32_t height)
     l.torso = {torso_x, neck_h, tw, th};
     l.neck  = {torso_x + tw / 3, 0, tw / 3, neck_h + 4};  // overlaps the torso's rounded top
 
+    // Shirt on top, pants from the hips down: two legs and sneakers below.
+    const int32_t shirt_h = scale(th, 0.62f);
+    l.shirt               = {torso_x, neck_h, tw, shirt_h};
+    l.hips                = {torso_x, neck_h + shirt_h, tw, th - shirt_h};
+    const int32_t belt_h  = std::max<int32_t>(8, scale(th, 0.04f));
+    l.belt                = {torso_x, l.hips.y - belt_h / 2, tw, belt_h};
+    const int32_t shoe_h  = std::max<int32_t>(14, scale(area_h, 0.035f));
+    const int32_t leg_w   = scale(tw, 0.36f);
+    const int32_t leg_in  = scale(tw, 0.08f);
+    const int32_t leg_top = l.torso.bottom() - 8;  // tucked under the hips
+    const int32_t leg_bot = neck_h + scale(area_h, 0.92f) - shoe_h;
+    l.leg_left            = {torso_x + leg_in, leg_top, leg_w, leg_bot - leg_top};
+    l.leg_right           = {l.torso.right() - leg_in - leg_w, leg_top, leg_w, leg_bot - leg_top};
+    const int32_t shoe_w  = scale(leg_w, 1.4f);
+    l.shoe_left           = {l.leg_left.right() - shoe_w, leg_bot, shoe_w, shoe_h};   // toes point outward
+    l.shoe_right          = {l.leg_right.x, leg_bot, shoe_w, shoe_h};
+
     // Shoulders sit on the torso's outer edge, so a hanging arm shows beside
     // the body instead of disappearing behind it.
-    const int32_t sy = l.torso.y + scale(th, 0.12f);
+    const int32_t sy = l.torso.y + scale(shirt_h, 0.17f);
     l.shoulder_left  = {l.torso.x - out, sy};
     l.shoulder_right = {l.torso.right() + out, sy};
 
-    l.heart_center = {l.torso.x + tw / 2, l.torso.y + scale(th, 0.36f)};
+    l.heart_center = {l.torso.x + tw / 2, l.torso.y + scale(shirt_h, 0.5f)};
     l.heart_radius = std::max<int32_t>(16, scale(tw, 0.17f));
 
     if (l.portrait) {
@@ -122,8 +139,9 @@ Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, floa
     if (dx * dx + dy * dy <= r * r) {
         return Region::Heart;
     }
-    if (l.torso.contains(x, y)) {
-        return Region::Torso;
+    if (l.torso.contains(x, y) || l.leg_left.contains(x, y) || l.leg_right.contains(x, y) ||
+        l.shoe_left.contains(x, y) || l.shoe_right.contains(x, y)) {
+        return Region::Torso;  // shirt, pants, legs and shoes are all "torso" in the protocol
     }
     // Fingers are wide and arms move: accept one arm width around the drawn line.
     const float r2 = static_cast<float>(l.arm_width) * static_cast<float>(l.arm_width);

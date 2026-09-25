@@ -41,7 +41,14 @@ struct BodyLayout {
     Rect status;           // bottom bar (StatusOverlay)
     Rect body_area;        // where the figure lives
     Rect neck;             // on top of the torso, touching the top edge: the head sits here
-    Rect torso;            // at rest (no breathing)
+    Rect torso;            // shirt + hips, at rest (no breathing)
+    Rect shirt;            // upper torso (breathes)
+    Rect hips;             // lower torso: the top of the pants
+    Rect belt;             // across the shirt/pants seam
+    Rect leg_left;         // pants legs below the hips
+    Rect leg_right;
+    Rect shoe_left;
+    Rect shoe_right;
     Point shoulder_left;   // screen-left shoulder
     Point shoulder_right;
     int32_t arm_length = 0;
@@ -64,8 +71,9 @@ bool cardFits(const Rect& card, size_t title_bytes, size_t text_bytes);
 // left = the screen-left arm, which swings toward smaller x.
 Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left);
 
-// Priority: card (the rect on screen, or nullptr) > heart > torso > arms >
-// none. An arm is hit within one arm width of where it is drawn right now.
+// Priority: card (the rect on screen, or nullptr) > heart > torso (shirt,
+// pants, legs, shoes) > arms > none. An arm is hit within one arm width of
+// where it is drawn right now.
 Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, float arm_left_deg,
                float arm_right_deg);
 
