@@ -13,6 +13,8 @@ emotion NAME [I]    show an emotion on every device, intensity 0..1
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
+body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
+                    (saved on the body, which restarts to apply it)
 latency             latency summary (p50/p95) collected so far
 help                this text
 quit                exit
@@ -26,6 +28,8 @@ import logging
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 
 from companion.services.latency import LatencyTracker
@@ -50,7 +54,9 @@ _NUMERIC: dict[str, tuple[int, int]] = {"look": (2, 2), "head": (2, 3)}
 # Commands without arguments.
 _PLAIN = {"status", "devices", "diag", "auto", "selftest", "latency", "help", "quit"}
 _PING_TARGETS = ("head", "body", "all")
-_BODY_SUBCOMMANDS = ("show", "clear", "status")
+_BODY_SUBCOMMANDS = ("show", "clear", "status", "rotate")
+_ROTATIONS = (0, 90, 180, 270)
+BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
 
 
@@ -120,15 +126,25 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if not text:
             raise CommandError("body show: expected some text")
         return Command("body", ("show", text))
+    if sub == "rotate":
+        if len(raw_args) != 2 or raw_args[1] not in {str(r) for r in _ROTATIONS}:
+            raise CommandError("body rotate: one of 0 90 180 270 (0/180 landscape, 90/270 portrait)")
+        return Command("body", ("rotate", int(raw_args[1])))
     if len(raw_args) > 1:
         raise CommandError(f"body {sub}: expected no arguments")
     return Command("body", (sub,))
 
 
 class CommandRunner:
-    def __init__(self, server: DeviceServer, latency: LatencyTracker | None = None) -> None:
+    def __init__(
+        self,
+        server: DeviceServer,
+        latency: LatencyTracker | None = None,
+        body_console_port: int = BODY_CONSOLE_PORT,
+    ) -> None:
         self._server = server
         self._latency = latency
+        self._body_console_port = body_console_port
 
     async def run(self, cmd: Command) -> str:
         try:
@@ -214,7 +230,27 @@ class CommandRunner:
                 return _ack_text(await server.request(MsgType.DISPLAY_CLEAR, to=Role.BODY), "card cleared")
             case "status":
                 return _block("body", server.body.snapshot())
+            case "rotate":
+                return await self._body_rotate(int(args[1]))
         raise CommandError(f"unhandled body command {args[0]}")
+
+    async def _body_rotate(self, degrees: int) -> str:
+        """Store the rotation through the body's settings API, then restart it.
+
+        Rotation is a body setting (NVS) that applies at boot, so this uses the
+        body's own console API rather than a protocol message. The address is
+        the one the body's WebSocket connected from.
+        """
+        session = self._server.session(Role.BODY)
+        if session is None or not session.peer:
+            raise NotConnectedError("body is not connected")
+        base = f"http://{session.peer[0]}:{self._body_console_port}"
+        save = await asyncio.to_thread(_http, "PUT", f"{base}/api/settings", {"rotation": degrees})
+        if not save[0]:
+            return f"refused: the body did not save the rotation ({save[1]})"
+        await asyncio.to_thread(_http, "POST", f"{base}/reboot", None)
+        kind = "portrait" if degrees in (90, 270) else "landscape"
+        return f"ok: rotation {degrees} ({kind}) saved; the body restarts and reconnects in ~10 s"
 
     def _devices(self) -> str:
         lines = []
@@ -233,6 +269,19 @@ class CommandRunner:
                 f"rtt {rtt}  up {uptime}  from {session.peer[0] if session.peer else '?'}"
             )
         return "\n".join(lines)
+
+
+def _http(method: str, url: str, payload: dict | None, timeout: float = 3.0) -> tuple[bool, str]:
+    """Blocking HTTP call for asyncio.to_thread. Returns (ok, short reason)."""
+    data = json.dumps(payload).encode() if payload is not None else b""
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return True, resp.read(200).decode(errors="replace")
+    except urllib.error.HTTPError as exc:
+        return False, f"HTTP {exc.code}"
+    except (urllib.error.URLError, OSError) as exc:
+        return False, str(getattr(exc, "reason", exc))
 
 
 def _block(title: str, snapshot: dict) -> str:

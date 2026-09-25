@@ -128,6 +128,7 @@ emotion happy 0.8
 body show Hello!
 body clear
 body status
+body rotate 90
 latency
 quit
 ```
@@ -153,6 +154,8 @@ What it offers:
 - **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
   sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
 - **Body display:** show a text card, clear it, and see screen, emotion, privacy, last touch and key.
+  **Orientation** (landscape or portrait, also upside down) is saved on the body, which restarts to apply it
+  and is back in about 10 s. The same works in the terminal: `body rotate 0|90|180|270`.
 - **Radar:** a top view of the targets the head reports.
 - **Console:** any terminal command, with a log of results.
 

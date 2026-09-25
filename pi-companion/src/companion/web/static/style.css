@@ -46,6 +46,8 @@ textarea, #cmdInput { width: 100%; font: inherit; color: var(--fg); background: 
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
 canvas { width: 100%; max-width: 360px; height: auto; display: block; }
 #cmdForm { display: flex; gap: 6px; }
+select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--grid);
+         border-radius: 8px; padding: 7px 8px; }
 #log { max-height: 320px; overflow-y: auto; margin: 10px 0 0; font: 12.5px/1.4 ui-monospace, Menlo, monospace;
        white-space: pre-wrap; }
 #log div { padding: 4px 0; border-bottom: 1px solid var(--grid); }

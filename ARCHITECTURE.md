@@ -283,7 +283,9 @@ Design rules:
 
 **Now: the control panel** (`pi-companion/src/companion/web/`, `http://<pi>:8080/`). A page for trying and
 debugging the robot: emotions with intensity, head sliders and a gaze pad (behind a "head control enabled"
-switch), auto/self-test/diagnostics, body cards, live state of both devices, a radar plot and a free console.
+switch), auto/self-test/diagnostics, body cards and orientation, live state of both devices, a radar plot and a
+free console. Orientation is a body setting that applies at boot, so `body rotate` stores it through the body's
+own settings API (the address its WebSocket came from) and restarts it, rather than adding a protocol message.
 It sends the terminal console's command lines over one WebSocket, so both share one parser and one
 `CommandRunner`; the server pushes the device state twice a second. It is built on the `websockets` library
 already used for the devices (no web framework), protected by HTTP Basic auth plus a per-run session token for

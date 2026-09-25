@@ -186,6 +186,13 @@ function setupGeneric() {
       send(b.dataset.cmd);
     };
   });
+  $("rotationApply").onclick = () => {
+    const deg = $("rotation").value;
+    const kind = deg === "90" || deg === "270" ? "portrait" : "landscape";
+    if (confirm(`Switch the body to ${kind} (${deg}°)? It restarts and is back in about 10 s.`)) {
+      send(`body rotate ${deg}`);
+    }
+  };
   $("cardShow").onclick = () => {
     const text = $("cardText").value.trim().replace(/\s+/g, " ");
     if (text) send(`body show ${text}`);

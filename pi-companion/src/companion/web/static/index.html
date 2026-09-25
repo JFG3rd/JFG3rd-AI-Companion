@@ -67,6 +67,18 @@
       <button data-cmd="body clear">Clear card</button>
       <button data-cmd="ping all">Ping all</button>
     </div>
+    <div class="row orient">
+      <label for="rotation">Orientation <small>(saved on the body; it restarts to apply)</small></label>
+      <div class="buttons">
+        <select id="rotation">
+          <option value="0">Landscape (0°)</option>
+          <option value="90">Portrait (90°)</option>
+          <option value="180">Landscape, upside down (180°)</option>
+          <option value="270">Portrait, upside down (270°)</option>
+        </select>
+        <button id="rotationApply">Apply &amp; restart body</button>
+      </div>
+    </div>
     <p class="hint">The arms follow the emotion. Moving them on their own needs the planned <code>gesture</code> message.</p>
     <dl class="kv" id="bodyLive"></dl>
   </section>

@@ -239,3 +239,57 @@ async def test_drop_during_send_does_not_leak_a_future_exception():
     finally:
         loop.set_exception_handler(None)
     assert not [m for m in reported if "never retrieved" in m]
+
+
+def test_body_rotate_parsing():
+    from companion.cli import CommandError
+
+    assert parse_command("body rotate 90").args == ("rotate", 90)
+    assert parse_command("body rotate 0").args == ("rotate", 0)
+    for bad in ("body rotate", "body rotate 45", "body rotate portrait", "body rotate 90 1"):
+        with pytest.raises(CommandError):
+            parse_command(bad)
+
+
+async def test_body_rotate_uses_the_body_console(server, fake_body):
+    """`body rotate` saves through the body's settings API, then restarts it."""
+    seen: list[tuple[str, str, bytes]] = []
+
+    async def fake_console(reader, writer):
+        head = await reader.readuntil(b"\r\n\r\n")
+        method, path = head.split()[0].decode(), head.split()[1].decode()
+        length = next(
+            (
+                int(line.split(b":")[1])
+                for line in head.split(b"\r\n")
+                if line.lower().startswith(b"content-length")
+            ),
+            0,
+        )
+        body = await reader.readexactly(length) if length else b""
+        seen.append((method, path, body))
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nSaved.")
+        await writer.drain()
+        writer.close()
+
+    console = await asyncio.start_server(fake_console, "127.0.0.1", 0)
+    port = console.sockets[0].getsockname()[1]
+    try:
+        runner = CommandRunner(server, body_console_port=port)
+        text = await runner.run(parse_command("body rotate 270"))
+    finally:
+        console.close()
+        await console.wait_closed()
+    assert text.startswith("ok: rotation 270 (portrait)")
+    assert seen[0][:2] == ("PUT", "/api/settings")
+    assert json.loads(seen[0][2]) == {"rotation": 270}
+    assert seen[1][:2] == ("POST", "/reboot")
+
+
+async def test_body_rotate_without_body(server):
+    assert "not connected" in await CommandRunner(server).run(parse_command("body rotate 90"))
+
+
+async def test_body_rotate_reports_a_refusal(server, fake_body):
+    runner = CommandRunner(server, body_console_port=1)  # nothing listens there
+    assert (await runner.run(parse_command("body rotate 90"))).startswith("refused")
