@@ -19,3 +19,6 @@ logs/
 # OS / editors
 .DS_Store
 *.swp
+
+# Vendor datasheets: kept locally, linked from docs/datasheets/README.md
+docs/datasheets/*.pdf

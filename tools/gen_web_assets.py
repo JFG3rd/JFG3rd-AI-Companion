@@ -91,7 +91,7 @@ def build():
     total = 0
     for filename, ident in ASSETS:
         path = os.path.join(WEB_DIR, filename)
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             text = handle.read()
         if filename.endswith(".css"):
             text = squeeze_css(text)
@@ -109,7 +109,7 @@ def main():
     content, total = build()
     old = None
     if os.path.exists(OUT):
-        with open(OUT, "r", encoding="utf-8") as handle:
+        with open(OUT, encoding="utf-8") as handle:
             old = handle.read()
     # Only touch the file when it actually changed, so an untouched web/ does
     # not force a rebuild of the one .cpp that includes it.
