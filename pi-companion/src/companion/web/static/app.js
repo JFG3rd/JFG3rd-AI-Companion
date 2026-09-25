@@ -1,0 +1,204 @@
+// Companion Control: talks to the Pi over one WebSocket (see web/server.py).
+// Buttons and sliders send the same command lines as the terminal console.
+"use strict";
+
+const EMOTIONS = ["neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited"];
+const $ = (id) => document.getElementById(id);
+
+let ws = null;
+let nextId = 1;
+
+// ------------------------------------------------------------------ link
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(window.SESSION_TOKEN)}`);
+  ws.onopen = () => pill("pillLink", "panel connected", "ok");
+  ws.onclose = () => {
+    pill("pillLink", "panel reconnecting…", "bad");
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === "state") showState(msg);
+    if (msg.type === "result") logLine(msg.cmd || "", msg.text, msg.ok);
+  };
+}
+
+function send(cmd) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    logLine(cmd, "not connected to the Pi", false);
+    return;
+  }
+  ws.send(JSON.stringify({ id: nextId++, cmd }));
+}
+
+function logLine(cmd, text, ok) {
+  const log = $("log");
+  const time = new Date().toLocaleTimeString();
+  const entry = document.createElement("div");
+  entry.className = ok ? "ok" : "err";
+  entry.textContent = `${time}  ${cmd ? "> " + cmd + "\n" : ""}${text}`;
+  log.prepend(entry);
+  while (log.childElementCount > 80) log.lastElementChild.remove();
+}
+
+function pill(id, text, cls) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "pill " + (cls || "");
+}
+
+// ------------------------------------------------------------------ state
+
+function showState(s) {
+  const h = s.head, b = s.body;
+  pill("pillHead", s.connected.head ? `head ${h.rtt_ms ?? "–"} ms` : "head offline", s.connected.head ? "ok" : "bad");
+  pill("pillBody", s.connected.body ? `body ${b.rtt_ms ?? "–"} ms` : "body offline", s.connected.body ? "ok" : "bad");
+
+  $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}` : "";
+  const pose = h.pose || {};
+  $("headLive").textContent = s.connected.head
+    ? `reported pose: yaw ${fmt(pose.yaw_deg)}° pitch ${fmt(pose.pitch_deg)}°${h.selftest ? " · self-test running" : ""}`
+    : "head not connected";
+
+  const kv = $("bodyLive");
+  kv.innerHTML = "";
+  const rows = s.connected.body
+    ? [["screen", b.screen], ["emotion", b.emotion], ["card", b.card || "–"], ["privacy", b.privacy ? "ON" : "off"],
+       ["fps", b.fps], ["last touch", b.last_touch || "–"], ["last key", b.last_button || "–"],
+       ["network", `${b.net ?? "?"} ${b.ip ?? ""}`]]
+    : [["status", "body not connected"]];
+  for (const [k, v] of rows) {
+    const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v ?? "–";
+    kv.append(dt, dd);
+  }
+
+  $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
+  drawRadar(h);
+}
+
+function fmt(v) {
+  return typeof v === "number" ? (Math.round(v * 10) / 10).toString() : "–";
+}
+
+// ------------------------------------------------------------------ radar plot
+
+function drawRadar(h) {
+  const c = $("radarPlot"), g = c.getContext("2d");
+  const css = getComputedStyle(document.body);
+  const W = c.width, H = c.height, range = 6000;              // mm shown ahead of the radar
+  const sx = W / (2 * range) * 1.6, sy = (H - 20) / range;     // wider than deep
+  const toX = (x) => W / 2 + x * sx, toY = (y) => H - 10 - y * sy;
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = css.getPropertyValue("--grid");
+  g.fillStyle = css.getPropertyValue("--muted");
+  g.font = "11px system-ui";
+  for (let m = 1; m <= 6; m++) {
+    g.beginPath();
+    g.ellipse(W / 2, H - 10, m * 1000 * sx, m * 1000 * sy, 0, Math.PI, 2 * Math.PI);
+    g.stroke();
+    g.fillText(`${m} m`, W / 2 + 3, toY(m * 1000) + 12);
+  }
+  g.fillStyle = css.getPropertyValue("--accent");
+  g.fillRect(W / 2 - 8, H - 12, 16, 6);                          // the radar
+  for (const t of h.target_list || []) {
+    const active = t.id === h.active_id;
+    g.beginPath();
+    g.arc(toX(t.x_mm), toY(t.y_mm), active ? 9 : 6, 0, 2 * Math.PI);
+    g.fillStyle = active ? css.getPropertyValue("--accent") : css.getPropertyValue("--muted");
+    g.fill();
+    g.fillStyle = css.getPropertyValue("--fg");
+    g.fillText(`#${t.id} ${(t.y_mm / 1000).toFixed(1)} m`, toX(t.x_mm) + 11, toY(t.y_mm) + 4);
+  }
+}
+
+// ------------------------------------------------------------------ controls
+
+function setupEmotions() {
+  const box = $("emotionButtons");
+  for (const name of EMOTIONS) {
+    const b = document.createElement("button");
+    b.textContent = name;
+    b.onclick = () => send(`emotion ${name} ${$("intensity").value}`);
+    box.append(b);
+  }
+  $("intensity").oninput = (e) => ($("intensityOut").textContent = e.target.value);
+}
+
+function setupHead() {
+  const sliders = ["yaw", "pitch", "speed"].map($);
+  let timer = null;
+  const sendPose = () => {
+    send(`head ${$("yaw").value} ${$("pitch").value} ${$("speed").value}`);
+    timer = null;
+  };
+  // While dragging, send at most every 150 ms; always send the final value.
+  const schedule = () => {
+    if (!timer) timer = setTimeout(sendPose, 150);
+  };
+  for (const s of sliders) {
+    s.oninput = () => {
+      $(s.id + "Out").textContent = s.value;
+      if (s.id !== "speed") schedule();
+    };
+  }
+  $("headEnable").onchange = (e) => {
+    const on = e.target.checked;
+    sliders.forEach((s) => (s.disabled = !on));
+    document.querySelectorAll("[data-head], [data-needs-head]").forEach((b) => (b.disabled = !on));
+  };
+  document.querySelector("[data-head=neutral]").onclick = () => {
+    $("yaw").value = 0; $("pitch").value = 0;
+    $("yawOut").textContent = 0; $("pitchOut").textContent = 0;
+    sendPose();
+  };
+
+  // Gaze pad: x -1..1 left..right, y -1..1 down..up.
+  const pad = $("lookPad"), dot = $("lookDot");
+  let dragging = false;
+  let lastLook = 0;
+  const look = (ev, force) => {
+    const r = pad.getBoundingClientRect();
+    const px = Math.min(Math.max(ev.clientX - r.left, 0), r.width);
+    const py = Math.min(Math.max(ev.clientY - r.top, 0), r.height);
+    dot.style.left = `${px}px`; dot.style.top = `${py}px`;
+    const x = (px / r.width) * 2 - 1, y = 1 - (py / r.height) * 2;
+    const now = Date.now();
+    if (force || now - lastLook > 150) {
+      lastLook = now;
+      send(`look ${x.toFixed(2)} ${y.toFixed(2)}`);
+    }
+  };
+  pad.onpointerdown = (ev) => {
+    if (!$("headEnable").checked) { logLine("look", "enable head control first", false); return; }
+    dragging = true; pad.setPointerCapture(ev.pointerId); look(ev, true);
+  };
+  pad.onpointermove = (ev) => dragging && look(ev, false);
+  pad.onpointerup = (ev) => { if (dragging) look(ev, true); dragging = false; };
+}
+
+function setupGeneric() {
+  document.querySelectorAll("button[data-cmd]").forEach((b) => {
+    b.onclick = () => {
+      if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+      send(b.dataset.cmd);
+    };
+  });
+  $("cardShow").onclick = () => {
+    const text = $("cardText").value.trim().replace(/\s+/g, " ");
+    if (text) send(`body show ${text}`);
+  };
+  $("cmdForm").onsubmit = (e) => {
+    e.preventDefault();
+    const cmd = $("cmdInput").value.trim();
+    if (cmd) send(cmd);
+    $("cmdInput").select();
+  };
+}
+
+setupEmotions();
+setupHead();
+setupGeneric();
+connect();

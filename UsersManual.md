@@ -135,6 +135,29 @@ quit
 `status` shows the head (StackChan) and the body display separately. `emotion` goes to every
 connected device; the `body …` commands need the ESP32-P4 body display (or `tools/fake_body.py`).
 
+## Control Panel
+
+The companion serves a control page on port 8080:
+
+```text
+http://<pi-ip>:8080/
+```
+
+Log in with any user name and the panel password: `web.password` in `pi-companion/config/config.yaml`, or
+the `COMPANION_WEB__PASSWORD` environment variable. If neither is set, a new random password is printed in
+the companion log at every start (`control panel on … (password for this run: …)`).
+
+What it offers:
+
+- **Emotion:** eight buttons and an intensity slider (sent to the head and the body).
+- **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
+  sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
+- **Body display:** show a text card, clear it, and see screen, emotion, privacy, last touch and key.
+- **Radar:** a top view of the targets the head reports.
+- **Console:** any terminal command, with a log of results.
+
+The page is for the local network only. Keep the password out of the repository.
+
 ## Firmware Setup
 
 From the Mac repository root:

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Companion Control</title>
+  <link rel="stylesheet" href="/style.css">
+  <script>window.SESSION_TOKEN = "__SESSION_TOKEN__";</script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Companion Control</h1>
+  <div class="pills">
+    <span class="pill" id="pillLink">panel …</span>
+    <span class="pill" id="pillHead">head …</span>
+    <span class="pill" id="pillBody">body …</span>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="emotions">
+    <h2>Emotion <small>sent to every device</small></h2>
+    <div class="row">
+      <label for="intensity">Intensity <output id="intensityOut">0.7</output></label>
+      <input type="range" id="intensity" min="0" max="1" step="0.05" value="0.7">
+    </div>
+    <div class="buttons" id="emotionButtons"></div>
+  </section>
+
+  <section class="card" id="head">
+    <h2>Head <small id="headOwner"></small></h2>
+    <label class="interlock">
+      <input type="checkbox" id="headEnable">
+      Head control enabled <small>(the servos move: hold the StackChan, keep fingers clear)</small>
+    </label>
+    <div class="row">
+      <label for="yaw">Yaw <output id="yawOut">0</output>° <small>+ = robot's right</small></label>
+      <input type="range" id="yaw" min="-60" max="60" step="1" value="0" disabled>
+    </div>
+    <div class="row">
+      <label for="pitch">Pitch <output id="pitchOut">0</output>° <small>+ = up</small></label>
+      <input type="range" id="pitch" min="0" max="45" step="1" value="0" disabled>
+    </div>
+    <div class="row">
+      <label for="speed">Speed <output id="speedOut">0.3</output></label>
+      <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.3" disabled>
+    </div>
+    <div class="buttons">
+      <button data-head="neutral" disabled>Neutral</button>
+      <button data-cmd="auto" data-needs-head disabled>Auto (release)</button>
+      <button data-cmd="selftest" data-needs-head data-confirm="Run the servo self-test? The head moves left, right and up." disabled>Self-test</button>
+      <button data-cmd="diag">Diagnostics</button>
+    </div>
+    <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>).</p>
+    <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
+    <p class="live" id="headLive"></p>
+  </section>
+
+  <section class="card" id="body">
+    <h2>Body display</h2>
+    <div class="row">
+      <textarea id="cardText" rows="3" maxlength="480" placeholder="Card text (up to 480 bytes). Long texts go full screen."></textarea>
+    </div>
+    <div class="buttons">
+      <button id="cardShow">Show card</button>
+      <button data-cmd="body clear">Clear card</button>
+      <button data-cmd="ping all">Ping all</button>
+    </div>
+    <p class="hint">The arms follow the emotion. Moving them on their own needs the planned <code>gesture</code> message.</p>
+    <dl class="kv" id="bodyLive"></dl>
+  </section>
+
+  <section class="card" id="radar">
+    <h2>Radar <small id="radarStatus"></small></h2>
+    <canvas id="radarPlot" width="360" height="300"></canvas>
+    <p class="hint">Top view, radar at the bottom centre; rings every metre. Left/right is not calibrated yet.</p>
+  </section>
+
+  <section class="card wide" id="console">
+    <h2>Console <small>any terminal command, e.g. <code>head 15 5 0.3</code>, <code>latency</code></small></h2>
+    <form id="cmdForm" autocomplete="off">
+      <input id="cmdInput" placeholder="command" spellcheck="false">
+      <button type="submit">Run</button>
+    </form>
+    <pre id="log"></pre>
+  </section>
+</main>
+</body>
+</html>

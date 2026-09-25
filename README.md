@@ -158,6 +158,12 @@ body show Hello!       text card on the body display
 body clear | status    remove the card | body details (screen, privacy, keys)
 ```
 
+### Control panel
+
+With `companion` running, open `http://<pi-ip>:8080/` in a browser (any user name; the password is
+`web.password` in `config/config.yaml`, or `COMPANION_WEB__PASSWORD`, or, when neither is set, printed in the
+log at start). It drives emotions, the head, the body's cards and shows live state and the radar.
+
 ### 3. No hardware? Use the simulator
 
 ```bash

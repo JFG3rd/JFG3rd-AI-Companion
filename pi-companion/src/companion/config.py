@@ -61,12 +61,24 @@ class AudioConfig:
 
 
 @dataclass
+class WebConfig:
+    enabled: bool = True
+    listen_host: str = "0.0.0.0"
+    listen_port: int = 8080
+    # Required to open the page. None: a random one is generated at start and
+    # logged (set COMPANION_WEB__PASSWORD or web.password to keep it stable).
+    password: str | None = None
+    state_interval_s: float = 0.5  # live state pushed to open pages
+
+
+@dataclass
 class AppConfig:
     stackchan: StackChanConfig = field(default_factory=StackChanConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     latency: LatencyConfig = field(default_factory=LatencyConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
+    web: WebConfig = field(default_factory=WebConfig)
     personality_file: str = "config/personality.yaml"
     base_dir: Path = PACKAGE_ROOT
 

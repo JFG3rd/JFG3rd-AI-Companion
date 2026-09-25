@@ -1,7 +1,8 @@
 """pi-companion entry point.
 
 Milestones 1 and 1.2: runs the WebSocket server for the StackChan head and the
-ESP32-P4 body display, collects telemetry and offers a development console.
+ESP32-P4 body display, collects telemetry, and offers a development console and
+a browser control panel (http://<pi>:8080/, see companion/web/).
 Speech, Claude and memory are added in later milestones as separate modules
 under audio/, llm/ and conversation/.
 
@@ -28,6 +29,7 @@ from companion.services.logging import setup_logging
 from companion.stackchan.protocol import Role
 from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.websocket import DeviceServer
+from companion.web.server import WebPanel
 
 log = logging.getLogger("companion")
 
@@ -47,7 +49,11 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
             loop.add_signal_handler(sig, stop.set)
 
     await server.start()
-    cli_task = asyncio.create_task(interactive(CommandRunner(server, latency), stop)) if use_cli else None
+    runner = CommandRunner(server, latency)
+    panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
+    if panel:
+        await panel.start()
+    cli_task = asyncio.create_task(interactive(runner, stop)) if use_cli else None
     try:
         await stop.wait()
     finally:
@@ -56,6 +62,8 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
             cli_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await cli_task
+        if panel:
+            await panel.stop()
         await server.stop()
         latency.close()
 

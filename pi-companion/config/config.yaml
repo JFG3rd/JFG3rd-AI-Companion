@@ -23,6 +23,17 @@ latency:
   enabled: true
   file: logs/latency.jsonl
 
+# Control panel for trying and debugging the robot from a browser:
+# http://<pi>:8080/ (emotions, head, body, radar, live state). LAN only.
+# Leave password unset to get a random one in the log at every start, or set
+# COMPANION_WEB__PASSWORD in the environment. Never commit a real password here.
+web:
+  enabled: true
+  listen_host: 0.0.0.0
+  listen_port: 8080
+  password: null
+  state_interval_s: 0.5
+
 # Milestone 6. The model is configuration, never hard-coded: set CLAUDE_MODEL.
 llm:
   provider: anthropic

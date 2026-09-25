@@ -23,6 +23,12 @@ on real hardware.
 - [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified
 - [x] LD2450 wiring and radar data verified (2026-09-25, wired to the body display and forwarded to the head over UDP; the PORT.C option stays supported)
 
+## Milestone 1.3: Control panel (Pi website, first part)
+
+- [x] Browser page on the Pi (`:8080`): emotions, head sliders + gaze pad, auto/self-test/diag, body cards, live state, radar plot, console
+- [ ] Arm control on its own (needs the `gesture` message), radar calibration routine (see Milestone 2), neutral-pitch fine-tuning
+- [ ] Later parts of the Pi website: transcripts, settings, logs and latency dashboards (see ARCHITECTURE.md)
+
 ## Milestone 1.1: StackChan device console
 
 A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").

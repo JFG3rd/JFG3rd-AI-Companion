@@ -1,0 +1,201 @@
+"""Control panel: a web page for trying and debugging the robot.
+
+    http://<pi>:8080/        the page (HTTP Basic auth; any user name, the configured password)
+    ws://<pi>:8080/ws        the page's live channel (session token from the page)
+
+The page sends console command lines ({"id": n, "cmd": "head 15 0 0.3"}), which
+run through the same parser and CommandRunner as the terminal console, so the
+two can never disagree about what a command means. The server pushes the live
+state of both devices every `state_interval_s`.
+
+Built on the `websockets` library the device server already uses (its
+process_request hook answers plain HTTP), so no web framework is needed. LAN
+only and password protected, as ARCHITECTURE.md requires for the Pi website.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hmac
+import json
+import logging
+import mimetypes
+import secrets
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from websockets.asyncio.server import Server, ServerConnection, serve
+from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Request, Response
+
+from companion.cli import CommandError, CommandRunner, parse_command
+from companion.config import WebConfig
+from companion.stackchan.protocol import Role
+from companion.stackchan.websocket import DeviceServer
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).parent / "static"
+MAX_COMMAND_BYTES = 600  # a body card is at most ~480 bytes of text
+_BLOCKED = {"quit", "help"}  # quit would stop nothing useful; help is the console's
+
+
+class WebPanel:
+    def __init__(self, cfg: WebConfig, devices: DeviceServer, runner: CommandRunner) -> None:
+        self._cfg = cfg
+        self._devices = devices
+        self._runner = runner
+        self._password = cfg.password or secrets.token_urlsafe(9)
+        self._generated = not cfg.password
+        self._token = secrets.token_urlsafe(24)  # handed out by the authenticated page
+        self._server: Server | None = None
+
+    @property
+    def password(self) -> str:
+        return self._password
+
+    @property
+    def port(self) -> int:
+        """The bound port (useful with listen_port 0 in tests)."""
+        assert self._server is not None
+        return self._server.sockets[0].getsockname()[1]
+
+    async def start(self) -> None:
+        self._server = await serve(
+            self._handle,
+            self._cfg.listen_host,
+            self._cfg.listen_port,
+            process_request=self._process_request,
+            max_size=4096,
+        )
+        where = f"http://{self._cfg.listen_host}:{self._cfg.listen_port}/"
+        if self._generated:
+            log.warning("control panel on %s (password for this run: %s)", where, self._password)
+        else:
+            log.info("control panel on %s", where)
+
+    async def stop(self) -> None:
+        if self._server:
+            self._server.close()
+            await self._server.wait_closed()
+
+    # ------------------------------------------------------------------ HTTP
+
+    def _authorized(self, headers: Headers) -> bool:
+        value = headers.get("Authorization", "")
+        if not value.startswith("Basic "):
+            return False
+        try:
+            _, _, password = base64.b64decode(value[6:]).decode().partition(":")
+        except ValueError:
+            return False
+        return hmac.compare_digest(password.encode(), self._password.encode())
+
+    async def _process_request(self, connection: ServerConnection, request: Request) -> Response | None:
+        url = urlsplit(request.path)
+        if url.path == "/ws":
+            token = parse_qs(url.query).get("token", [""])[0]
+            if not hmac.compare_digest(token.encode(), self._token.encode()):
+                return _response(HTTPStatus.FORBIDDEN, b"reload the page", "text/plain")
+            return None  # continue with the WebSocket handshake
+        if not self._authorized(request.headers):
+            return _response(
+                HTTPStatus.UNAUTHORIZED,
+                b"password required",
+                "text/plain",
+                {"WWW-Authenticate": 'Basic realm="JFG3rd AI Companion", charset="UTF-8"'},
+            )
+        name = "index.html" if url.path in ("/", "/index.html") else url.path.lstrip("/")
+        path = (STATIC_DIR / name).resolve()
+        if STATIC_DIR.resolve() not in path.parents or not path.is_file():
+            return _response(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        body = path.read_bytes()
+        if name == "index.html":
+            body = body.replace(b"__SESSION_TOKEN__", self._token.encode())
+        content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        return _response(HTTPStatus.OK, body, content_type)
+
+    # ------------------------------------------------------------------ WebSocket
+
+    async def _handle(self, conn: ServerConnection) -> None:
+        log.info("control panel opened from %s", conn.remote_address[0] if conn.remote_address else "?")
+        pusher = asyncio.create_task(self._push_state(conn))
+        try:
+            async for raw in conn:
+                await self._on_message(conn, raw)
+        except ConnectionClosed:
+            pass
+        finally:
+            pusher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pusher
+
+    async def _on_message(self, conn: ServerConnection, raw: str | bytes) -> None:
+        try:
+            msg = json.loads(raw)
+            req_id = msg.get("id")
+            line = str(msg.get("cmd", ""))
+        except (ValueError, AttributeError):
+            return
+        if len(line.encode()) > MAX_COMMAND_BYTES:
+            await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": "command too long"})
+            return
+        try:
+            cmd = parse_command(line)
+            if cmd is None or cmd.name in _BLOCKED:
+                raise CommandError(f"not available here: {line.strip()!r}")
+        except CommandError as exc:
+            await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": str(exc)})
+            return
+        log.info("panel: %s", line.strip())
+        text = await self._runner.run(cmd)
+        ok = not text.startswith(("refused", "no ")) and "not connected" not in text and "timeout" not in text
+        await _send(conn, {"type": "result", "id": req_id, "ok": ok, "cmd": line.strip(), "text": text})
+
+    async def _push_state(self, conn: ServerConnection) -> None:
+        while True:
+            await _send(conn, {"type": "state", **self.state()})
+            await asyncio.sleep(self._cfg.state_interval_s)
+
+    def state(self) -> dict[str, Any]:
+        """Everything the page shows, JSON-ready."""
+        head = self._devices.state
+        body = self._devices.body
+        presence = head.radar.latest if not head.radar.is_stale else None
+        return {
+            "head": {
+                **head.snapshot(),
+                "pose": head.last_state.get("head"),
+                "target_list": [
+                    {"id": t.id, "x_mm": t.x_mm, "y_mm": t.y_mm, "speed_cm_s": t.speed_cm_s}
+                    for t in (presence.list if presence else ())
+                ],
+                "active_id": presence.active_target if presence else -1,
+            },
+            "body": {**body.snapshot(), "detail": body.last_body_state},
+            "connected": {role.value: self._devices.session(role) is not None for role in Role},
+        }
+
+
+def _response(
+    status: HTTPStatus, body: bytes, content_type: str, extra: dict[str, str] | None = None
+) -> Response:
+    headers = Headers(
+        {
+            "Content-Type": content_type,
+            "Content-Length": str(len(body)),
+            "Cache-Control": "no-store",
+            **(extra or {}),
+        }
+    )
+    return Response(status.value, status.phrase, headers, body)
+
+
+async def _send(conn: ServerConnection, payload: dict[str, Any]) -> None:
+    with contextlib.suppress(ConnectionClosed):
+        await conn.send(json.dumps(payload, default=str))

@@ -281,7 +281,15 @@ Design rules:
 
 ### Pi companion website
 
-The Pi hosts the richer site for everything that needs storage and history:
+**Now: the control panel** (`pi-companion/src/companion/web/`, `http://<pi>:8080/`). A page for trying and
+debugging the robot: emotions with intensity, head sliders and a gaze pad (behind a "head control enabled"
+switch), auto/self-test/diagnostics, body cards, live state of both devices, a radar plot and a free console.
+It sends the terminal console's command lines over one WebSocket, so both share one parser and one
+`CommandRunner`; the server pushes the device state twice a second. It is built on the `websockets` library
+already used for the devices (no web framework), protected by HTTP Basic auth plus a per-run session token for
+the WebSocket, and LAN only. Moving the arms on their own waits for the `gesture` message.
+
+**Later**, the same site grows into everything that needs storage and history:
 - conversation transcripts and camera images, with download, delete and automatic retention limits;
 - personality, voice, Claude model and audio routing settings;
 - service logs and latency dashboards (from the JSONL traces);
