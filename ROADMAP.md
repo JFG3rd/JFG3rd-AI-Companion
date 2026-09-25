@@ -71,6 +71,12 @@ Goal: StackChan appears to watch and follow a person naturally using radar alone
 
 ## Milestone 3: Procedural Face and Local Life
 
+Started early (2026-09-25) with a **basic face** on the head: ExpressionMixer (eight emotions, intensity,
+eased per parameter), BlinkEngine (irregular, double and sleepy blinks), IdleGaze glances, FaceEngine
+(anti-aliased eyes with pupils and highlights, lid tilt, squint, curved mouth; redraws only on change), the
+`emotion` message handled, pupils following `look`, the status screen on a tap. 13 native tests. Everything
+below is still to do on top of it.
+
 - FaceEngine (parametric eyes, pupils, lids, brows, mouth) replaces StatusView (the debug view moves to a touch-toggled overlay)
 - BlinkEngine (normal, slow, double, asymmetric, sleepy; controlled randomness)
 - Gaze on the face: micro-saccades, glances, thinking gaze, look-away and return

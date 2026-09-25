@@ -57,7 +57,7 @@ Every message carries:
    - With no common version: `hello_ack.accepted = false`, `error: "protocol_mismatch"`, then close code 1002.
    - With an unknown `role`: `hello_ack.accepted = false`, `error: "unknown_role"`, then close code 1008.
 4. A **breaking change** (renaming or removing a field, changing semantics or units) requires a new protocol version, a schema update, a PROTOCOL.md update, and a CHANGELOG entry.
-5. Types a device does not implement yet are accepted and ignored. The Milestone 1 head firmware ignores `emotion` (until the procedural face, M3), `gesture`, `speech`, `mouth` and `audio_*`.
+5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `gesture`, `speech`, `mouth` and `audio_*` for now; it shows `emotion` on its basic face (since 2026-09-25).
 6. A message type sent by the wrong role (for example `presence` from the body) is ignored by the Pi and logged once.
 
 ## Session sequence

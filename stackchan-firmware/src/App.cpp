@@ -3,6 +3,7 @@
 #include <M5StackChan.h>
 #include <esp_log.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -15,7 +16,9 @@ static const char* TAG = "App";
 namespace {
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "status_view", "ota"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "status_view", "ota"};
+
+static_assert(static_cast<int>(face::Mood::Excited) == static_cast<int>(proto::Emotion::Excited), "mood order");
 
 MotionConfig motionConfig()
 {
@@ -53,7 +56,9 @@ App::App()
       _rate_display(config::DISPLAY_UPDATE_RATE_HZ),
       _rate_ws_telemetry(config::WEBSOCKET_TELEMETRY_RATE_HZ),
       _rate_link_ping(1000.0f / config::LINK_PING_INTERVAL_MS),
-      _rate_radar_log(1000.0f / config::RADAR_LOG_INTERVAL_MS)
+      _rate_radar_log(1000.0f / config::RADAR_LOG_INTERVAL_MS),
+      _rate_face(config::FACE_RATE_HZ),
+      _rate_touch(config::TOUCH_POLL_RATE_HZ)
 {
 }
 
@@ -67,6 +72,7 @@ void App::begin()
     ESP_LOGI(TAG, "StackChan firmware %s, device %s", config::FIRMWARE_VERSION, _device_id);
 
     _view.begin(M5.Display, config::RADAR_PLOT_RANGE_MM);
+    _face.begin(M5.Display);
 
     RadarSerialConfig rc;
     rc.device_id          = _device_id;  // network source: named in the subscribe
@@ -150,9 +156,19 @@ void App::tick()
     if (_rate_radar_log.due(now)) {
         logRadar(now);
     }
-    if (_rate_display.due(now)) {
-        renderStatus();
+    if (_rate_touch.due(now)) {
+        pollTouch(now);
     }
+    // The status screen while tapped (and always during OTA), the face otherwise.
+    const bool show_status = _ota_active || static_cast<int32_t>(_status_until_ms - now) > 0;
+    if (show_status) {
+        if (_rate_display.due(now) || !_status_shown) {
+            renderStatus();
+        }
+    } else if (_rate_face.due(now)) {
+        renderFace(now, _status_shown);  // redraw fully when coming back from the status screen
+    }
+    _status_shown = show_status;
 
     delay(1);  // yield to lower-priority tasks on this core
 }
@@ -259,6 +275,17 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
         }
         case InType::GetDiag:
             sendDiag(now, in.request_id);
+            break;
+
+        case InType::Emotion:
+            if (!in.valid) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _mixer.setMood(static_cast<face::Mood>(in.emotion), in.intensity);
+            _blink.trigger(now);  // a blink on a change of mind looks natural
+            ESP_LOGI(TAG, "emotion %s %.2f", proto::toString(in.emotion), static_cast<double>(in.intensity));
+            sendAck(in, true, nullptr, now);
             break;
 
         case InType::Reserved:
@@ -372,6 +399,12 @@ void App::sendDiag(uint32_t now, const char* request_id)
 void App::logRadar(uint32_t now)
 {
     (void)now;
+    if (_face_frames > 0) {
+        ESP_LOGI(TAG, "face: %lu frames drawn, slowest %lu us", (unsigned long)_face_frames,
+                 (unsigned long)_face_us_max);
+        _face_frames = 0;
+        _face_us_max = 0;
+    }
     const RadarSnapshot& s = _radar.snapshot();
     const proto::RadarDiagReport r = radarDiag();
     if (s.active >= 0) {
@@ -393,6 +426,32 @@ void App::logRadar(uint32_t now)
         ESP_LOGI(TAG, "radar source %s; body link from %s: packets=%lu lost=%lu late=%lu body_restarts=%lu",
                  toString(s.source), _radar.sender().toString().c_str(), (unsigned long)l.received(),
                  (unsigned long)l.lost(), (unsigned long)l.late(), (unsigned long)l.restarts());
+    }
+}
+
+void App::pollTouch(uint32_t now)
+{
+    M5.update();
+    if (M5.Touch.getCount() > 0 && M5.Touch.getDetail().wasPressed()) {
+        // Tap: show the status screen; tap again while it is up to go back.
+        const bool showing = static_cast<int32_t>(_status_until_ms - now) > 0;
+        _status_until_ms   = showing ? now : now + config::STATUS_ON_TAP_MS;
+    }
+}
+
+void App::renderFace(uint32_t now, bool force)
+{
+    // Eyes follow the gaze while someone steers it; otherwise idle glances.
+    const bool steered = _motion.owner() == MotionOwner::ManualGaze;
+    _idle_gaze.update(now, !steered);
+    const GazeTarget& g = _gaze.target();
+    _mixer.setGaze(steered ? g.x : _idle_gaze.x(), steered ? g.y : _idle_gaze.y());
+    _mixer.update(now);
+    _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);
+    _blink.update(now);
+    if (_face.render(_mixer.params(), _blink.closure(), force)) {
+        ++_face_frames;
+        _face_us_max = std::max(_face_us_max, _face.lastFrameUs());
     }
 }
 

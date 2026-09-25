@@ -5,6 +5,9 @@
 
 #include <Arduino.h>
 
+#include "BlinkEngine.h"
+#include "ExpressionMixer.h"
+#include "FaceEngine.h"
 #include "GazeController.h"
 #include "MotionController.h"
 #include "Protocol.h"
@@ -33,6 +36,8 @@ private:
     void sendLinkPing(uint32_t now);
     void logRadar(uint32_t now);
     void renderStatus();
+    void renderFace(uint32_t now, bool force);
+    void pollTouch(uint32_t now);
     bool transmit(size_t len);
 
     proto::RadarDiagReport radarDiag() const;
@@ -45,6 +50,10 @@ private:
     WebSocketBridge _bridge;
     WebPortal _portal;
     StatusView _view;
+    FaceEngine _face;
+    face::ExpressionMixer _mixer;
+    face::BlinkEngine _blink;
+    face::IdleGaze _idle_gaze;
 
     RateLimiter _rate_radar_read;
     RateLimiter _rate_radar_process;
@@ -55,6 +64,8 @@ private:
     RateLimiter _rate_ws_telemetry;
     RateLimiter _rate_link_ping;
     RateLimiter _rate_radar_log;
+    RateLimiter _rate_face;
+    RateLimiter _rate_touch;
 
     char _device_id[24] = "";
     char _tx[proto::kMaxMessage];
@@ -67,4 +78,9 @@ private:
     uint32_t _ping_counter = 0;
     uint32_t _unknown_msgs = 0;
     uint32_t _last_unknown_log_ms = 0;
+    // The face is the default screen; a tap shows the status screen for a while.
+    uint32_t _status_until_ms = 0;
+    bool _status_shown        = false;
+    uint32_t _face_frames     = 0;
+    uint32_t _face_us_max     = 0;
 };

@@ -1,0 +1,36 @@
+// FaceEngine: draws FaceParams on the CoreS3 screen.
+//
+// Milestone 3, basic version: rounded eyes with pupils and a highlight, the
+// upper lid as a slanted cut (angry / sad), the lower lid rising for a happy
+// squint, blinks on top, and a curved mouth that can open. Anti-aliased
+// shapes into a full-screen PSRAM sprite; the frame is pushed only when its
+// quantized parameters changed, so a resting face costs no display time and
+// the radar/servo loop keeps its rate. Later M3 work (lid curves, spring
+// dynamics, brows, the desktop simulator) builds on this.
+#pragma once
+
+#include <M5GFX.h>
+
+#include "FaceParams.h"
+
+class FaceEngine {
+public:
+    bool begin(M5GFX& display);
+    // Draws and pushes when the frame differs from the last one; `force`
+    // always redraws (e.g. after another screen covered the face).
+    // Returns true when a frame was pushed.
+    bool render(const face::FaceParams& p, float blink_closure, bool force = false);
+    // Time the last pushed frame took (draw + push), in microseconds.
+    uint32_t lastFrameUs() const { return _last_frame_us; }
+
+private:
+    void drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure, bool inner_right);
+    void drawMouth(const face::FaceParams& p);
+
+    M5GFX* _display = nullptr;
+    M5Canvas _canvas;
+    bool _ok = false;
+    int32_t _key[16] = {};
+    bool _have_key   = false;
+    uint32_t _last_frame_us = 0;
+};

@@ -190,6 +190,13 @@ pio device monitor -d stackchan-firmware -e cores3
 
 Normal uploads do not erase NVS and preserve the factory servo calibration.
 
+## The Head's Face
+
+The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control
+panel's gaze pad) with its pupils, and shows emotions (`emotion happy`, or the panel's buttons).
+**Tap the screen** to see the engineering status screen (Wi-Fi, Pi link, radar plot) for 10 s; tap again to
+go back. During an OTA update the status screen stays up.
+
 ## Device Portal
 
 Once Wi-Fi is connected, open:
