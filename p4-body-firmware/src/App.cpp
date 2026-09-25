@@ -103,6 +103,10 @@ void App::initSettings()
     defaults.brightness  = config::DEFAULT_BRIGHTNESS;
     defaults.show_status = config::DEFAULT_SHOW_STATUS;
     settings_mgr_load(&_settings, &defaults);
+    _privacy = settings_mgr_load_privacy();
+    if (_privacy) {
+        ESP_LOGI(TAG, "privacy is ON (restored)");
+    }
 }
 
 void App::initDisplay()
@@ -132,10 +136,10 @@ void App::buildUi()
     lv_obj_clean(screen);
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x0E1216), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);  // swipes are gestures, not scrolls
+    lv_obj_set_scrollable(screen, false);  // swipes are gestures, not scrolls
 
     _body_view.create(screen, _layout);
-    _card_view.create(screen, _layout);
+    _card_view.create(screen);
     _overlay.create(screen, _layout);
     _body_view.update(_model.pose());
 
@@ -144,7 +148,9 @@ void App::buildUi()
     lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_SHORT_CLICKED, this);
     lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_LONG_PRESSED, this);
     lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_GESTURE, this);
-    lv_display_add_event_cb(_disp, onRenderReady, LV_EVENT_RENDER_READY, this);
+    lv_display_add_event_cb(_disp, onRefrStart, LV_EVENT_REFR_START, this);
+    lv_display_add_event_cb(_disp, onRenderStart, LV_EVENT_RENDER_START, this);
+    lv_display_add_event_cb(_disp, onRefrReady, LV_EVENT_REFR_READY, this);
 }
 
 void App::initKeys()
@@ -197,7 +203,6 @@ void App::tick(uint32_t now)
 
     if (_card.expire(now)) {
         ESP_LOGI(TAG, "card expired");
-        _card_visible.store(false);
         _card_dirty = true;
     }
     _model.update(now);
@@ -214,8 +219,18 @@ void App::tick(uint32_t now)
     }
 
     if (now - _fps_window_ms >= 1000) {
-        _fps           = static_cast<float>(_frames.exchange(0)) * 1000.0f / static_cast<float>(now - _fps_window_ms);
+        const uint32_t frames = _frames.exchange(0);
+        const uint32_t sum_us = _frame_us_sum.exchange(0);
+        const uint32_t max_us = _frame_us_max.exchange(0);
+        _fps           = static_cast<float>(frames) * 1000.0f / static_cast<float>(now - _fps_window_ms);
+        _frame_ms_avg  = frames ? static_cast<float>(sum_us) / 1000.0f / static_cast<float>(frames) : 0.0f;
+        _frame_ms_max  = static_cast<float>(max_us) / 1000.0f;
         _fps_window_ms = now;
+        if (now - _perf_log_ms >= 5000) {
+            _perf_log_ms = now;
+            ESP_LOGI(TAG, "render: %.1f frames/s, %.1f ms avg, %.1f ms max per frame", static_cast<double>(_fps),
+                     static_cast<double>(_frame_ms_avg), static_cast<double>(_frame_ms_max));
+        }
     }
     if (_snapshot_rate.due(now)) {
         updateSnapshot(now);
@@ -348,15 +363,15 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 break;
             }
             _card.show(_card_content.id, _card_content.ttl_s, now);
-            _card_visible.store(true);
+            _card_full = !body::cardFits(_layout.card, std::strlen(_card_content.title), std::strlen(_card_content.text));
             _card_dirty = true;
-            ESP_LOGI(TAG, "card '%s' shown (ttl %lu s)", _card_content.id, static_cast<unsigned long>(_card_content.ttl_s));
+            ESP_LOGI(TAG, "card '%s' shown%s (ttl %lu s)", _card_content.id, _card_full ? " full screen" : "",
+                     static_cast<unsigned long>(_card_content.ttl_s));
             sendAck(in, true, nullptr, now);
             break;
         }
         case InType::DisplayClear:
             if (_card.clear(in.card_id)) {
-                _card_visible.store(false);
                 _card_dirty = true;
                 ESP_LOGI(TAG, "card cleared");
             }
@@ -389,9 +404,12 @@ void App::pollInput(uint32_t now)
     while (xQueueReceive(_input, &ev, 0) == pdTRUE) {
         if (ev.kind == InputEvent::Kind::Touch) {
             ++_touches;
-            const auto gesture = static_cast<proto::TouchGesture>(ev.a);
-            const auto region  = static_cast<proto::TouchRegion>(ev.b);
-            ESP_LOGI(TAG, "touch gesture=%u region=%u at %d,%d", ev.a, ev.b, ev.x, ev.y);
+            const body::Pose& pose = _model.pose();
+            const auto gesture     = static_cast<proto::TouchGesture>(ev.a);
+            const body::Rect* card = !_card.visible() ? nullptr : _card_full ? &_layout.card_full : &_layout.card;
+            const auto region      = static_cast<proto::TouchRegion>(
+                body::hitTest(_layout, ev.x, ev.y, card, pose.arm_left_deg, pose.arm_right_deg));
+            ESP_LOGI(TAG, "touch gesture=%u region=%u at %d,%d", ev.a, static_cast<unsigned>(region), ev.x, ev.y);
             // The protocol allows at most 5 touch events per second.
             if (_session && _touch_rate.due(now)) {
                 transmit(proto::encodeTouch(_tx, sizeof(_tx), gesture, region, ev.x, ev.y, ++_seq, now));
@@ -406,6 +424,8 @@ void App::pollInput(uint32_t now)
             _privacy = !_privacy;
             ESP_LOGI(TAG, "privacy %s", _privacy ? "ON" : "off");
             updateLeds();
+            // One NVS write per key press, from the app task (never the button task).
+            settings_mgr_save_privacy(_privacy);
         } else {
             ESP_LOGI(TAG, "key %s %s", key == proto::ButtonKey::Talk ? "talk" : "privacy",
                      action == proto::ButtonAction::Click ? "click" : "long_press");
@@ -427,8 +447,11 @@ void App::render(uint32_t now)
     _body_view.update(_model.pose());
     if (_card_dirty) {
         _card_dirty = false;
+        // The body stays put beside a normal card; a long text takes the
+        // whole screen and the body comes back when the card goes.
+        _body_view.setHidden(_card.visible() && _card_full);
         if (_card.visible()) {
-            _card_view.show(_card_content.title, _card_content.text);
+            _card_view.show(_card_content.title, _card_content.text, _card_full ? _layout.card_full : _layout.card);
         } else {
             _card_view.hide();
         }
@@ -464,7 +487,9 @@ void App::updateSnapshot(uint32_t now)
     s.emotion      = moodName(_model.mood());
     std::snprintf(s.card_id, sizeof(s.card_id), "%s", _card.visible() ? _card.id() : "");
     s.privacy    = _privacy;
-    s.fps        = _fps;
+    s.fps          = _fps;
+    s.frame_ms_avg = _frame_ms_avg;
+    s.frame_ms_max = _frame_ms_max;
     s.free_heap  = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     s.free_psram = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     s.uptime_ms  = now;
@@ -581,16 +606,37 @@ void App::onScreenEvent(lv_event_t* e)
     }
     lv_point_t p;
     lv_indev_get_point(indev, &p);  // already in rotated display coordinates
-    const body::Region region = body::hitTest(self->_layout, p.x, p.y, self->_card_visible.load());
-    InputEvent ev{InputEvent::Kind::Touch, static_cast<uint8_t>(gesture), static_cast<uint8_t>(region),
-                  static_cast<int16_t>(p.x), static_cast<int16_t>(p.y)};
+    // The region is resolved in the app task, which owns the current pose.
+    InputEvent ev{InputEvent::Kind::Touch, static_cast<uint8_t>(gesture), 0, static_cast<int16_t>(p.x),
+                  static_cast<int16_t>(p.y)};
     self->postInput(ev);
 }
 
-// LVGL task: one call per rendered frame.
-void App::onRenderReady(lv_event_t* e)
+// LVGL task: frame timing (see App.h).
+void App::onRefrStart(lv_event_t* e)
 {
-    static_cast<App*>(lv_event_get_user_data(e))->_frames.fetch_add(1);
+    auto* self           = static_cast<App*>(lv_event_get_user_data(e));
+    self->_refr_t0_us    = esp_timer_get_time();
+    self->_refr_rendered = false;
+}
+
+void App::onRenderStart(lv_event_t* e)
+{
+    static_cast<App*>(lv_event_get_user_data(e))->_refr_rendered = true;
+}
+
+void App::onRefrReady(lv_event_t* e)
+{
+    auto* self = static_cast<App*>(lv_event_get_user_data(e));
+    if (!self->_refr_rendered) {
+        return;  // nothing was invalid: not a frame
+    }
+    const uint32_t us = static_cast<uint32_t>(esp_timer_get_time() - self->_refr_t0_us);
+    self->_frames.fetch_add(1);
+    self->_frame_us_sum.fetch_add(us);
+    uint32_t prev = self->_frame_us_max.load();
+    while (us > prev && !self->_frame_us_max.compare_exchange_weak(prev, us)) {
+    }
 }
 
 // Button timer task: post only, never block (a stalled handler would also
@@ -634,6 +680,8 @@ size_t App::webStatus(char* buf, size_t cap)
     doc["card_id"]      = s.card_id;
     doc["privacy"]      = s.privacy;
     doc["fps"]          = static_cast<int>(s.fps + 0.5f);
+    doc["frame_ms_avg"] = static_cast<int>(s.frame_ms_avg * 10.0f + 0.5f) / 10.0;
+    doc["frame_ms_max"] = static_cast<int>(s.frame_ms_max * 10.0f + 0.5f) / 10.0;
     doc["rotation"]     = s.rotation;
     doc["free_heap"]    = s.free_heap;
     doc["free_psram"]   = s.free_psram;

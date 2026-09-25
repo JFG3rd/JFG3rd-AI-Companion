@@ -137,7 +137,7 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 | `shared/firmware/Protocol`, `Timing` | pure C++ | Same library as the head |
 | `src/PiLink` | FreeRTOS | `esp_websocket_client` in its own task: ring buffers, backoff, keepalive, RSSI polling |
 | `src/App` | app | The non-blocking tick: link, messages, keys, touches, model, render, telemetry |
-| `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | Torso, arms, heart; the text card; status bar and setup panel |
+| `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | Torso, arms, heart; the text card (beside the body or full screen); bottom status bar and setup panel |
 | `components/net_mgr` | from SpectraLab | Wi-Fi via the C6 (ESP-Hosted), known-network list, setup AP + captive DNS, mDNS, SNTP |
 | `components/display_hw` | from SpectraLab | EK79007 DSI panel, GT911 multi-touch, LVGL port, rotation |
 | `components/panel_button` | from SpectraLab | Keycaps: debounced switches, SK6805 LEDs, 2 s hold = restart |
@@ -152,9 +152,15 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 | button timer task | any | Keycap events → app queue; the restart hold | Must never block |
 | httpd task | any | Device console | Reads a snapshot, posts setting changes |
 
-Touches are hit-tested on the device (heart, torso, arms, card) and sent as `touch` events, at most
-5 per second. The privacy state belongs to the body: Key 2 toggles it locally (red LED at once) and
-reports it; later the Pi enforces it by stopping audio and camera.
+**Screen layout.** The body never moves, because the StackChan head is mounted on it: the neck touches
+the top edge, and in landscape the figure is as far left as a horizontal arm allows, with info cards to
+its right (portrait: cards underneath). A text too long for that card is shown full screen, and the
+body is hidden until the card is cleared or expires. The status bar runs along the bottom.
+
+Touches are hit-tested in the app task against the layout and the current pose (heart, torso, the arms
+where they are drawn right now, card) and sent as `touch` events, at most 5 per second. The privacy state belongs to the body: Key 2 toggles it locally (red LED at once), stores
+it in NVS so a restart cannot quietly switch it off, and reports it; later the Pi enforces it by
+stopping audio and camera.
 
 ## Pi structure (`pi-companion/src/companion/`)
 

@@ -1,11 +1,15 @@
-// BodyLayout: where the torso, heart, arms, card and status bar go for a given
+// BodyLayout: where the torso, heart, arms, cards and status bar go for a given
 // screen size, and which body part a touch landed on.
 //
-// Works for both orientations, which are decided at bring-up: landscape
-// 1024x600 (native) puts the card to the right of the body, portrait 600x1024
-// puts it underneath. Pure C++ for the native tests.
+// The body never moves: the StackChan head is mounted on it. It sits as high
+// as possible (the neck touches the top edge, where the head is), on the left
+// in landscape with the card to its right, and at the top in portrait with the
+// card underneath. A text too long for that card is shown full screen instead,
+// with the body hidden until the card goes (see cardFits()). The status bar is
+// along the bottom. Pure C++ for the native tests.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace body {
@@ -34,8 +38,9 @@ struct BodyLayout {
     int32_t width   = 0;
     int32_t height  = 0;
     bool portrait   = false;
-    Rect status;           // top bar (StatusOverlay)
+    Rect status;           // bottom bar (StatusOverlay)
     Rect body_area;        // where the figure lives
+    Rect neck;             // on top of the torso, touching the top edge: the head sits here
     Rect torso;            // at rest (no breathing)
     Point shoulder_left;   // screen-left shoulder
     Point shoulder_right;
@@ -43,18 +48,25 @@ struct BodyLayout {
     int32_t arm_width  = 0;
     Point heart_center;
     int32_t heart_radius = 0;  // at rest (heart_scale 1)
-    Rect card;
-    Rect arm_hit_left;     // generous boxes covering each arm's whole swing
-    Rect arm_hit_right;
+    Rect card;             // beside (landscape) or below (portrait) the body
+    Rect card_full;        // everything above the status bar: long texts, body hidden
 };
 
 BodyLayout makeLayout(int32_t width, int32_t height);
+
+// Whether a card with this much text fits `card` (in the 24 px card font), or
+// needs card_full. An estimate from average glyph size, deliberately
+// pessimistic: a false "does not fit" costs a full-screen card, a false
+// "fits" cuts text off.
+bool cardFits(const Rect& card, size_t title_bytes, size_t text_bytes);
 
 // Where an arm's hand is for a given angle (0 = straight down, 90 = outward).
 // left = the screen-left arm, which swings toward smaller x.
 Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left);
 
-// Priority: card (only while visible) > heart > torso > arms > none.
-Region hitTest(const BodyLayout& l, int32_t x, int32_t y, bool card_visible);
+// Priority: card (the rect on screen, or nullptr) > heart > torso > arms >
+// none. An arm is hit within one arm width of where it is drawn right now.
+Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, float arm_left_deg,
+               float arm_right_deg);
 
 }  // namespace body

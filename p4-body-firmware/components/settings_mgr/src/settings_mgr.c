@@ -12,6 +12,7 @@ static const char *TAG = "settings";
 
 #define NVS_NS        "body"
 #define NVS_KEY       "cfg"
+#define NVS_KEY_PRIV  "privacy"
 #define BLOB_VERSION  1
 
 typedef struct {
@@ -111,5 +112,33 @@ esp_err_t settings_mgr_save(const body_settings_t *in)
     unlock();
 
     if (err != ESP_OK) ESP_LOGE(TAG, "save failed: %s", esp_err_to_name(err));
+    return err;
+}
+
+bool settings_mgr_load_privacy(void)
+{
+    uint8_t on = 0;
+    lock();
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u8(h, NVS_KEY_PRIV, &on);
+        nvs_close(h);
+    }
+    unlock();
+    return on != 0;
+}
+
+esp_err_t settings_mgr_save_privacy(bool on)
+{
+    lock();
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(h, NVS_KEY_PRIV, on ? 1 : 0);
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    unlock();
+    if (err != ESP_OK) ESP_LOGE(TAG, "privacy save failed: %s", esp_err_to_name(err));
     return err;
 }

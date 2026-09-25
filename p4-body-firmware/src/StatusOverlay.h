@@ -1,4 +1,4 @@
-// StatusOverlay: the top status bar (network, IP, Pi link and RTT, fps,
+// StatusOverlay: the bottom status bar (network, IP, Pi link and RTT, fps,
 // privacy) and the setup panel shown while the setup access point is up.
 // Every call must hold the LVGL lock.
 #pragma once

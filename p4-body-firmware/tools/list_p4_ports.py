@@ -59,8 +59,10 @@ def _candidate_ports() -> list[str]:
     return out
 
 
-def _board_label(major: str | None) -> tuple[str, str]:
-    """Return (short_name, pio_env) from silicon major revision."""
+def _board_label(chip: str | None, major: str | None) -> tuple[str, str]:
+    """Return (short_name, pio_env) from the chip name and silicon major revision."""
+    if chip and "P4" not in chip.upper():
+        return (f"{chip} (not a P4)", "")  # e.g. the StackChan head's ESP32-S3
     if major == "1":
         return ("P4  (EV-Board v1.5.2)", "esp32-p4-evboard")
     if major == "3":
@@ -123,7 +125,7 @@ def _query_port(python: str, port: str, timeout: float = 45.0) -> dict:
         tail = err[-1] if err else f"esptool exit {proc.returncode}"
         return {"port": port, "ok": False, "error": tail}
 
-    label, env = _board_label(rev_major)
+    label, env = _board_label(chip, rev_major)
     return {
         "port": port,
         "ok": True,

@@ -36,6 +36,12 @@ esp_err_t settings_mgr_load(body_settings_t *out, const body_settings_t *default
 /* Sanitize a copy of *in and persist it. Safe from any task. */
 esp_err_t settings_mgr_save(const body_settings_t *in);
 
+/* Privacy mode, stored under its own key so it survives restarts without
+ * touching the settings blob: a restart must never quietly switch the
+ * microphone and camera back on. A missing key means off (a new device). */
+bool      settings_mgr_load_privacy(void);
+esp_err_t settings_mgr_save_privacy(bool on);
+
 /* Clamp every field to a legal value; an invalid host becomes "". */
 void settings_mgr_sanitize(body_settings_t *s);
 

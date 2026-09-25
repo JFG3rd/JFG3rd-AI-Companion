@@ -65,6 +65,11 @@ class DeviceSession:
             return await asyncio.wait_for(future, timeout or self._timeout_s)
         finally:
             self._pending.pop(request_id, None)
+            # A drop during the send fails the future via fail_pending() before
+            # anyone awaits it; the send raises its own error. Mark the future's
+            # exception retrieved so asyncio does not log it as lost.
+            if future.done() and not future.cancelled():
+                future.exception()
 
     async def ping(self) -> float:
         """Round trip Pi -> device -> Pi in ms (includes the device's loop latency)."""

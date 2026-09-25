@@ -22,7 +22,7 @@
                 row("Pi", (s.pi_host || "(not set)") + " · " + pi),
                 row("Body", s.emotion + (s.card_id ? " · card " + s.card_id : "") +
                             (s.privacy ? " · privacy ON" : "")),
-                row("Display", s.fps + " fps · rotation " + s.rotation),
+                row("Display", s.fps + " frames/s · " + s.frame_ms_avg + " ms avg, " + s.frame_ms_max + " ms max per frame · rotation " + s.rotation),
                 row("Memory", Math.round(s.free_heap / 1024) + " KB heap · " +
                               Math.round(s.free_psram / 1024) + " KB PSRAM"),
                 row("Uptime", Math.round(s.uptime_ms / 1000) + " s")

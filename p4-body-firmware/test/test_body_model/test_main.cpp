@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 
 #include "BodyLayout.h"
 #include "BodyModel.h"
@@ -166,46 +167,83 @@ static void test_mood_order_matches_protocol()
 
 // ---------------------------------------------------------------- BodyLayout
 
+static bool overlaps(const Rect& a, const Rect& b)
+{
+    return a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom();
+}
+
 static void check_layout_sane(int32_t w, int32_t h)
 {
     const BodyLayout l = makeLayout(w, h);
     TEST_ASSERT_EQUAL(h > w, l.portrait);
-    // Everything on screen and below the status bar.
-    TEST_ASSERT_TRUE(l.torso.x >= 0 && l.torso.right() <= w && l.torso.bottom() <= h);
-    TEST_ASSERT_TRUE(l.torso.y >= kStatusBarHeight);
-    TEST_ASSERT_TRUE(l.card.x >= 0 && l.card.right() <= w && l.card.bottom() <= h);
-    TEST_ASSERT_TRUE(l.card.y >= kStatusBarHeight);
-    TEST_ASSERT_TRUE(l.card.w > 200 && l.card.h > 150);
+    // Status bar along the bottom; everything else above it.
+    TEST_ASSERT_EQUAL(h - kStatusBarHeight, l.status.y);
+    TEST_ASSERT_EQUAL(h, l.status.bottom());
+    TEST_ASSERT_TRUE(l.torso.x >= 0 && l.torso.right() <= w && l.torso.bottom() <= l.status.y);
+    TEST_ASSERT_TRUE(l.card.x >= 0 && l.card.right() <= w && l.card.y >= 0 && l.card.bottom() <= l.status.y);
+    TEST_ASSERT_TRUE(l.card_full.bottom() <= l.status.y);
+    TEST_ASSERT_TRUE(static_cast<int64_t>(l.card_full.w) * l.card_full.h > static_cast<int64_t>(l.card.w) * l.card.h);
+    // As high as possible: the neck touches the top edge (the head sits there).
+    TEST_ASSERT_EQUAL(0, l.neck.y);
+    TEST_ASSERT_TRUE(l.neck.bottom() > l.torso.y);
     // The heart sits inside the torso.
     TEST_ASSERT_TRUE(l.torso.contains(l.heart_center.x, l.heart_center.y));
     TEST_ASSERT_TRUE(l.heart_center.x - l.heart_radius >= l.torso.x);
-    // The card never covers the figure.
-    const bool overlap = l.card.x < l.torso.right() && l.torso.x < l.card.right() &&
-                         l.card.y < l.torso.bottom() && l.torso.y < l.card.bottom();
-    TEST_ASSERT_FALSE(overlap);
-    // The highest arm any mood uses, and a horizontal arm, stay on screen.
-    float highest = 0.0f;
-    for (int mood = 0; mood < kMoodCount; ++mood) {
-        const MoodTarget t = moodTarget(static_cast<Mood>(mood));
-        highest = std::fmax(highest, std::fmax(t.arm_left_deg, t.arm_right_deg));
+    // The card never covers the body, nor a hanging or resting arm.
+    TEST_ASSERT_FALSE(overlaps(l.card, l.torso));
+    for (float deg : {0.0f, 12.0f, 35.0f}) {
+        const Point hand = armEnd(l.shoulder_right, deg, l.arm_length, false);
+        TEST_ASSERT_FALSE(l.card.contains(hand.x + l.arm_width / 2, hand.y));
     }
-    const Point up = armEnd(l.shoulder_left, highest, l.arm_length, true);
-    TEST_ASSERT_TRUE(up.y - l.arm_width / 2 >= kStatusBarHeight);
-    const Point out_l = armEnd(l.shoulder_left, 90.0f, l.arm_length, true);
-    TEST_ASSERT_TRUE(out_l.x - l.arm_width / 2 >= 0);
-    const Point out_r = armEnd(l.shoulder_right, 90.0f, l.arm_length, false);
-    TEST_ASSERT_TRUE(out_r.x + l.arm_width / 2 <= l.body_area.right());
+    // Hanging arms are beside the torso, not hidden behind it, and attached.
+    TEST_ASSERT_TRUE(l.shoulder_left.x < l.torso.x);
+    TEST_ASSERT_TRUE(l.shoulder_right.x > l.torso.right());
+    TEST_ASSERT_TRUE(l.shoulder_left.x + l.arm_width / 2 > l.torso.x);
+    // A horizontal arm stays on screen; a hanging one above the status bar.
+    TEST_ASSERT_TRUE(armEnd(l.shoulder_left, 90.0f, l.arm_length, true).x - l.arm_width / 2 >= 0);
+    TEST_ASSERT_TRUE(armEnd(l.shoulder_right, 90.0f, l.arm_length, false).x + l.arm_width / 2 <= w);
+    TEST_ASSERT_TRUE(armEnd(l.shoulder_right, 0.0f, l.arm_length, false).y + l.arm_width / 2 <= l.status.y);
+    TEST_ASSERT_TRUE(l.arm_length >= 100);
 }
 
 static void test_layout_landscape() { check_layout_sane(1024, 600); }
 static void test_layout_portrait() { check_layout_sane(600, 1024); }
 
-static void test_landscape_card_is_right_of_body_portrait_below()
+static void test_landscape_body_left_card_right_portrait_card_below()
 {
     const BodyLayout land = makeLayout(1024, 600);
+    TEST_ASSERT_TRUE(land.torso.x + land.torso.w / 2 < 1024 * 4 / 10);  // well left of centre
     TEST_ASSERT_TRUE(land.card.x >= land.torso.right());
+    TEST_ASSERT_TRUE(land.card.w >= 300);
     const BodyLayout port = makeLayout(600, 1024);
     TEST_ASSERT_TRUE(port.card.y >= port.torso.bottom());
+}
+
+static void test_body_is_thinner_and_as_left_as_arms_allow()
+{
+    // 2026-09-25 bring-up: body fixed (the head is mounted on it), thinner
+    // than the centred 307 px torso, as far left as a horizontal arm allows.
+    const BodyLayout l = makeLayout(1024, 600);
+    TEST_ASSERT_TRUE(l.torso.w < 307);
+    TEST_ASSERT_TRUE(l.torso.h >= 430);
+    const Point out = armEnd(l.shoulder_left, 90.0f, l.arm_length, true);
+    TEST_ASSERT_INT_WITHIN(4, 16, out.x - l.arm_width / 2);  // horizontal hand ends at the margin
+}
+
+static void test_card_fit_estimate()
+{
+    const BodyLayout l = makeLayout(1024, 600);
+    TEST_ASSERT_TRUE(cardFits(l.card, 5, 30));             // "Hello" / a short line
+    TEST_ASSERT_FALSE(cardFits(l.card, 10, 480));          // protocol maximum: full screen
+    TEST_ASSERT_TRUE(cardFits(l.card_full, 48, 480));      // ...which fits the full card
+    TEST_ASSERT_TRUE(cardFits(l.card, 0, 120) || !cardFits(l.card, 0, 121));  // monotonic around the edge
+    size_t edge = 0;
+    while (edge < 480 && cardFits(l.card, 0, edge + 1)) {
+        ++edge;
+    }
+    TEST_ASSERT_TRUE(edge >= 150);  // a few sentences still go beside the body
+    TEST_ASSERT_FALSE(cardFits(l.card, 0, edge + 1));
+    TEST_ASSERT_TRUE(cardFits(l.card, 0, edge) && !cardFits(l.card, 48, edge));  // a title takes room
 }
 
 static void test_arm_end_geometry()
@@ -224,19 +262,38 @@ static void test_arm_end_geometry()
 static void test_hit_test()
 {
     const BodyLayout l = makeLayout(1024, 600);
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::Heart),
-                      static_cast<int>(hitTest(l, l.heart_center.x, l.heart_center.y, false)));
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::Torso),
-                      static_cast<int>(hitTest(l, l.torso.x + 2, l.torso.bottom() - 2, false)));
+    auto hit = [&](int32_t x, int32_t y, const Rect* card, float left = 45.0f, float right = 45.0f) {
+        return static_cast<int>(hitTest(l, x, y, card, left, right));
+    };
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::Heart), hit(l.heart_center.x, l.heart_center.y, nullptr));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::Torso), hit(l.torso.x + 2, l.torso.bottom() - 2, nullptr));
     const Point hand_l = armEnd(l.shoulder_left, 45.0f, l.arm_length, true);
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::ArmLeft), static_cast<int>(hitTest(l, hand_l.x, hand_l.y, false)));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::ArmLeft), hit(hand_l.x, hand_l.y, nullptr));
     const Point hand_r = armEnd(l.shoulder_right, 45.0f, l.arm_length, false);
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::ArmRight), static_cast<int>(hitTest(l, hand_r.x, hand_r.y, false)));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::ArmRight), hit(hand_r.x, hand_r.y, nullptr));
+    // Where the arm was a moment ago is not the arm any more.
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::None), hit(hand_r.x, hand_r.y, nullptr, 45.0f, 115.0f));
     const int32_t cx = l.card.x + l.card.w / 2;
     const int32_t cy = l.card.y + l.card.h / 2;
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::Card), static_cast<int>(hitTest(l, cx, cy, true)));
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::None), static_cast<int>(hitTest(l, cx, cy, false)));
-    TEST_ASSERT_EQUAL(static_cast<int>(Region::None), static_cast<int>(hitTest(l, 1023, 599, false)));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::Card), hit(cx, cy, &l.card));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::None), hit(cx, cy, nullptr));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::None), hit(1023, 599, nullptr));
+    // A full-screen card takes every touch above the status bar, the heart's too.
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::Card), hit(l.heart_center.x, l.heart_center.y, &l.card_full));
+}
+
+static void test_empty_space_beside_the_body_is_not_an_arm()
+{
+    // Regression: on the P4X, presses well clear of a resting right arm were
+    // reported as arm_right by the old box-shaped hit test.
+    const BodyLayout l = makeLayout(1024, 600);
+    const MoodTarget rest = moodTarget(Mood::Neutral);
+    const int32_t x = l.shoulder_right.x + l.arm_length;  // level with the shoulder, arm hanging
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::None),
+                      static_cast<int>(hitTest(l, x, l.shoulder_right.y, nullptr, rest.arm_left_deg,
+                                               rest.arm_right_deg)));
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::None),
+                      static_cast<int>(hitTest(l, x, 9, nullptr, rest.arm_left_deg, rest.arm_right_deg)));
 }
 
 static void test_region_order_matches_protocol()
@@ -344,9 +401,12 @@ int main(int, char**)
     RUN_TEST(test_mood_order_matches_protocol);
     RUN_TEST(test_layout_landscape);
     RUN_TEST(test_layout_portrait);
-    RUN_TEST(test_landscape_card_is_right_of_body_portrait_below);
+    RUN_TEST(test_landscape_body_left_card_right_portrait_card_below);
+    RUN_TEST(test_body_is_thinner_and_as_left_as_arms_allow);
+    RUN_TEST(test_card_fit_estimate);
     RUN_TEST(test_arm_end_geometry);
     RUN_TEST(test_hit_test);
+    RUN_TEST(test_empty_space_beside_the_body_is_not_an_arm);
     RUN_TEST(test_region_order_matches_protocol);
     RUN_TEST(test_card_show_and_ttl);
     RUN_TEST(test_card_ttl_zero_stays);

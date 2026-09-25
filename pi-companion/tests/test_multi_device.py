@@ -194,3 +194,48 @@ async def test_body_disconnect_leaves_head_running(server, fake, fake_body):
     assert await run_cli(server, "auto") == "ok: AUTO_TRACK"
     devices = await run_cli(server, "devices")
     assert "body  body not connected" in devices
+
+
+async def test_drop_during_send_does_not_leak_a_future_exception():
+    """A connection lost while a request is still being sent must not leave an
+    unretrieved exception behind ("Future exception was never retrieved")."""
+    import gc
+    import itertools
+
+    from companion.stackchan.session import DeviceSession
+    from companion.stackchan.state import BodyState, DeviceInfo
+
+    gate = asyncio.Event()
+
+    class SlowConn:
+        remote_address = ("192.0.2.10", 1234)
+
+        async def send(self, text):
+            await gate.wait()
+            raise ConnectionClosed(None, None)
+
+    session = DeviceSession(
+        SlowConn(),
+        Role.BODY,
+        DeviceInfo("body-x", "0.1.0", 1, role="body"),
+        BodyState(),
+        itertools.count(1),
+        1.0,
+    )
+    loop = asyncio.get_running_loop()
+    reported = []
+    loop.set_exception_handler(lambda _loop, ctx: reported.append(ctx.get("message", "")))
+    try:
+        task = asyncio.create_task(session.ping())
+        await asyncio.sleep(0)  # ping is now blocked inside send()
+        session.mark_closed()
+        session.fail_pending(NotConnectedError("body disconnected"))
+        gate.set()
+        with pytest.raises(NotConnectedError):
+            await task
+        del task
+        gc.collect()
+        await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(None)
+    assert not [m for m in reported if "never retrieved" in m]

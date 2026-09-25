@@ -13,6 +13,8 @@
 class BodyView {
 public:
     void create(lv_obj_t* screen, const body::BodyLayout& layout);
+    // Hide the whole figure (a full-screen card is shown).
+    void setHidden(bool hidden);
     void update(const body::Pose& pose);
 
 private:
@@ -26,6 +28,7 @@ private:
     void updateArm(Arm& arm, body::Point shoulder, float angle_deg, bool left);
 
     body::BodyLayout _l;
+    lv_obj_t* _neck  = nullptr;
     lv_obj_t* _torso = nullptr;
     lv_obj_t* _heart = nullptr;
     Arm _left;

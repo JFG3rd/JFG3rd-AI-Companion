@@ -11,13 +11,16 @@ constexpr float kPi = 3.14159265358979f;
 
 int32_t scale(int32_t v, float f) { return static_cast<int32_t>(static_cast<float>(v) * f + 0.5f); }
 
-Rect clipTo(Rect r, int32_t w, int32_t h)
+// Squared distance from p to the segment a-b.
+float distSq(Point p, Point a, Point b)
 {
-    const int32_t x0 = std::max<int32_t>(r.x, 0);
-    const int32_t y0 = std::max<int32_t>(r.y, 0);
-    const int32_t x1 = std::min<int32_t>(r.right(), w);
-    const int32_t y1 = std::min<int32_t>(r.bottom(), h);
-    return {x0, y0, std::max<int32_t>(x1 - x0, 0), std::max<int32_t>(y1 - y0, 0)};
+    const float abx = static_cast<float>(b.x - a.x), aby = static_cast<float>(b.y - a.y);
+    const float apx = static_cast<float>(p.x - a.x), apy = static_cast<float>(p.y - a.y);
+    const float len = abx * abx + aby * aby;
+    float t = len > 0.0f ? (apx * abx + apy * aby) / len : 0.0f;
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    const float dx = apx - t * abx, dy = apy - t * aby;
+    return dx * dx + dy * dy;
 }
 
 }  // namespace
@@ -28,41 +31,72 @@ BodyLayout makeLayout(int32_t width, int32_t height)
     l.width    = width;
     l.height   = height;
     l.portrait = height > width;
-    l.status   = {0, 0, width, kStatusBarHeight};
+    // Status bar along the bottom edge; the figure and the card use the rest.
+    l.status   = {0, height - kStatusBarHeight, width, kStatusBarHeight};
 
-    const int32_t top    = kStatusBarHeight;
-    const int32_t usable = height - top;
-    const int32_t margin = 24;
+    const int32_t usable = height - kStatusBarHeight;
+    const int32_t margin = 16;
+    l.card_full          = {margin, margin, width - 2 * margin, usable - 2 * margin};
+
+    // Proportions. Arms are sized first: the body is placed so that a
+    // horizontal arm just fits, which puts it as far left (landscape) as it
+    // can go without clipping an arm.
+    const int32_t area_h = l.portrait ? scale(usable, 0.62f) : usable;
+    const int32_t tw     = l.portrait ? scale(width, 0.36f) : scale(width, 0.21f);
+    const int32_t neck_h = std::max<int32_t>(16, scale(area_h, 0.06f));
+    const int32_t th     = scale(area_h, 0.80f);
+    l.arm_width          = std::max<int32_t>(14, scale(tw, 0.16f));
+    const int32_t out    = l.arm_width / 2 - 2;  // shoulder centre outside the torso edge
+    l.arm_length         = scale(th, 0.45f);
+
+    int32_t torso_x;
     if (l.portrait) {
-        const int32_t body_h = scale(usable, 0.62f);
-        l.body_area = {0, top, width, body_h};
-        l.card      = {margin, top + body_h + 12, width - 2 * margin, usable - body_h - 12 - margin};
+        torso_x = (width - tw) / 2;
+        // Portrait is narrow: shorten the arms until a horizontal one fits.
+        l.arm_length = std::min(l.arm_length, torso_x - out - l.arm_width / 2 - margin);
     } else {
-        const int32_t body_w = scale(width, 0.6f);
-        l.body_area = {0, top, body_w, usable};
-        l.card      = {body_w + 16, top + margin, width - body_w - 16 - margin, usable - 2 * margin};
+        torso_x = margin + l.arm_length + l.arm_width / 2 + out;
     }
+    l.torso = {torso_x, neck_h, tw, th};
+    l.neck  = {torso_x + tw / 3, 0, tw / 3, neck_h + 4};  // overlaps the torso's rounded top
 
-    const Rect& a       = l.body_area;
-    const int32_t tw    = std::min(scale(a.w, 0.42f), scale(a.h, 0.55f));
-    const int32_t th    = scale(a.h, 0.70f);
-    l.torso             = {a.x + (a.w - tw) / 2, a.y + scale(a.h, 0.15f), tw, th};
+    // Shoulders sit on the torso's outer edge, so a hanging arm shows beside
+    // the body instead of disappearing behind it.
+    const int32_t sy = l.torso.y + scale(th, 0.12f);
+    l.shoulder_left  = {l.torso.x - out, sy};
+    l.shoulder_right = {l.torso.right() + out, sy};
 
-    const int32_t inset = scale(tw, 0.08f);
-    const int32_t sy    = l.torso.y + scale(th, 0.12f);
-    l.shoulder_left     = {l.torso.x + inset, sy};
-    l.shoulder_right    = {l.torso.right() - inset, sy};
-    l.arm_width         = std::max<int32_t>(12, scale(tw, 0.14f));
-    // Long arms look better, but a horizontal arm must stay on screen.
-    l.arm_length = std::min(scale(th, 0.62f), l.shoulder_left.x - a.x - l.arm_width / 2 - 4);
+    l.heart_center = {l.torso.x + tw / 2, l.torso.y + scale(th, 0.36f)};
+    l.heart_radius = std::max<int32_t>(16, scale(tw, 0.17f));
 
-    l.heart_center = {l.torso.x + tw / 2, l.torso.y + scale(th, 0.38f)};
-    l.heart_radius = std::max<int32_t>(16, scale(tw, 0.16f));
-
-    const int32_t reach = l.arm_length + l.arm_width;
-    l.arm_hit_left  = clipTo({l.shoulder_left.x - reach, l.shoulder_left.y - reach, reach, 2 * reach}, width, height);
-    l.arm_hit_right = clipTo({l.shoulder_right.x, l.shoulder_right.y - reach, reach, 2 * reach}, width, height);
+    if (l.portrait) {
+        l.body_area = {0, 0, width, area_h};
+        l.card      = {margin, area_h + 8, width - 2 * margin, usable - area_h - 8 - margin};
+    } else {
+        // The card starts clear of the right hand in any resting pose (arm up
+        // to ~40 degrees); a raised arm may pass under a shown card.
+        const int32_t rest_reach = static_cast<int32_t>(static_cast<float>(l.arm_length) * 0.65f);
+        const int32_t card_x     = l.shoulder_right.x + rest_reach + l.arm_width / 2 + margin;
+        l.body_area = {0, 0, card_x, usable};
+        l.card      = {card_x, margin, width - card_x - margin, usable - 2 * margin};
+    }
     return l;
+}
+
+bool cardFits(const Rect& card, size_t title_bytes, size_t text_bytes)
+{
+    // Montserrat 24: ~13 px average advance, ~30 px per line with spacing.
+    constexpr int32_t kCharW = 13, kLineH = 30, kPad = 20, kTitleGap = 12;
+    const int32_t cols  = (card.w - 2 * kPad) / kCharW;
+    int32_t lines       = (card.h - 2 * kPad) / kLineH;
+    if (title_bytes > 0) {
+        lines -= 1 + (static_cast<int32_t>(title_bytes) / std::max<int32_t>(cols, 1)) + kTitleGap / kLineH;
+    }
+    if (cols <= 0 || lines <= 0) {
+        return false;
+    }
+    // 75 %: word wrapping wastes line ends, and UTF-8 is not one byte per glyph.
+    return static_cast<int64_t>(text_bytes) * 4 <= static_cast<int64_t>(cols) * lines * 3;
 }
 
 Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left)
@@ -75,9 +109,10 @@ Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left)
     return {left ? shoulder.x - ix : shoulder.x + ix, shoulder.y + iy};
 }
 
-Region hitTest(const BodyLayout& l, int32_t x, int32_t y, bool card_visible)
+Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, float arm_left_deg,
+               float arm_right_deg)
 {
-    if (card_visible && l.card.contains(x, y)) {
+    if (card && card->contains(x, y)) {
         return Region::Card;
     }
     // The heart is small and the thing people aim for: accept a generous circle.
@@ -90,10 +125,13 @@ Region hitTest(const BodyLayout& l, int32_t x, int32_t y, bool card_visible)
     if (l.torso.contains(x, y)) {
         return Region::Torso;
     }
-    if (l.arm_hit_left.contains(x, y)) {
+    // Fingers are wide and arms move: accept one arm width around the drawn line.
+    const float r2 = static_cast<float>(l.arm_width) * static_cast<float>(l.arm_width);
+    const Point p{x, y};
+    if (distSq(p, l.shoulder_left, armEnd(l.shoulder_left, arm_left_deg, l.arm_length, true)) <= r2) {
         return Region::ArmLeft;
     }
-    if (l.arm_hit_right.contains(x, y)) {
+    if (distSq(p, l.shoulder_right, armEnd(l.shoulder_right, arm_right_deg, l.arm_length, false)) <= r2) {
         return Region::ArmRight;
     }
     return Region::None;

@@ -10,8 +10,9 @@
 
 class CardView {
 public:
-    void create(lv_obj_t* screen, const body::BodyLayout& layout);
-    void show(const char* title, const char* text);
+    void create(lv_obj_t* screen);
+    // Show in `where`: layout.card beside the body, or layout.card_full.
+    void show(const char* title, const char* text, const body::Rect& where);
     void hide();
 
 private:

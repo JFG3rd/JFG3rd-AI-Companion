@@ -46,7 +46,7 @@ private:
     struct InputEvent {
         enum class Kind : uint8_t { Touch, Key } kind;
         uint8_t a;  // Touch: proto::TouchGesture   Key: proto::ButtonKey
-        uint8_t b;  // Touch: body::Region          Key: proto::ButtonAction
+        uint8_t b;  // Touch: unused (hit-tested in the app task)   Key: proto::ButtonAction
         int16_t x;
         int16_t y;
     };
@@ -61,6 +61,8 @@ private:
         char card_id[proto::kCardIdLen] = "";
         bool privacy       = false;
         float fps          = 0.0f;
+        float frame_ms_avg = 0.0f;
+        float frame_ms_max = 0.0f;
         uint16_t rotation  = 0;
         uint32_t free_heap = 0;
         uint32_t free_psram = 0;
@@ -96,7 +98,9 @@ private:
 
     // --- other tasks ---
     static void onScreenEvent(lv_event_t* e);   // LVGL task
-    static void onRenderReady(lv_event_t* e);   // LVGL task
+    static void onRefrStart(lv_event_t* e);     // LVGL task
+    static void onRenderStart(lv_event_t* e);   // LVGL task
+    static void onRefrReady(lv_event_t* e);     // LVGL task
     static void onTalkClick(void* ctx);         // button timer task
     static void onPrivacyClick(void* ctx);
     static void onPrivacyLong(void* ctx);
@@ -146,17 +150,27 @@ private:
     bool _privacy = false;
     proto::DisplayCard _card_content;
     bool _card_dirty = false;                  // card shown or hidden since the last frame
-    std::atomic<bool> _card_visible{false};    // read by the LVGL task for hit-testing
+    bool _card_full  = false;                  // the shown card needed the whole screen
     body::LinkState _link_state = body::LinkState::Offline;
     char _net_line[96] = "";
     body::LinkState _led_state  = body::LinkState::Offline;
     bool _led_privacy = false;
     bool _leds_valid  = false;
 
-    // fps: frames counted in the LVGL task, turned into a rate once a second
+    // fps: frames counted in the LVGL task, turned into a rate once a second.
+    // A frame is a refresh cycle that drew something; its time runs from the
+    // start of the refresh to the end of the flush, so 1000 / avg is the
+    // frame rate the display could sustain if every frame changed.
     std::atomic<uint32_t> _frames{0};
+    std::atomic<uint32_t> _frame_us_sum{0};
+    std::atomic<uint32_t> _frame_us_max{0};
+    int64_t _refr_t0_us  = 0;      // LVGL task only
+    bool _refr_rendered  = false;  // LVGL task only
     uint32_t _fps_window_ms = 0;
     float _fps = 0.0f;
+    float _frame_ms_avg = 0.0f;
+    float _frame_ms_max = 0.0f;
+    uint32_t _perf_log_ms = 0;
 
     RateLimiter _render_rate{0.0f};
     RateLimiter _status_rate{0.0f};

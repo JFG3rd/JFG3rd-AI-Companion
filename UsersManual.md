@@ -200,7 +200,8 @@ If the board keeps rebooting into "waiting for download", press its RST button.
 
 **Wi-Fi (first boot).** The body has no Wi-Fi settings in its build. With no saved network it opens
 its own access point, `StackChan-Body-XXXX`, and shows the network name and password on screen. Join it
-from a phone or laptop; the setup page opens by itself (otherwise go to `http://192.168.4.1/`). Pick
+from a phone or laptop; the setup page opens by itself (otherwise go to `http://192.168.4.1/`).
+The password only uses 0–9 and A–F: a round character is always the digit zero, never the letter O. Pick
 your network and save: the body restarts and joins it. It remembers up to 8 networks and falls back to
 the access point when none is in range.
 
@@ -211,12 +212,16 @@ log and the status bar). It shows the status and lets you set:
 - the **rotation** (0/90/180/270; applied after a restart);
 - the **brightness** and whether the status bar is shown.
 
+**Screen.** The body sits top left, under the head; short info cards appear to its right. A long
+text takes the whole screen and the body comes back when the card is cleared or expires. The status
+bar along the bottom shows Wi-Fi, the Pi link and its round trip, privacy and the frame rate.
+
 **Keycaps.**
 
 | Key | Click | Hold |
 |---|---|---|
 | Key 1 (Talk) | "talk" event to the Pi | 2 s: restart the body |
-| Key 2 (Privacy) | privacy on/off (Key 2 LED red while on) | reported to the Pi |
+| Key 2 (Privacy) | privacy on/off (Key 2 LED red while on); kept across restarts | reported to the Pi |
 
 LED colours: green = connected to the Pi, amber = joining Wi-Fi or looking for the Pi, blue = setup
 access point, dim white = no network.

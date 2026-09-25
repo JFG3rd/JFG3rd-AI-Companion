@@ -12,7 +12,7 @@ pio run -e esp32-p4-evboard                                   # v1.5.2 board (re
 pio run -e esp32-p4x-evboard -t upload --upload-port <port>   # ALWAYS name the port: the head is on USB too
 pio device monitor -e esp32-p4x-evboard --port <port>
 pio test -e native                                            # lib/BodyModel + protocol ordering, no hardware
-python3 tools/list_p4_ports.py                                # which USB port is which board
+python3 tools/list_p4_ports.py                                # which USB port is which board (resets each board it probes)
 ```
 
 - **PlatformIO Core must be 6.1.x** (6.1.19 installed on 2026-09-25). Core 6.2.0 ships SCons 4.11.1 while
@@ -35,7 +35,8 @@ python3 tools/list_p4_ports.py                                # which USB port i
 - `src/PiLink` — `esp_websocket_client` in its own task, ring buffers both ways, its own backoff
   (client auto-reconnect disabled). Also polls RSSI, because that is an RPC to the C6 that may block.
 - `lib/BodyModel` — pure C++ (native tests): mood → pose with easing, heartbeat and breathing
-  (`BodyModel`), layout and hit-testing for both orientations (`BodyLayout`), card lifetime
+  (`BodyModel`), the fixed layout (body top left under the head, cards beside it or full screen)
+  and pose-aware hit-testing for both orientations (`BodyLayout`), card lifetime
   (`CardModel`), LED colours (`StatusLeds`).
 - `src/BodyView`, `CardView`, `StatusOverlay` — LVGL drawing; call only with the LVGL lock held.
 - `components/` — `net_mgr` (Wi-Fi, setup AP, mDNS, SNTP), `display_hw` (panel, touch, LVGL port),

@@ -393,7 +393,7 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 1. **Flash and boot:** `pio run -d p4-body-firmware -e esp32-p4x-evboard -t upload --upload-port <p4-port>`,
    then `pio device monitor -d p4-body-firmware -e esp32-p4x-evboard --port <p4-port>`. Expect
    `StackChan body display 0.1.0 starting`, 32 MB PSRAM and 16 MB flash in the boot log.
-2. **Display:** the body (torso, arms, heart) and the status bar appear; backlight on. Try rotation 0 and 90
+2. **Display:** the body (torso, arms, heart) top left and the status bar along the bottom appear; backlight on. Try rotation 0 and 90
    (device console → restart) and decide the orientation.
 3. **Touch:** tapping the heart, torso and each arm logs the right region, in the chosen rotation.
 4. **Animation without network:** the heart beats and the body breathes at ≥ 30 fps (status bar).
@@ -415,6 +415,15 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 |---|---|---|
 | 2026-09-25 | v1.5.2 identification (read-only boot log) | Chip rev v1.3, 32 MB PSRAM OK, 16 MB flash, C6 slave matches (no "Version mismatch"). Not the body board. |
 | 2026-09-25 | Firmware builds | ✅ Both envs build (`esp32-p4x-evboard`, `esp32-p4-evboard`); 25 native BodyModel tests pass. Nothing flashed yet. |
+| 2026-09-25 | Step 0: P4X identified | ✅ VERIFIED. `/dev/cu.usbmodem2101`, ESP32-P4 rev v3.2, MAC `e8:f6:0a:e7:6f:cb`. C6 identified as esp32c6 in SDIO streaming mode, **no "Version mismatch"**. The head was on `/dev/cu.usbmodem1101`. |
+| 2026-09-25 | Step 1: flash and boot | ✅ VERIFIED. esptool upload with the revision check passing. Boot: 32 MB PSRAM at 200 MHz (memory test OK), GD flash in DIO mode, app 0.1.0, GT911 at 0x5D, both keycaps up. The only error is the expected `swap_xy is not supported by this panel`. |
+| 2026-09-25 | Step 4: animation cost | ✅ VERIFIED in landscape (rotation 0): 4 ms per frame at rest, 6–10 ms while the arms move, 21 ms worst, i.e. well above 30 fps. The frames/s figure counts only frames that changed (~10/s at rest). Portrait not yet measured. |
+| 2026-09-25 | Step 5: Wi-Fi and console | ✅ VERIFIED. Joins `Cudy-DCFD` in ~0.6 s after the C6 is up, reusing SpectraLab's saved networks and static IP (192.168.10.10) from NVS. The console answers at the IP and at `stackchan-body-6fcb.local`. |
+| 2026-09-25 | Steps 6–8: Pi link, emotion, card | ✅ VERIFIED against `companion` running on the Mac (the Pi's companion was not running): session in seconds, RTT 20–130 ms, `emotion` moves the body on the next frame, `body show` acked and shown (`screen: card`), `body clear` acked. |
+| 2026-09-25 | Step 11: resilience | ✅ VERIFIED with the Mac companion stopped for 20 s: backoff 0.5 → 1 → 2 → 4 → 8 → 10 s, rendering continued, reconnect and new session when it came back. Head in parallel not yet tested. |
+| 2026-09-25 | Observation: AP fallback after an esptool probe | Once, after `list_p4_ports.py` reset the board through esptool, the body did not rejoin the router and opened its setup AP; a normal reset joined at once. Cause not captured. Avoid probing a running body; if it happens, press RST. The setup password contains the **digit 0**, never the letter O. |
+| 2026-09-25 | Steps 3, 9, 10: touch, touch to the Pi, keys | ✅ VERIFIED. Taps, long presses and swipes arrive on the Pi with the right region (heart, torso, arms, none); Talk clicks and Privacy clicks/long presses arrive; holding Talk 2 s restarts the body and it is back in session ~5 s later. Found and fixed: the old box hit test called empty space right of the body `arm_right`; privacy did not survive a restart (now stored in NVS). |
+| 2026-09-25 | Layout changes after the first look | Status bar moved to the bottom; the screen-right arm stopped short of its hand (the line object clipped its round end; fixed). Body now fixed top left under the head, thinner, neck at the top edge; cards to its right; long texts full screen with the body hidden. Frame times with the new layout: 3.6–7.5 ms average, 14 ms worst. |
 
 ## Warnings
 

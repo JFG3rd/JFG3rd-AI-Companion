@@ -45,8 +45,8 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_style_bg_opa(_bar, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(_bar, lv_color_hex(0x181E26), 0);
     lv_obj_set_style_pad_hor(_bar, 12, 0);
-    lv_obj_remove_flag(_bar, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(_bar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(_bar, false);
+    lv_obj_set_scrollable(_bar, false);
 
     _left = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
     lv_obj_set_width(_left, l.status.w * 55 / 100);
@@ -66,35 +66,36 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_style_border_width(_setup, 2, 0);
     lv_obj_set_style_border_color(_setup, lv_color_hex(0x3C78FF), 0);
     lv_obj_set_style_pad_all(_setup, 20, 0);
-    lv_obj_remove_flag(_setup, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(_setup, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_clickable(_setup, false);
+    lv_obj_set_scrollable(_setup, false);
     _setup_text = makeLabel(_setup, &lv_font_montserrat_16, 0xFFFFFF);
     lv_obj_set_width(_setup_text, LV_PCT(100));
     lv_label_set_long_mode(_setup_text, LV_LABEL_LONG_WRAP);
-    lv_obj_add_flag(_setup, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(_setup, true);
 }
 
 void StatusOverlay::update(const StatusInfo& s)
 {
     const bool setup = s.link == body::LinkState::SetupAp;
     if (setup) {
-        char text[256];
+        char text[320];
         std::snprintf(text, sizeof(text),
                       LV_SYMBOL_WIFI " Wi-Fi setup\n\n"
                       "Join the network shown below from a phone or laptop, then open "
-                      "http://192.168.4.1/ and choose your Wi-Fi.\n\n%s",
+                      "http://192.168.4.1/ and choose your Wi-Fi.\n\n%s\n\n"
+                      "The password uses only 0-9 and A-F: every round character is the digit zero.",
                       s.net_line);
         setText(_setup_text, text);
-        lv_obj_remove_flag(_setup, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(_setup, false);
     } else {
-        lv_obj_add_flag(_setup, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(_setup, true);
     }
 
     if (!s.show_bar && !setup) {
-        lv_obj_add_flag(_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(_bar, true);
         return;
     }
-    lv_obj_remove_flag(_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(_bar, false);
     if (_bar_setup != static_cast<int>(setup)) {
         _bar_setup = static_cast<int>(setup);
         lv_obj_set_style_bg_color(_bar, lv_color_hex(setup ? 0x10264A : 0x181E26), 0);
