@@ -27,6 +27,7 @@
 #include "CardModel.h"
 #include "CardView.h"
 #include "PiLink.h"
+#include "RadarBridge.h"
 #include "Protocol.h"
 #include "RateLimiter.h"
 #include "StatusLeds.h"
@@ -111,6 +112,7 @@ private:
 
     // Devices and subsystems
     PiLink _link;
+    RadarBridge _radar;
     body::BodyModel _model;
     body::CardModel _card;
     body::BodyLayout _layout;

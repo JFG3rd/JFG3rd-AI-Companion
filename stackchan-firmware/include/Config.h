@@ -18,7 +18,12 @@ namespace config {
 constexpr const char* FIRMWARE_VERSION = "0.1.0";
 constexpr const char* DEVICE_ID_PREFIX = "stackchan";  // + last 3 MAC bytes
 
-// ------------------------------------------------------------------ LD2450 radar on PORT.C
+// ------------------------------------------------------------------ LD2450 radar
+// Two supported wirings; the firmware listens to both, nothing to configure:
+//   without the body display: the radar on PORT.C (the UART values below);
+//   with the ESP32-P4X body display: the radar on the P4X J1 header, frames
+//   forwarded over UDP (shared/firmware/RadarLink; ports there). This keeps the
+//   radar cable out of the servo joints.
 // M5Stack CoreS3 docs: PORT.C = G17 (TX, yellow wire), G18 (RX, white wire), 5 V.
 // NOTE: an earlier project brief had RX/TX reversed. These values are authoritative.
 constexpr int RADAR_UART_NUM             = 2;       // UART controller; UART1 is the BSP servo bus

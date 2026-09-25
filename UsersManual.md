@@ -18,7 +18,8 @@ flashed yet. Its bring-up checklist is in `HARDWARE.md` (Body display bring-up c
 
 Not yet completed:
 
-- LD2450 wiring and radar data validation.
+- Radar geometry (left/right sign) and multi-target checks. The LD2450 itself runs: wired to the body
+  display, forwarded to the head.
 - Servo direction and motion checks.
 - Radar target geometry and tracking.
 - Persistent Wi-Fi provisioning from the web portal.
@@ -236,7 +237,9 @@ Do these in order:
 2. Confirm the display is stable and the boot log has no assertion or reset loop.
 3. Confirm Wi-Fi and open the device portal.
 4. Start the Pi backend and confirm `Pi link: Connected`.
-5. With power off, wire the LD2450 using the mapping in `HARDWARE.md`.
+5. With power off, wire the LD2450 using the mapping in `HARDWARE.md`: to the body display's J1 header if you
+   have one (recommended: no cable through the head's joints), otherwise to the head's PORT.C. The head finds
+   the radar either way.
 6. Power the radar and check for `RADAR OK` and rising valid-frame counts.
 7. Test servo direction with `head` commands while keeping fingers clear.
 8. Test `look`, `auto`, `selftest`, and link recovery.

@@ -38,9 +38,11 @@
 │  (M3: FaceEngine · ExpressionMixer · BlinkEngine     │   │  keycaps: Talk, Privacy (+ status LEDs)     │
 │   · IdleBehaviour; M7: Gestures)                     │   │  Wi-Fi via on-board ESP32-C6 (SDIO)         │
 │  BSP motion_task (50 Hz) ─► SCS0009 servos           │   │  device console (setup AP, settings)        │
-└───────────────────────┬──────────────────────────────┘   └─────────────────────────────────────────────┘
-                        ▲ UART2 256000 8N1 (PORT.C: G18 RX, G17 TX)
-                 HLK-LD2450 radar (3 targets, ~10 frames/s)
+└───────────────────────┬──────────────────────────────┘   └────────────┬────────────────────────────────┘
+                        ▲ UART2 (PORT.C)                                ▲ UART1 (J1: GPIO4/5); every frame forwarded
+                        │                                               │ to the head over UDP (RadarLink, not the Pi)
+                 LD2450 radar, without a body display            LD2450 radar, with the body display
+            (the radar is wired to one device; the head reads both sources and uses whichever delivers)
 ```
 
 Both devices use the same WebSocket path and protocol; the `role` in `hello` tells them apart (see
@@ -61,8 +63,9 @@ about the head, or the other way round, goes through the Pi.
 
 | Module | Kind | Responsibility |
 |---|---|---|
-| `lib/LD2450` | pure C++ | Byte-stream frame parser, sign-magnitude decoding, stats; radar health, frame rate, provisional target choice |
-| `lib/RadarTracker` | Arduino | Owns the `RadarSerial` binding; drains the UART without blocking and publishes a `RadarSnapshot` |
+| `shared/firmware/LD2450` | pure C++ | Byte-stream frame parser, sign-magnitude decoding, stats; radar health, frame rate, provisional target choice. Shared with the body firmware |
+| `shared/firmware/RadarLink` | pure C++ | The body → head UDP radar link: frame datagram, subscribe message, sequence tracking, subscription expiry |
+| `lib/RadarTracker` | Arduino | Two sources at once: the PORT.C UART and RadarLink datagrams from the body display, each with its own parser; the one delivering frames is used (the UART wins). Publishes a `RadarSnapshot` |
 | `shared/firmware/Protocol` | pure C++ | Protocol v1 encode/decode (ArduinoJson), with unknown-type tolerance. Shared with the body firmware (`lib_extra_dirs`) |
 | `lib/GazeController` | pure C++ | Gaze target → motion. M1 placeholder: head only. M2: eyes first, head follows |
 | `lib/MotionController` | pure C++ | **Single writer of head targets.** `MotionOwner`, soft limits, dead zone, rate limit, self-test |
@@ -136,6 +139,7 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 | `lib/BodyModel` | pure C++ | `BodyModel`: emotion + intensity → pose (arm angles, heart rate and colour, breathing, glow) with easing; `BodyLayout`: geometry and touch hit-testing for landscape and portrait; `CardModel`: card lifetime; `StatusLeds`: keycap colours. Native-tested |
 | `shared/firmware/Protocol`, `Timing` | pure C++ | Same library as the head |
 | `src/PiLink` | FreeRTOS | `esp_websocket_client` in its own task: ring buffers, backoff, keepalive, RSSI polling |
+| `src/RadarBridge` | FreeRTOS | Optional LD2450 on UART1 (J1 GPIO4/5): checks frames with the shared parser and forwards them to the subscribed head over UDP |
 | `src/App` | app | The non-blocking tick: link, messages, keys, touches, model, render, telemetry |
 | `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | Torso, arms, heart; the text card (beside the body or full screen); bottom status bar and setup panel |
 | `components/net_mgr` | from SpectraLab | Wi-Fi via the C6 (ESP-Hosted), known-network list, setup AP + captive DNS, mDNS, SNTP |
@@ -147,6 +151,7 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 |---|---|---|---|
 | `app` task, prio 3 | 1 | `App::tick` every 5 ms: render at 30 Hz, `body_state` 1 Hz, ping 0.5 Hz | Takes the LVGL lock with a 10 ms timeout: a busy UI costs a frame, never a stall |
 | `pi_link` task, prio 3 | 0 | Connect/backoff, TX drain, RSSI | Socket and C6 RPC calls may block; the app never makes them |
+| `radar` task, prio 5 | 0 | UART read (20 ms timeout) → parser → UDP to the head; subscribe handling | Above the app, so a frame leaves within ~20 ms |
 | `esp_websocket_client` task | any | RX frames → reassembly → RX ring | Library-owned |
 | LVGL port task, prio 4 | any | Drawing, touch read; touch events → app queue | Above the app so rendering is never starved |
 | button timer task | any | Keycap events → app queue; the restart hold | Must never block |
@@ -187,7 +192,7 @@ event loop.
 
 ## Data flows
 
-1. **Reflex loop (StackChan only).** LD2450 → UART → `LD2450Parser` → `RadarTracker` → (M2: target selection) → `GazeController` → `MotionController` → BSP motion task → servos. It never leaves the ESP32.
+1. **Reflex loop (on the StackChan).** LD2450 → UART → `LD2450Parser` → `RadarTracker` → (M2: target selection) → `GazeController` → `MotionController` → BSP motion task → servos. With the body display the radar is wired to the P4X, which forwards each raw frame over one UDP hop straight to the head (no Pi, measured 0 loss); everything from `LD2450Parser` on is unchanged and runs on the head.
 2. **Awareness (StackChan → Pi).** A `RadarSnapshot` is summarized into `presence` at 5 / 1 Hz, with `state` and `diag` at 1 Hz. The Pi keeps a `TargetState` for high-level decisions such as "someone arrived" or "who am I talking to".
 3. **Intent (Pi → StackChan).** Commands (`look`, `head`, `auto`, `selftest`; later `emotion`, `gesture`, `speech`, `mouth`) carry a `request_id` when the Pi needs an `ack`.
 4. **Conversation (Pi, M4–7), fully overlapped:**
@@ -290,7 +295,7 @@ camera captures an image.
 
 ## Audio routing
 
-Audio is configurable (`audio.input` / `audio.output`: `pi` | `stackchan`). See HARDWARE.md for the three options. Lip-sync always uses a
+Audio is configurable (`audio.input` / `audio.output`: `pi` | `stackchan`; planned for M4: `body`, streaming TTS to the body display's 3 W speaker, the user's preferred voice output). See HARDWARE.md for the three options. Lip-sync always uses a
 mouth amplitude or viseme stream to the StackChan, or local playback analysis when audio plays on the StackChan.
 
 ## Physical interconnects
@@ -302,14 +307,15 @@ cables latch (important on a moving head), and the colour convention is the same
 
 | Link | Port | Cable |
 |---|---|---|
-| LD2450 radar (fixed base) → StackChan head | PORT.C, UART G17/G18 | [Grove - 4 pin Male Jumper to Grove 4 pin Conversion Cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) into the radar's supplied Dupont cable |
+| LD2450 radar (fixed base) → body display (with the P4X) | J1 header: 5V, GND, GPIO4/5 | the radar's supplied Dupont cable, directly |
+| LD2450 radar (fixed base) → StackChan head (without the P4X) | PORT.C, UART G17/G18 | [Grove - 4 pin Male Jumper to Grove 4 pin Conversion Cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) into the radar's supplied Dupont cable |
 | Future Grove sensors | PORT.A / PORT.B | [Grove Universal 4 Pin Buckled Cable](https://www.seeedstudio.com/Grove-Universal-4-Pin-Buckled-20cm-Cable-5-PCs-pack.html) (20 / 30 / 50 cm) |
 | StackChan ↔ Raspberry Pi 5 | none (Wi-Fi) | no cable; WebSocket over the LAN |
 | Body display (ESP32-P4X) ↔ Raspberry Pi 5 | none (Wi-Fi via the on-board C6) | no cable; the same WebSocket path, `role: "body"`. Power: its own 5 V USB, plus one for the LCD |
 | Keycaps → body display | J1 header, 3V3 only | Grove to jumper; pins in [HARDWARE.md](HARDWARE.md#keycaps-seeed-grove-mech-keycap--2) |
 
 Exact pin mapping, cable routing across the servo joints and the radar's non-standard wire colours
-are in [HARDWARE.md](HARDWARE.md#ld2450-connection-portc).
+are in [HARDWARE.md](HARDWARE.md#ld2450-connection-two-options).
 
 ## Extensibility (later, not now)
 

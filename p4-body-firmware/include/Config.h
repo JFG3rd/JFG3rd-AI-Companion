@@ -25,6 +25,23 @@ constexpr size_t PI_TX_RING_BYTES       = 8192;
 constexpr size_t PI_RX_RING_BYTES       = 8192;
 constexpr uint32_t LINK_PING_INTERVAL_MS = 2000;         // protocol ping for the RTT shown on screen
 
+// ------------------------------------------------------------------ LD2450 radar (optional)
+// With the body display the radar is wired here instead of the head (no cable
+// through the servo joints); RadarBridge forwards its frames to the head over
+// UDP. J1 header: 5V = pin 4, GND = pin 20, pin 18 = GPIO4 (P4 RX <- radar TX),
+// pin 16 = GPIO5 (P4 TX -> radar RX). GPIO4/5 are the external-JTAG pins, free
+// because this board is debugged over USB. Nothing connected = nothing sent.
+constexpr int RADAR_UART_NUM            = 1;
+constexpr int RADAR_RX_PIN              = 4;
+constexpr int RADAR_TX_PIN              = 5;
+constexpr uint32_t RADAR_BAUD           = 256000;  // 8N1
+constexpr int RADAR_RX_BUFFER_BYTES     = 2048;
+constexpr uint32_t RADAR_STALE_MS       = 500;
+constexpr uint32_t RADAR_LOG_INTERVAL_MS = 10000;
+constexpr uint32_t RADAR_TASK_STACK     = 4096;
+constexpr unsigned RADAR_TASK_PRIORITY  = 5;   // above the app: a frame is forwarded within ~20 ms
+constexpr int RADAR_TASK_CORE           = 0;
+
 // ------------------------------------------------------------------ loop rates (Hz)
 constexpr float RENDER_RATE_HZ      = 30.0f;  // body animation; bring-up target >= 30 fps
 constexpr float STATUS_RATE_HZ      = 4.0f;   // status bar text

@@ -16,7 +16,7 @@ Implementations:
 
 | Role | Device | Embodies |
 |---|---|---|
-| `head` | M5Stack StackChan (CoreS3) | Face, gaze, head motion; the LD2450 radar is wired to it |
+| `head` | M5Stack StackChan (CoreS3) | Face, gaze, head motion; radar processing (the LD2450 is wired to the head, or to the body, which forwards its frames) |
 | `body` | ESP32-P4X-Function-EV-Board with a 7" display | Body animation, information cards, two keycaps (talk, privacy) |
 
 Every device connects to the **same** URL and announces its role in `hello`. A `hello` **without** a
@@ -222,6 +222,26 @@ Start the non-blocking servo self-test: small, slow moves around neutral, run as
 ### `get_diag`
 Request an immediate `diag` (with `request_id`).
 
+## Device-to-device: radar link (UDP, not the Pi)
+
+When the LD2450 is wired to the body display, the body forwards its frames straight to the head, so the reflex
+loop never goes through the Pi. Binary UDP on the LAN, implemented in
+[`shared/firmware/RadarLink`](shared/firmware/RadarLink) and tested by `pio test -d stackchan-firmware -e native -f test_radar_link`.
+
+| Datagram | Direction | Layout | When |
+|---|---|---|---|
+| subscribe | head → body, **subnet broadcast** to UDP 8766 | `"LDSB"` · port u16 LE · id length u8 · device id (≤ 23 bytes) | every 2 s while the head has Wi-Fi |
+| frame | body → head, **unicast** to the subscribed port (8767) | `"LD24"` · sequence u32 LE · the 30-byte LD2450 frame, unchanged | every valid radar frame (~11 Hz), while a subscribe is less than 6 s old |
+
+- The body sends only to the head that subscribed last, and stops 6 s after the last subscribe (head gone).
+- The head checks the tag, the size and the LD2450 header/footer, then feeds the frame to the same parser it
+  uses for a radar on its own UART. Sequence numbers give lost and late counts (late datagrams are dropped;
+  a jump back of more than 16 means the body restarted).
+- Without a body display nobody answers the subscribe, and the head uses its UART. If both deliver, the
+  head's own UART wins.
+- Nothing here is authenticated: it is LAN-only, like the rest of the system. A forged frame could at most
+  move the head's gaze.
+
 ## Pi → every device
 
 ### `emotion`
@@ -327,7 +347,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | `display_show` cards | Pi → body | 6 / 11 | `weather`, `image` (by URL from the Pi), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` | Pi → SC | 5 | Mouth amplitude / viseme stream for lip-sync |
-| `audio_*` | both | 5 | Audio streaming, only if the audio routing puts the mic or speaker on the StackChan |
+| `audio_*` | head, body | 4–5 | Audio streaming when the routing puts the mic or speaker on a device; preferred: TTS to the body's speaker (binary frames, not the 1 KB JSON limit) |
 | raw radar mode | SC → Pi | later | Optional per-frame radar dump for diagnostics |
 
 ## Changing the protocol

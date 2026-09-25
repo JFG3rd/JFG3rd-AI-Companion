@@ -69,6 +69,7 @@ void App::begin()
     _view.begin(M5.Display, config::RADAR_PLOT_RANGE_MM);
 
     RadarSerialConfig rc;
+    rc.device_id          = _device_id;  // network source: named in the subscribe
     rc.port               = &_radar_port;
     rc.rx_pin             = config::RADAR_RX_PIN;
     rc.tx_pin             = config::RADAR_TX_PIN;
@@ -386,6 +387,12 @@ void App::logRadar(uint32_t now)
                  r.frame_rate_hz, (unsigned long)r.bytes_received, (unsigned long)r.valid_frames,
                  (unsigned long)r.invalid_frames, (unsigned long)r.resync_count,
                  r.last_frame_age_ms == UINT32_MAX ? -1L : (long)r.last_frame_age_ms);
+    }
+    const radarlink::SeqTracker& l = _radar.link();
+    if (l.received() > 0) {
+        ESP_LOGI(TAG, "radar source %s; body link from %s: packets=%lu lost=%lu late=%lu body_restarts=%lu",
+                 toString(s.source), _radar.sender().toString().c_str(), (unsigned long)l.received(),
+                 (unsigned long)l.lost(), (unsigned long)l.late(), (unsigned long)l.restarts());
     }
 }
 

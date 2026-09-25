@@ -86,6 +86,7 @@ void App::begin()
     initSettings();
     initDisplay();  // non-fatal: the body still talks to the Pi without a screen
     initKeys();     // non-fatal: no keycaps fitted is fine
+    _radar.begin(); // non-fatal: no radar wired here is fine (it may be on the head)
     initNetwork();  // non-fatal: the body animates without a network
 
     // Everything is up: accept this image (no-op until OTA rollback is enabled).
@@ -716,6 +717,15 @@ size_t App::webStatus(char* buf, size_t cap)
     doc["ws_connects"]  = s.link.connects;
     doc["tx_dropped"]   = s.link.tx_dropped;
     doc["rx_dropped"]   = s.link.rx_dropped;
+    const RadarBridgeStatus rs = app._radar.status();
+    JsonObject radar   = doc["radar"].to<JsonObject>();
+    radar["status"]    = ld2450::toString(rs.status);
+    radar["hz"]        = static_cast<int>(rs.frame_rate_hz * 10.0f + 0.5f) / 10.0;
+    radar["valid"]     = rs.stats.valid_frames;
+    radar["invalid"]   = rs.stats.invalid_frames;
+    radar["head"]      = rs.head_subscribed ? rs.head_id : "";
+    radar["head_ip"]   = rs.head_subscribed ? rs.head_ip : "";
+    radar["sent"]      = rs.sent;
     if (app._net_ok) {
         char url[48];
         std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());

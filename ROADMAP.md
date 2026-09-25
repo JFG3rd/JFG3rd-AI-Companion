@@ -21,7 +21,7 @@ on real hardware.
 - [x] Simulated StackChan for development without hardware
 - [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit
 - [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified
-- [ ] LD2450 wiring and radar data verified
+- [x] LD2450 wiring and radar data verified (2026-09-25, wired to the body display and forwarded to the head over UDP; the PORT.C option stays supported)
 
 ## Milestone 1.1: StackChan device console
 
@@ -47,7 +47,7 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 - [x] **Slice C, `p4-body-firmware/`:** ESP-IDF skeleton from SpectraLab-P4 (Wi-Fi via the C6, display, touch, keycaps, device console), Pi link, BodyModel, body view, text cards, status overlay. Builds for both boards; 25 native tests; not yet on hardware
 - [ ] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md): flashing, Wi-Fi, Pi link, emotions, cards, touch, keys and resilience verified (against a companion on the Mac); layout reworked after the first look. portrait and landscape both supported (a console setting, following the 3D model); LEDs verified. Still open: running against the real Pi with the head
 - Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)
-- Later: weather/image/diagram cards, body gestures, P4 camera (shares I2C pads with touch), P4 speaker/mic as an audio route
+- Later: weather/image/diagram cards, body gestures, P4 camera (shares I2C pads with touch), P4 mic as an audio route. The P4 speaker as the voice output is planned in Milestone 4
 
 ## Milestone 2: Spatial attention and radar tracking
 
@@ -83,7 +83,7 @@ Goal: StackChan appears to watch and follow a person naturally using radar alone
 
 ## Milestone 4: Raspberry Pi Speech Foundation
 
-- Audio routing abstraction: Pi mic + Pi speaker, StackChan mic + speaker, or mixed
+- Audio routing abstraction: Pi mic + Pi speaker, StackChan mic + speaker, or mixed. **Preferred output candidate (user, 2026-09-25): live-stream answers from the Pi to the body display's speaker** (ES8311 codec + 3 W NS4150B amp on the P4 board, speaker already connected); `audio.output: body`
 - Capture, VAD, speech start/end, silence thresholds, noise handling
 - Low-latency STT with partial transcripts and latency marks
 - Listening / hearing / processing states pushed to StackChan immediately

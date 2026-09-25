@@ -83,6 +83,7 @@ bool LD2450Parser::step(uint8_t b)
     // Full frame buffered: validate the footer.
     if (_buf[kFrameSize - 2] == kFooter[0] && _buf[kFrameSize - 1] == kFooter[1]) {
         decodeInto(_last);
+        std::memcpy(_last_raw, _buf, kFrameSize);
         ++_stats.valid_frames;
         _len = 0;
         return true;

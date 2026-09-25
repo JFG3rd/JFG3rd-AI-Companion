@@ -9,6 +9,7 @@ idf_component_register(
         "BodyView.cpp"
         "CardView.cpp"
         "StatusOverlay.cpp"
+        "RadarBridge.cpp"
     INCLUDE_DIRS
         "."
         "../include"
@@ -24,6 +25,8 @@ idf_component_register(
         nvs_flash
         app_update
         heap
+        esp_driver_uart
+        lwip
         display_hw
         net_mgr
         panel_button

@@ -59,6 +59,9 @@ public:
     size_t feed(const uint8_t* data, size_t len);
 
     const Frame& lastFrame() const { return _last; }
+    // The 30 bytes of the last valid frame, exactly as received (header and
+    // footer included). The body display forwards these to the head.
+    const uint8_t* lastRawFrame() const { return _last_raw; }
     const ParserStats& stats() const { return _stats; }
     void reset();
 
@@ -72,6 +75,7 @@ private:
     size_t _len    = 0;
     bool _hunting  = false;  // true while discarding bytes looking for a header
     Frame _last;
+    uint8_t _last_raw[kFrameSize] = {};
     ParserStats _stats;
 };
 

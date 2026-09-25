@@ -51,7 +51,7 @@ This repo combines a compact robot body with a local AI control layer:
 | Part | Notes |
 |---|---|
 | M5Stack StackChan (official body) + CoreS3 | 2 × SCS0009 serial servos (yaw/pitch), display, dual mic, speaker |
-| HLK-LD2450 radar | On CoreS3 **PORT.C**: LD2450 TX → **G18**, LD2450 RX ← **G17**, 5 V, GND. Mounted on the fixed base |
+| HLK-LD2450 radar | Mounted on the fixed base. **With the body display:** on its J1 header (5V, GND, GPIO4 ← TX, GPIO5 → RX), frames forwarded to the head over UDP. **Without:** on CoreS3 **PORT.C** (LD2450 TX → **G18**, RX ← **G17**, 5 V, GND). The head handles both |
 | [Seeed Studio Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) | Connects PORT.C to the radar's supplied cable, no soldering needed |
 | Raspberry Pi 5 | Same Wi-Fi network as the StackChan |
 
@@ -65,6 +65,7 @@ Wiring, pin ownership, power, and servo details are in [HARDWARE.md](HARDWARE.md
 
 ```
 LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄─ reflexes stay local
+   (or LD2450 ─UART─► body display ─UDP─► StackChan: the radar wired to the body, same reflex loop)
                    ▲  presence/state/diag        │ look/head/auto/selftest (later: emotion, gesture, speech)
                    └──────── WebSocket (Wi-Fi) ───┘
                Raspberry Pi 5 (speech, conversation, memory, Claude streaming, TTS, latency logs)

@@ -15,12 +15,20 @@
 | Raspberry Pi 5 | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan and the body over Wi-Fi (WebSocket) |
 | Microphone + speaker | Voice I/O | Location configurable, see [Audio architecture](#microphone--audio-architecture) |
 
-## LD2450 connection (PORT.C)
+## LD2450 connection: two options
 
-The StackChan/CoreS3 design exposes PORT.C on G17/G18 as an expansion
-interface. PORT.C will be used for the LD2450. Physical connector accessibility
-and 5 V power behavior will be verified on the actual unit during hardware
-bring-up.
+The radar sits on the fixed base, facing the user. It can be wired to either device; the head firmware reads
+both sources at once and uses whichever delivers frames, so there is nothing to configure.
+
+| Build | Radar wired to | How the head gets the frames |
+|---|---|---|
+| **Without the body display** | the head's **PORT.C** (G17/G18), as described in this section | directly, UART2 |
+| **With the ESP32-P4X body display** (our unit since 2026-09-25) | the P4X **J1 header**, see [Radar on the body display](#radar-on-the-body-display) | the body forwards every raw frame over UDP (RadarLink); the Pi is not involved |
+
+The body option keeps the radar cable out of the head's servo joints. The rest of this section is the PORT.C
+option.
+
+The StackChan/CoreS3 design exposes PORT.C on G17/G18 as an expansion interface.
 
 ### Where PORT.C is on the StackChan
 
@@ -320,6 +328,7 @@ Milestone 5; the design keeps all three options open:
 | **A** (default) | USB mic on the Pi | Speaker on the Pi | Lowest latency, simplest pipeline, the ESP32 stays free for animation | Voice doesn't come from the robot; separate devices |
 | **B** | StackChan dual mics (ES7210) | StackChan 1 W speaker (AW88298) | Self-contained robot; lip-sync is local | Audio streamed both ways over Wi-Fi: latency, jitter, ESP32 load |
 | **C** | USB mic on the Pi | StackChan speaker | Voice comes from the robot; mic can sit close to the user | TTS audio must be streamed to the ESP32 |
+| **D** (preferred, M4) | USB mic on the Pi, or the StackChan mics | Body display speaker (ES8311 + 3 W NS4150B, already connected) | Louder and fuller than the head's 1 W speaker; the body is always powered; keeps audio load off the head | TTS streamed to the P4 over Wi-Fi; mouth movement then needs a mouth/viseme stream to the head |
 
 For every option, lip-sync on the StackChan is driven by a mouth-amplitude or
 viseme stream (`mouth` message, reserved). In options B and C it can come from
@@ -365,6 +374,23 @@ in the firmware; the boot log must not show "Version mismatch" (per SpectraLab's
   is a setting (device console); it is decided at bring-up by measuring fps in both orientations.
 - Power the P4 board and the LCD adapter (its own USB into adapter J1) from **separate 5 V USB feeds**; one
   multi-port supply is fine. The Pi 5 needs its own 5 V / 5 A supply.
+
+### Radar on the body display
+
+The LD2450's supplied cable ends in 2.54 mm female Dupont plugs, which fit the P4X J1 header directly. **Wire
+it with both P4X USB cables unplugged.** The board labels J1 by GPIO name; all four pins are in the label line
+that starts `5V 5V GND 37 38 22 …` (the same row as the Talk key's `22`):
+
+| LD2450 wire (our cable) | Radar pin | J1 label (pin no.) | Signal |
+|---|---|---|---|
+| black | 5V | `5V` (pin 2 or 4) | 5 V |
+| white | TX | `4` (pin 18) | GPIO4, P4 UART1 RX |
+| red | RX | `5` (pin 16) | GPIO5, P4 UART1 TX |
+| yellow | GND | `GND` right after `4` (pin 20) | ground |
+
+GPIO4/5 are the external-JTAG pins, free because this board is debugged over USB. The body forwards each
+valid frame (38-byte UDP datagram) to the head that subscribed last; see PROTOCOL.md, "Device-to-device: radar
+link". The device console shows the radar status, the rate and the subscribed head.
 
 ### Keycaps (Seeed Grove-Mech Keycap × 2)
 
@@ -426,6 +452,7 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 | 2026-09-25 | Layout changes after the first look | Status bar moved to the bottom; the screen-right arm stopped short of its hand (the line object clipped its round end; fixed). Body now fixed top left under the head, thinner, neck at the top edge; cards to its right; long texts full screen with the body hidden. Frame times with the new layout: 3.6–7.5 ms average, 14 ms worst. |
 | 2026-09-25 | Step 12 (LEDs) | ✅ VERIFIED by eye: both keys green while connected to the Pi; Key 2 red with privacy on. |
 | 2026-09-25 | Portrait (rotation 90) | First try boot-looped: the rotation buffer took the internal DMA RAM that the ESP-Hosted SDIO pool needs (`HS_MP: mempool create failed`, assert). Fixed by putting the display buffers in PSRAM when rotated; a boot-loop guard now falls back to landscape after two early crashes. ✅ VERIFIED after the fix: boots, joins Wi-Fi, session in 5 s; 4–5 ms per frame at rest, 16.9 ms average and 27 ms worst with the arms moving and a card (≥ 37 fps). Landscape stays the default; the choice is a console setting. |
+| 2026-09-25 | Radar on the body display | ✅ VERIFIED. LD2450 on J1 (5V, GND, GPIO4 ← TX, GPIO5 → RX): `OK` at 11.9 frames/s, 3030 valid, 0 invalid on first power-up. The head subscribed by broadcast and receives the frames over UDP: `radar OK 11 Hz`, source `body`, 5075 datagrams, **0 lost, 0 late**; one target at ~0.5 m. The Pi side sees `radar: OK` through the head's `presence` as before. |
 
 ## Warnings
 
