@@ -394,7 +394,7 @@ Every step is **UNVERIFIED** until done; record results in the log below.
    then `pio device monitor -d p4-body-firmware -e esp32-p4x-evboard --port <p4-port>`. Expect
    `StackChan body display 0.1.0 starting`, 32 MB PSRAM and 16 MB flash in the boot log.
 2. **Display:** the body (torso, arms, heart) top left and the status bar along the bottom appear; backlight on. Try rotation 0 and 90
-   (device console → restart) and decide the orientation.
+   (device console → restart); both are supported, the setting follows the chosen 3D model.
 3. **Touch:** tapping the heart, torso and each arm logs the right region, in the chosen rotation.
 4. **Animation without network:** the heart beats and the body breathes at ≥ 30 fps (status bar).
 5. **Wi-Fi:** first boot opens the setup AP `StackChan-Body-XXXX` (password on the screen); the portal at
@@ -424,6 +424,8 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 | 2026-09-25 | Observation: AP fallback after an esptool probe | Once, after `list_p4_ports.py` reset the board through esptool, the body did not rejoin the router and opened its setup AP; a normal reset joined at once. Cause not captured. Avoid probing a running body; if it happens, press RST. The setup password contains the **digit 0**, never the letter O. |
 | 2026-09-25 | Steps 3, 9, 10: touch, touch to the Pi, keys | ✅ VERIFIED. Taps, long presses and swipes arrive on the Pi with the right region (heart, torso, arms, none); Talk clicks and Privacy clicks/long presses arrive; holding Talk 2 s restarts the body and it is back in session ~5 s later. Found and fixed: the old box hit test called empty space right of the body `arm_right`; privacy did not survive a restart (now stored in NVS). |
 | 2026-09-25 | Layout changes after the first look | Status bar moved to the bottom; the screen-right arm stopped short of its hand (the line object clipped its round end; fixed). Body now fixed top left under the head, thinner, neck at the top edge; cards to its right; long texts full screen with the body hidden. Frame times with the new layout: 3.6–7.5 ms average, 14 ms worst. |
+| 2026-09-25 | Step 12 (LEDs) | ✅ VERIFIED by eye: both keys green while connected to the Pi; Key 2 red with privacy on. |
+| 2026-09-25 | Portrait (rotation 90) | First try boot-looped: the rotation buffer took the internal DMA RAM that the ESP-Hosted SDIO pool needs (`HS_MP: mempool create failed`, assert). Fixed by putting the display buffers in PSRAM when rotated; a boot-loop guard now falls back to landscape after two early crashes. ✅ VERIFIED after the fix: boots, joins Wi-Fi, session in 5 s; 4–5 ms per frame at rest, 16.9 ms average and 27 ms worst with the arms moving and a card (≥ 37 fps). Landscape stays the default; the choice is a console setting. |
 
 ## Warnings
 

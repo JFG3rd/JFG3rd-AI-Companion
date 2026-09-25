@@ -209,7 +209,7 @@ the access point when none is in range.
 log and the status bar). It shows the status and lets you set:
 
 - the **Pi address** (IP or host name) and port, applied at once;
-- the **rotation** (0/90/180/270; applied after a restart);
+- the **rotation** (0/90 = landscape/portrait, 180/270 upside down; applied after a restart), to match how the body is mounted in its 3D-printed shell;
 - the **brightness** and whether the status bar is shown.
 
 **Screen.** The body sits top left, under the head; short info cards appear to its right. A long

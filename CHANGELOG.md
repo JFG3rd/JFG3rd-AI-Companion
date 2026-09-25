@@ -15,6 +15,7 @@ Protocol changes are always listed explicitly.
 - Body display: the screen-right arm's line was clipped short of its hand; empty space beside the body was reported as `arm_right` (hit test now follows the arms' current pose); privacy mode now survives a restart (NVS).
 - Pi: a device dropping while a request was still being sent left "Future exception was never retrieved" in the log.
 - `list_p4_ports.py` labelled the head's ESP32-S3 as a P4.
+- Body display: portrait (rotation 90/270) boot-looped because the rotation buffer starved the Wi-Fi driver of internal DMA memory; rotated display buffers now live in PSRAM, and a boot-loop guard falls back to landscape after two early crashes.
 
 ### Changed
 - Body display (Slice D bring-up on the P4X): status bar at the bottom; body fixed top left under the head (thinner, neck at the top edge), cards to its right, long texts full screen with the body hidden; card text in 24 px; frame-time measurement (log and `/api/status`); setup panel says the password uses the digit zero; LVGL 9.6 flag setters instead of the deprecated calls.

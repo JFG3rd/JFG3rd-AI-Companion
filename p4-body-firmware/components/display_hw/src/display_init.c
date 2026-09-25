@@ -211,9 +211,14 @@ esp_err_t display_hw_init(lv_display_t **disp_out, int rotation_deg)
             .mirror_y = true,
         },
         .color_format = LV_COLOR_FORMAT_RGB565,
+        /* Rotated: the port needs a second, same-size buffer to rotate into.
+         * Two 100 KB buffers in internal DMA RAM leave too little for the
+         * ESP-Hosted SDIO pool, whose allocation then asserts (seen on the
+         * P4X as a boot loop in portrait). PSRAM is slower to draw into, but
+         * there are 32 MB of it. */
         .flags = {
-            .buff_dma     = true,
-            .buff_spiram  = false,
+            .buff_dma     = !sw_rotate,
+            .buff_spiram  = sw_rotate,
             .swap_bytes   = false,
             .sw_rotate    = sw_rotate,
             .full_refresh = false,

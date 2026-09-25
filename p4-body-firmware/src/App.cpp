@@ -16,6 +16,8 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "esp_attr.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "net_mgr.h"
 #include "nvs_flash.h"
@@ -94,6 +96,13 @@ void App::begin()
     ESP_LOGI(TAG, "=== running as %s ===", _device_id);
 }
 
+namespace {
+// Survives a software reset (not power-on): consecutive crashes early in boot.
+RTC_NOINIT_ATTR uint32_t s_boot_guard_magic;
+RTC_NOINIT_ATTR uint32_t s_early_crashes;
+constexpr uint32_t kBootGuardMagic = 0xB0D1E5AFu;
+}  // namespace
+
 void App::initSettings()
 {
     body_settings_t defaults = {};
@@ -112,6 +121,21 @@ void App::initSettings()
 void App::initDisplay()
 {
     _rotation = _settings.rotation;
+
+    // Boot-loop guard: a rotation that crashes the board at boot (as portrait
+    // did before its buffers moved to PSRAM) would otherwise leave no way back.
+    const esp_reset_reason_t why = esp_reset_reason();
+    const bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
+                         why == ESP_RST_WDT;
+    if (s_boot_guard_magic != kBootGuardMagic || !crashed) {
+        s_boot_guard_magic = kBootGuardMagic;
+        s_early_crashes    = 0;
+    }
+    if (crashed && ++s_early_crashes >= 2 && _rotation != 0) {
+        ESP_LOGE(TAG, "%lu crashes in a row early in boot: using rotation 0 this time (saved setting %u kept)",
+                 static_cast<unsigned long>(s_early_crashes), _rotation);
+        _rotation = 0;
+    }
     if (display_hw_init(&_disp, _rotation) != ESP_OK || !_disp) {
         ESP_LOGE(TAG, "display init failed; running without a screen");
         return;
@@ -234,6 +258,9 @@ void App::tick(uint32_t now)
     }
     if (_snapshot_rate.due(now)) {
         updateSnapshot(now);
+    }
+    if (s_early_crashes != 0 && now > 30000) {
+        s_early_crashes = 0;  // 30 s up: this boot counts as a good one
     }
 }
 
