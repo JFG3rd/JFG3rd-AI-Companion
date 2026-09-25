@@ -42,6 +42,7 @@ enum class InType : uint8_t {
     GetDiag,
     Emotion,       // every device
     Gesture,       // every device: an expressive movement (e.g. "tantrum"), played on top of the emotion
+    FaceStyle,     // head: colours and features of the face; read with parseFaceStyle()
     DisplayShow,   // body only; the card itself is read with parseDisplayCard()
     DisplayClear,  // body only
 };
@@ -118,6 +119,23 @@ enum class CardResult : uint8_t {
 };
 
 CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out);
+
+// face_style: how the head's face looks. Every field is optional; only the
+// ones present change (has_* tells which). Colours are 0xRRGGBB.
+struct FaceStyleUpdate {
+    bool has_face     = false;  uint32_t face     = 0;  // background
+    bool has_eyes     = false;  uint32_t eyes     = 0;  // eye whites
+    bool has_pupils   = false;  uint32_t pupils   = 0;
+    bool has_features = false;  uint32_t features = 0;  // brows, nose, mouth
+    bool has_brows    = false;  bool brows        = true;
+    bool has_nose     = false;  bool nose         = true;
+    bool reset        = false;  // back to the defaults first, then apply the rest
+};
+// False (ack "invalid_fields") for anything malformed: a colour that is not
+// "#RRGGBB", a non-boolean switch, or no field at all. Nothing is applied then.
+bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out);
+// "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
+bool parseHexColor(const char* s, uint32_t& out);
 // Ack error string for a failed parseDisplayCard(), or nullptr for Ok.
 const char* ackError(CardResult r);
 

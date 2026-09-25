@@ -506,6 +506,47 @@ void test_body_state_worst_case_fits_one_frame()
     TEST_ASSERT_TRUE(encodeBodyState(buf, sizeof(buf), s, UINT32_MAX, UINT32_MAX) > 0);
 }
 
+void test_parse_face_style()
+{
+    const char* j = R"({"v":1,"type":"face_style","request_id":"pi-8","face":"#F2c9a0","features":"#3A2A20","brows":false})";
+    Inbound in;
+    parseStr(j, in);
+    TEST_ASSERT_EQUAL(InType::FaceStyle, in.type);
+    FaceStyleUpdate f;
+    TEST_ASSERT_TRUE(parseFaceStyle(j, std::strlen(j), f));
+    TEST_ASSERT_TRUE(f.has_face && f.has_features && f.has_brows);
+    TEST_ASSERT_FALSE(f.has_eyes || f.has_pupils || f.has_nose || f.reset);
+    TEST_ASSERT_EQUAL_HEX32(0xF2C9A0, f.face);
+    TEST_ASSERT_EQUAL_HEX32(0x3A2A20, f.features);
+    TEST_ASSERT_FALSE(f.brows);
+
+    const char* reset = R"({"v":1,"type":"face_style","reset":true})";
+    TEST_ASSERT_TRUE(parseFaceStyle(reset, std::strlen(reset), f));
+    TEST_ASSERT_TRUE(f.reset);
+}
+
+void test_face_style_refuses_bad_input()
+{
+    const char* bad[] = {
+        R"({"v":1,"type":"face_style"})",                     // nothing to change
+        R"({"v":1,"type":"face_style","face":"red"})",        // not #RRGGBB
+        R"({"v":1,"type":"face_style","face":"#12345"})",     // too short
+        R"({"v":1,"type":"face_style","face":"#12345G"})",    // not hex
+        R"({"v":1,"type":"face_style","face":123456})",       // not a string
+        R"({"v":1,"type":"face_style","nose":"yes"})",        // not a boolean
+        R"({"v":1,"type":"face_style","face":"#000000","eyes":"#zz0000"})",  // one bad field spoils all
+        R"({"v":1,"type":"display_show","face":"#000000"})",  // wrong type
+    };
+    for (const char* j : bad) {
+        FaceStyleUpdate f;
+        TEST_ASSERT_FALSE_MESSAGE(parseFaceStyle(j, std::strlen(j), f), j);
+    }
+    uint32_t c = 0;
+    TEST_ASSERT_TRUE(parseHexColor("#00ff7F", c));
+    TEST_ASSERT_EQUAL_HEX32(0x00FF7F, c);
+    TEST_ASSERT_FALSE(parseHexColor(nullptr, c));
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -517,6 +558,8 @@ int main(int, char**)
     RUN_TEST(test_unknown_type_is_not_an_error);
     RUN_TEST(test_reserved_types);
     RUN_TEST(test_parse_gesture);
+    RUN_TEST(test_parse_face_style);
+    RUN_TEST(test_face_style_refuses_bad_input);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);
     RUN_TEST(test_encode_hello);

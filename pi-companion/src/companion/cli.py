@@ -14,6 +14,8 @@ emotion NAME [I]    show an emotion on every device, intensity 0..1
 gesture NAME [I]    an expressive movement on every device (tantrum: the head shakes
                     and looks up at the ceiling, the body huffs; thinking: the head
                     turns toward its eyes, also played by `emotion thinking`)
+face color #RRGGBB  the head's face colour (also: face eyes|pupils|features #RRGGBB)
+face brows on|off   eyebrows (also: face nose on|off); face reset = default look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
@@ -44,6 +46,7 @@ from companion.stackchan.protocol import (
     Role,
     display_text_fields,
     emotion_fields,
+    face_style_fields,
     gesture_fields,
     head_fields,
     look_fields,
@@ -120,6 +123,8 @@ def parse_command(line: str) -> Command | None:
         if intensity and not 0.0 <= intensity[0] <= 1.0:
             raise CommandError("gesture: intensity must be within 0..1")
         return Command("gesture", (gesture, *intensity))
+    if name == "face":
+        return _parse_face(raw_args)
     if name == "body":
         return _parse_body(line, raw_args)
     raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
@@ -130,6 +135,33 @@ def _numbers(name: str, raw: list[str]) -> tuple[float, ...]:
         return tuple(float(a) for a in raw)
     except ValueError as exc:
         raise CommandError(f"{name}: arguments must be numbers") from exc
+
+
+_FACE_COLOR_WORDS = {
+    "color": "face",
+    "colour": "face",
+    "eyes": "eyes",
+    "pupils": "pupils",
+    "features": "features",
+}
+
+
+def _parse_face(raw_args: list[str]) -> Command:
+    usage = "face: color|eyes|pupils|features #RRGGBB, brows|nose on|off, or reset"
+    if raw_args == ["reset"]:
+        return Command("face", ("reset",))
+    if len(raw_args) != 2:
+        raise CommandError(usage)
+    what, value = raw_args[0].lower(), raw_args[1]
+    if what in _FACE_COLOR_WORDS:
+        try:
+            face_style_fields(**{_FACE_COLOR_WORDS[what]: value})
+        except ValueError as exc:
+            raise CommandError(f"face {what}: {exc}") from exc
+        return Command("face", (_FACE_COLOR_WORDS[what], value.upper()))
+    if what in ("brows", "nose") and value.lower() in ("on", "off"):
+        return Command("face", (what, value.lower() == "on"))
+    raise CommandError(usage)
 
 
 def _parse_body(line: str, raw_args: list[str]) -> Command:
@@ -213,6 +245,15 @@ class CommandRunner:
                 if not delivered:
                     return "no devices connected"
                 return f"gesture {fields['name']} {fields['intensity']} sent to: {', '.join(delivered)}"
+            case "face":
+                fields = (
+                    face_style_fields(reset=True)
+                    if cmd.args == ("reset",)
+                    else face_style_fields(**{str(cmd.args[0]): cmd.args[1]})
+                )
+                return _ack_text(
+                    await server.request(MsgType.FACE_STYLE, **fields), "face style saved on the head"
+                )
             case "body":
                 return await self._body(cmd.args)
             case "latency":

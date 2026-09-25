@@ -192,6 +192,32 @@ function setupHead() {
   pad.onpointerup = (ev) => { if (dragging) look(ev, true); dragging = false; };
 }
 
+// Face looks: each preset is a few console commands.
+const FACE_PRESETS = {
+  classic: { color: "#000000", eyes: "#FFFFFF", pupils: "#14204A", features: "#FFFFFF" },
+  peach:   { color: "#F2C9A0", eyes: "#FFFFFF", pupils: "#2B1A10", features: "#5A3A28" },
+  robot:   { color: "#EEF1F5", eyes: "#1C2230", pupils: "#EEF1F5", features: "#1C2230" },
+  pink:    { color: "#F8B6C8", eyes: "#FFFFFF", pupils: "#3A1020", features: "#7A2040" },
+};
+
+function setupFace() {
+  document.querySelectorAll("input[data-face]").forEach((input) => {
+    input.onchange = () => send(`face ${input.dataset.face} ${input.value}`);
+  });
+  $("faceBrows").onchange = (e) => send(`face brows ${e.target.checked ? "on" : "off"}`);
+  $("faceNose").onchange = (e) => send(`face nose ${e.target.checked ? "on" : "off"}`);
+  document.querySelectorAll("button[data-preset]").forEach((b) => {
+    b.onclick = () => {
+      const preset = FACE_PRESETS[b.dataset.preset];
+      for (const [what, value] of Object.entries(preset)) {
+        send(`face ${what} ${value}`);
+        const input = document.querySelector(`input[data-face="${what}"]`);
+        if (input) input.value = value.toLowerCase();
+      }
+    };
+  });
+}
+
 function setupGeneric() {
   document.querySelectorAll("button[data-cmd]").forEach((b) => {
     b.onclick = () => {
@@ -221,4 +247,5 @@ function setupGeneric() {
 setupEmotions();
 setupHead();
 setupGeneric();
+setupFace();
 connect();

@@ -40,6 +40,8 @@ private:
     void renderFace(uint32_t now, bool force);
     void pollTouch(uint32_t now);
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
+    void loadFaceStyle();
+    void saveFaceStyle(const FaceStyle& st);
     bool transmit(size_t len);
 
     proto::RadarDiagReport radarDiag() const;

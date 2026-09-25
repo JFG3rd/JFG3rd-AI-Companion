@@ -275,6 +275,23 @@ is present: `ok:false, error:"busy"` when the head cannot play it now (self-test
 {"v":1,"type":"gesture","seq":54,"t_ms":91500,"request_id":"pi-19","name":"tantrum","intensity":1.0}
 ```
 
+## Pi → head
+
+### `face_style`
+How the head's face looks. Every field is optional; only the ones present change, the head keeps the rest and
+saves the style across restarts. `reset: true` returns to the default look first. Acked; anything malformed
+(a colour that is not `#RRGGBB`, a non-boolean switch, nothing to change) gets `invalid_fields` and nothing
+is applied.
+- `face` (background), `eyes` (eye whites), `pupils`, `features` (brows, nose, mouth): `"#RRGGBB"`.
+- `brows`, `nose`: `true`/`false`.
+
+Console: `face color|eyes|pupils|features #RRGGBB`, `face brows|nose on|off`, `face reset`. The control panel has
+colour pickers and presets; voice will issue the same message.
+
+```json
+{"v":1,"type":"face_style","seq":60,"t_ms":95000,"request_id":"pi-21","face":"#F2C9A0","features":"#3A2A20","brows":true}
+```
+
 ## Pi → body
 
 ### `display_show`

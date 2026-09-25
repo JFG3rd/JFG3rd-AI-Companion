@@ -199,6 +199,11 @@ Normal uploads do not erase NVS and preserve the factory servo calibration.
 
 ## The Head's Face
 
+**Its look:** the control panel's *Face* card sets the face, eye, pupil and feature (brows, nose, mouth)
+colours, switches the eyebrows and the nose, and has presets (Classic, Peach, White robot, Pink). The head
+saves the look. In the console: `face color #F2C9A0`, `face features #3A2A20`, `face brows off`, `face reset`.
+
+
 The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control
 panel's gaze pad) with its pupils, and shows emotions (`emotion happy`, or the panel's buttons).
 **Tap the screen** to see the engineering status screen (Wi-Fi, Pi link, radar plot) for 10 s; tap again to

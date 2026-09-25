@@ -53,8 +53,14 @@ static unsigned    s_ready;   /* keys that actually initialised */
 static void panel_led_write(unsigned key, uint8_t r, uint8_t g, uint8_t b)
 {
     if (key >= PANEL_KEY_COUNT || !s_keys[key].led) return;
-    if (led_strip_set_pixel(s_keys[key].led, 0, r, g, b) == ESP_OK) {
-        led_strip_refresh(s_keys[key].led);
+    esp_err_t err = led_strip_set_pixel(s_keys[key].led, 0, r, g, b);
+    if (err == ESP_OK) {
+        err = led_strip_refresh(s_keys[key].led);
+    }
+    static bool s_warned[PANEL_KEY_COUNT];
+    if (err != ESP_OK && !s_warned[key]) {
+        s_warned[key] = true;  // once per key: this runs often
+        ESP_LOGW(TAG, "key %u: LED write failed: %s", key, esp_err_to_name(err));
     }
 }
 

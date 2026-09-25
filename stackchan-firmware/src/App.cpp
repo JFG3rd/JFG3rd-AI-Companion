@@ -1,6 +1,7 @@
 #include "App.h"
 
 #include <M5StackChan.h>
+#include <Preferences.h>
 #include <esp_log.h>
 
 #include <algorithm>
@@ -76,6 +77,7 @@ void App::begin()
 
     _view.begin(M5.Display, config::RADAR_PLOT_RANGE_MM);
     _face.begin(M5.Display);
+    loadFaceStyle();
 
     RadarSerialConfig rc;
     rc.device_id          = _device_id;  // network source: named in the subscribe
@@ -310,6 +312,28 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             }
             break;
 
+        case InType::FaceStyle: {
+            proto::FaceStyleUpdate u;
+            if (!proto::parseFaceStyle(_rx, std::strlen(_rx), u)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            FaceStyle st = u.reset ? FaceStyle{} : _face.style();
+            if (u.has_face) st.face = u.face;
+            if (u.has_eyes) st.eyes = u.eyes;
+            if (u.has_pupils) st.pupils = u.pupils;
+            if (u.has_features) st.features = u.features;
+            if (u.has_brows) st.brows = u.brows;
+            if (u.has_nose) st.nose = u.nose;
+            _face.setStyle(st);
+            saveFaceStyle(st);
+            ESP_LOGI(TAG, "face style: face #%06lx eyes #%06lx pupils #%06lx features #%06lx brows %d nose %d",
+                     (unsigned long)st.face, (unsigned long)st.eyes, (unsigned long)st.pupils,
+                     (unsigned long)st.features, st.brows, st.nose);
+            sendAck(in, true, nullptr, now);
+            break;
+        }
+
         case InType::Reserved:
         case InType::Unknown:
         default:
@@ -448,6 +472,30 @@ void App::logRadar(uint32_t now)
         ESP_LOGI(TAG, "radar source %s; body link from %s: packets=%lu lost=%lu late=%lu body_restarts=%lu",
                  toString(s.source), _radar.sender().toString().c_str(), (unsigned long)l.received(),
                  (unsigned long)l.lost(), (unsigned long)l.late(), (unsigned long)l.restarts());
+    }
+}
+
+// The face style survives restarts (NVS, namespace "face").
+void App::loadFaceStyle()
+{
+    Preferences prefs;
+    if (!prefs.begin("face", true)) {
+        return;  // nothing saved yet: defaults
+    }
+    FaceStyle st;
+    if (prefs.getBytesLength("style") == sizeof(st) && prefs.getBytes("style", &st, sizeof(st)) == sizeof(st)) {
+        _face.setStyle(st);
+        ESP_LOGI(TAG, "face style restored");
+    }
+    prefs.end();
+}
+
+void App::saveFaceStyle(const FaceStyle& st)
+{
+    Preferences prefs;
+    if (prefs.begin("face", false)) {
+        prefs.putBytes("style", &st, sizeof(st));
+        prefs.end();
     }
 }
 

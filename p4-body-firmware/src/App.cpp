@@ -188,6 +188,14 @@ void App::initKeys()
     panel_button_set_click_cb(PANEL_KEY_TALK, onTalkClick, this);
     panel_button_set_click_cb(PANEL_KEY_PRIVACY, onPrivacyClick, this);
     panel_button_set_long_cb(PANEL_KEY_PRIVACY, onPrivacyLong, this);
+    // A quick self-test, so a dead LED is obvious at every boot: red, green, blue.
+    const uint8_t test[3][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
+    for (const auto& c : test) {
+        panel_button_set_rgb(PANEL_KEY_TALK, c[0], c[1], c[2]);
+        panel_button_set_rgb(PANEL_KEY_PRIVACY, c[0], c[1], c[2]);
+        vTaskDelay(pdMS_TO_TICKS(300));
+    }
+    ESP_LOGI(TAG, "keycap LED self-test done (red, green, blue)");
     updateLeds();
 }
 
@@ -320,6 +328,8 @@ void App::updateLeds()
     const body::LedColors c = body::ledColors(_link_state, _privacy);
     panel_button_set_rgb(PANEL_KEY_TALK, c.talk.r, c.talk.g, c.talk.b);
     panel_button_set_rgb(PANEL_KEY_PRIVACY, c.privacy.r, c.privacy.g, c.privacy.b);
+    ESP_LOGI(TAG, "keycap LEDs: talk %u,%u,%u  privacy %u,%u,%u (link %d, privacy %d)", c.talk.r, c.talk.g, c.talk.b,
+             c.privacy.r, c.privacy.g, c.privacy.b, static_cast<int>(_link_state), _privacy);
 }
 
 void App::pollLink(uint32_t now)

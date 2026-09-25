@@ -64,6 +64,26 @@
     <p class="live" id="headLive"></p>
   </section>
 
+  <section class="card" id="face">
+    <h2>Face <small>the head's look, saved on the head</small></h2>
+    <div class="swatches">
+      <label>Face <input type="color" id="faceColor" data-face="color" value="#000000"></label>
+      <label>Eyes <input type="color" data-face="eyes" value="#ffffff"></label>
+      <label>Pupils <input type="color" data-face="pupils" value="#14204a"></label>
+      <label>Brows, nose, mouth <input type="color" data-face="features" value="#ffffff"></label>
+    </div>
+    <label><input type="checkbox" id="faceBrows" checked> Eyebrows</label>
+    <label><input type="checkbox" id="faceNose" checked> Nose</label>
+    <div class="buttons">
+      <button data-preset="classic">Classic</button>
+      <button data-preset="peach">Peach</button>
+      <button data-preset="robot">White robot</button>
+      <button data-preset="pink">Pink</button>
+      <button data-cmd="face reset">Reset</button>
+    </div>
+    <p class="hint">The same works in the console (<code>face color #F2C9A0</code>) and, later, by voice.</p>
+  </section>
+
   <section class="card" id="body">
     <h2>Body display</h2>
     <div class="row">

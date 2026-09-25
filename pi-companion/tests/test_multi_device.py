@@ -317,3 +317,37 @@ async def test_gesture_broadcast_reaches_the_body(server, fake, fake_body):
 
 async def test_gesture_with_nobody_connected(server):
     assert await CommandRunner(server).run(parse_command("gesture tantrum")) == "no devices connected"
+
+
+def test_face_command_parsing():
+    from companion.cli import CommandError
+
+    assert parse_command("face color #f2c9a0").args == ("face", "#F2C9A0")
+    assert parse_command("face features #3A2A20").args == ("features", "#3A2A20")
+    assert parse_command("face brows off").args == ("brows", False)
+    assert parse_command("face nose on").args == ("nose", True)
+    assert parse_command("face reset").args == ("reset",)
+    for bad in (
+        "face",
+        "face color red",
+        "face color #12345",
+        "face nose maybe",
+        "face ears on",
+        "face color",
+    ):
+        with pytest.raises(CommandError):
+            parse_command(bad)
+
+
+def test_face_style_fields_validate():
+    from companion.stackchan.protocol import face_style_fields
+
+    assert face_style_fields(face="#abcdef", brows=False) == {"face": "#ABCDEF", "brows": False}
+    assert face_style_fields(reset=True) == {"reset": True}
+    for bad in ({"face": "#12"}, {"nose": "yes"}, {"ears": "#000000"}, {}):
+        with pytest.raises(ValueError):
+            face_style_fields(**bad)
+
+
+async def test_face_needs_the_head(server, fake_body):
+    assert "not connected" in await CommandRunner(server).run(parse_command("face color #000000"))

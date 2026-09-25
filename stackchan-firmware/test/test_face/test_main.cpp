@@ -113,6 +113,8 @@ static void test_all_moods_in_range()
             TEST_ASSERT_TRUE(e->lid_tilt >= -1.0f && e->lid_tilt <= 1.0f);
             TEST_ASSERT_TRUE(e->squint >= 0.0f && e->squint <= 1.0f);
             TEST_ASSERT_TRUE(e->pupil >= 0.5f && e->pupil <= 1.5f);
+            TEST_ASSERT_TRUE(e->brow_raise >= -1.0f && e->brow_raise <= 1.0f);
+            TEST_ASSERT_TRUE(e->brow_tilt >= -1.0f && e->brow_tilt <= 1.0f);
         }
         TEST_ASSERT_TRUE(f.mouth_smile >= -1.0f && f.mouth_smile <= 1.0f);
         TEST_ASSERT_TRUE(f.mouth_open >= 0.0f && f.mouth_open <= 1.0f);
@@ -128,6 +130,21 @@ static void test_mood_order_matches_protocol()
         TEST_ASSERT_TRUE(proto::emotionFromString(names[i], e));
         TEST_ASSERT_EQUAL(i, static_cast<int>(e));
     }
+}
+
+static void test_brows_express_the_mood()
+{
+    TEST_ASSERT_TRUE(moodTarget(Mood::Angry).left.brow_tilt > 0.5f);      // inner ends down
+    TEST_ASSERT_TRUE(moodTarget(Mood::Sad).left.brow_tilt < -0.5f);       // inner ends up
+    TEST_ASSERT_TRUE(moodTarget(Mood::Surprised).left.brow_raise > 0.8f); // raised high
+    const FaceParams c = moodTarget(Mood::Curious);
+    TEST_ASSERT_TRUE(c.left.brow_raise - c.right.brow_raise > 0.5f);      // one brow up
+    ExpressionMixer m;
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Surprised, 1.0f);
+    run(m, now, 200);  // brows go up as fast as the eyes open
+    TEST_ASSERT_TRUE(m.params().left.brow_raise > 0.9f);
 }
 
 // ---------------------------------------------------------------- idle gaze
@@ -219,6 +236,7 @@ int main(int, char**)
     RUN_TEST(test_thinking_looks_up_and_away);
     RUN_TEST(test_all_moods_in_range);
     RUN_TEST(test_mood_order_matches_protocol);
+    RUN_TEST(test_brows_express_the_mood);
     RUN_TEST(test_idle_gaze_glances_and_returns);
     RUN_TEST(test_idle_gaze_off_when_steered);
     RUN_TEST(test_blink_rate_awake_and_sleepy);

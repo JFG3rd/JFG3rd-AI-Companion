@@ -18,7 +18,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"look", InType::Look},          {"head", InType::Head},         {"auto", InType::Auto},
     {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
-    {"gesture", InType::Gesture},
+    {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},    {"mouth", InType::Reserved},
 };
@@ -140,6 +140,8 @@ const char* toString(InType t)
             return "emotion";
         case InType::Gesture:
             return "gesture";
+        case InType::FaceStyle:
+            return "face_style";
         case InType::DisplayShow:
             return "display_show";
         case InType::DisplayClear:
@@ -303,6 +305,77 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out)
         out.ttl_s = static_cast<uint32_t>(ttl.as<int64_t>());
     }
     return CardResult::Ok;
+}
+
+bool parseHexColor(const char* s, uint32_t& out)
+{
+    if (s == nullptr || s[0] != '#' || std::strlen(s) != 7) {
+        return false;
+    }
+    uint32_t v = 0;
+    for (int i = 1; i < 7; ++i) {
+        const char c = s[i];
+        uint32_t d;
+        if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
+        else if (c >= 'a' && c <= 'f') d = static_cast<uint32_t>(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') d = static_cast<uint32_t>(c - 'A' + 10);
+        else return false;
+        v = (v << 4) | d;
+    }
+    out = v;
+    return true;
+}
+
+bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
+{
+    out = FaceStyleUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    if (type == nullptr || std::strcmp(type, "face_style") != 0) {
+        return false;
+    }
+    struct ColorField {
+        const char* key;
+        bool* has;
+        uint32_t* value;
+    };
+    const ColorField colors[] = {{"face", &out.has_face, &out.face},
+                                 {"eyes", &out.has_eyes, &out.eyes},
+                                 {"pupils", &out.has_pupils, &out.pupils},
+                                 {"features", &out.has_features, &out.features}};
+    bool any = false;
+    for (const ColorField& f : colors) {
+        JsonVariantConst v = obj[f.key];
+        if (v.isNull()) continue;
+        if (!v.is<const char*>() || !parseHexColor(v.as<const char*>(), *f.value)) return false;
+        *f.has = true;
+        any    = true;
+    }
+    struct Switch {
+        const char* key;
+        bool* has;
+        bool* value;
+    };
+    const Switch switches[] = {{"brows", &out.has_brows, &out.brows}, {"nose", &out.has_nose, &out.nose}};
+    for (const Switch& s : switches) {
+        JsonVariantConst v = obj[s.key];
+        if (v.isNull()) continue;
+        if (!v.is<bool>()) return false;
+        *s.has   = true;
+        *s.value = v.as<bool>();
+        any      = true;
+    }
+    JsonVariantConst r = obj["reset"];
+    if (!r.isNull()) {
+        if (!r.is<bool>()) return false;
+        out.reset = r.as<bool>();
+        any       = any || out.reset;
+    }
+    return any;
 }
 
 const char* ackError(CardResult r)

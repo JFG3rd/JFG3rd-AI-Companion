@@ -18,6 +18,8 @@ struct EyeParams {
     float lid_tilt = 0.0f;  // -1 = sad (outer corner drops) .. +1 = angry/focused (inner corner drops)
     float squint   = 0.0f;  // 0 .. 1: the lower lid rises; near 1 the eye is a happy "^" arc
     float pupil    = 1.0f;  // pupil size scale: ~0.7 (surprised) .. ~1.3 (interested)
+    float brow_raise = 0.0f;  // -1 = lowered .. 0 = rest .. +1 = raised high (surprise)
+    float brow_tilt  = 0.0f;  // +1 = angry (inner end down) .. -1 = sad/worried (inner end up)
 };
 
 struct FaceParams {

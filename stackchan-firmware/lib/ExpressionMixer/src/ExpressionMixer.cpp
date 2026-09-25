@@ -17,8 +17,9 @@ float ease(float cur, float target, float dt, float tau) { return cur + (target 
 
 EyeParams blendEye(const EyeParams& a, const EyeParams& b, float t)
 {
-    return {lerp(a.open, b.open, t), lerp(a.lid_tilt, b.lid_tilt, t), lerp(a.squint, b.squint, t),
-            lerp(a.pupil, b.pupil, t)};
+    return {lerp(a.open, b.open, t),         lerp(a.lid_tilt, b.lid_tilt, t),
+            lerp(a.squint, b.squint, t),     lerp(a.pupil, b.pupil, t),
+            lerp(a.brow_raise, b.brow_raise, t), lerp(a.brow_tilt, b.brow_tilt, t)};
 }
 
 FaceParams blend(const FaceParams& a, const FaceParams& b, float t)
@@ -40,6 +41,9 @@ void easeEye(EyeParams& cur, const EyeParams& target, float dt, float open_tau)
     cur.lid_tilt = ease(cur.lid_tilt, target.lid_tilt, dt, kTauS);
     cur.squint   = ease(cur.squint, target.squint, dt, kTauS);
     cur.pupil    = ease(cur.pupil, target.pupil, dt, kTauS);
+    // Brows move with the eyes' opening speed: a surprise raises them at once.
+    cur.brow_raise = ease(cur.brow_raise, target.brow_raise, dt, open_tau);
+    cur.brow_tilt  = ease(cur.brow_tilt, target.brow_tilt, dt, kTauS);
 }
 
 FaceParams both(EyeParams eye, float smile, float open, float width, float gx = 0.0f, float gy = 0.0f)
@@ -58,24 +62,32 @@ FaceParams both(EyeParams eye, float smile, float open, float width, float gx = 
 
 FaceParams moodTarget(Mood m)
 {
-    //                       open  tilt   squint pupil   smile  open  width  gaze x/y
+    //   eye: open  lid_tilt squint pupil  brow_raise brow_tilt      mouth: smile open width   gaze x/y
     switch (m) {
-        case Mood::Happy:     return both({0.95f, 0.0f, 0.55f, 1.05f}, 0.85f, 0.15f, 1.10f);
-        case Mood::Sad:       return both({0.75f, -0.7f, 0.0f, 0.95f}, -0.65f, 0.0f, 0.85f, 0.0f, -0.35f);
-        case Mood::Surprised: return both({1.30f, 0.0f, 0.0f, 0.70f}, 0.0f, 0.75f, 0.70f);
+        case Mood::Happy:     return both({0.95f, 0.0f, 0.55f, 1.05f, 0.25f, 0.0f}, 0.85f, 0.15f, 1.10f);
+        case Mood::Sad:       return both({0.75f, -0.7f, 0.0f, 0.95f, 0.15f, -0.8f}, -0.65f, 0.0f, 0.85f, 0.0f, -0.35f);
+        case Mood::Surprised: return both({1.30f, 0.0f, 0.0f, 0.70f, 1.0f, 0.0f}, 0.0f, 0.75f, 0.70f);
         case Mood::Curious: {
-            FaceParams f = both({1.05f, 0.0f, 0.0f, 1.25f}, 0.2f, 0.05f, 0.80f, 0.15f, 0.1f);
-            f.left.open  = 1.15f;  // one eye wider: a questioning look
-            f.right.open = 0.85f;
-            f.right.lid_tilt = 0.3f;
+            FaceParams f = both({1.05f, 0.0f, 0.0f, 1.25f, 0.2f, 0.0f}, 0.2f, 0.05f, 0.80f, 0.15f, 0.1f);
+            f.left.open        = 1.15f;  // one eye wider, its brow up: a questioning look
+            f.left.brow_raise  = 0.75f;
+            f.right.open       = 0.85f;
+            f.right.lid_tilt   = 0.3f;
+            f.right.brow_raise = -0.1f;
+            f.right.brow_tilt  = 0.3f;
             return f;
         }
-        case Mood::Thinking:  return both({0.85f, 0.2f, 0.1f, 1.0f}, -0.1f, 0.0f, 0.55f, -0.45f, 0.45f);
-        case Mood::Sleepy:    return both({0.30f, -0.25f, 0.0f, 0.90f}, 0.0f, 0.0f, 0.70f, 0.0f, -0.2f);
-        case Mood::Excited:   return both({1.15f, 0.0f, 0.35f, 1.30f}, 1.0f, 0.55f, 1.20f);
-        case Mood::Angry:     return both({0.80f, 0.85f, 0.15f, 0.80f}, -0.55f, 0.08f, 0.80f);
+        case Mood::Thinking: {
+            FaceParams f = both({0.85f, 0.2f, 0.1f, 1.0f, 0.1f, 0.3f}, -0.1f, 0.0f, 0.55f, -0.45f, 0.45f);
+            f.right.brow_raise = 0.45f;  // the brow on the side the eyes look to goes up
+            f.right.brow_tilt  = -0.2f;
+            return f;
+        }
+        case Mood::Sleepy:    return both({0.30f, -0.25f, 0.0f, 0.90f, -0.3f, -0.2f}, 0.0f, 0.0f, 0.70f, 0.0f, -0.2f);
+        case Mood::Excited:   return both({1.15f, 0.0f, 0.35f, 1.30f, 0.6f, 0.0f}, 1.0f, 0.55f, 1.20f);
+        case Mood::Angry:     return both({0.80f, 0.85f, 0.15f, 0.80f, -0.35f, 1.0f}, -0.55f, 0.08f, 0.80f);
         case Mood::Neutral:
-        default:              return both({1.0f, 0.0f, 0.0f, 1.0f}, 0.1f, 0.0f, 1.0f);
+        default:              return both({1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f}, 0.1f, 0.0f, 1.0f);
     }
 }
 

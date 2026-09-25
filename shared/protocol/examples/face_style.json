@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "face_style",
+  "seq": 60,
+  "t_ms": 95000,
+  "request_id": "pi-21",
+  "face": "#F2C9A0",
+  "features": "#3A2A20",
+  "brows": true
+}

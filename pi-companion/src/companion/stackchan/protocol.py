@@ -13,6 +13,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 import time
 from dataclasses import dataclass
 from enum import StrEnum
@@ -53,6 +54,7 @@ class MsgType(StrEnum):
     AUTO = "auto"
     SELFTEST = "selftest"
     GET_DIAG = "get_diag"
+    FACE_STYLE = "face_style"
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
@@ -168,6 +170,36 @@ def gesture_fields(name: str, intensity: float = 1.0) -> dict[str, Any]:
     if name not in GESTURES:
         raise ValueError(f"gesture must be one of {', '.join(GESTURES)}")
     return {"name": name, "intensity": round(_clamp(_finite(intensity, "intensity"), 0.0, 1.0), 3)}
+
+
+FACE_COLORS = ("face", "eyes", "pupils", "features")  # background, eye whites, pupils, brows/nose/mouth
+FACE_SWITCHES = ("brows", "nose")
+_HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
+    """How the head's face looks. Colours are "#RRGGBB"; brows/nose are booleans.
+
+    Only the given fields change on the head (it keeps the rest); reset=True goes
+    back to the defaults first.
+    """
+    fields: dict[str, Any] = {}
+    for key, value in changes.items():
+        if key in FACE_COLORS:
+            if not isinstance(value, str) or not _HEX_COLOR.match(value):
+                raise ValueError(f"{key} must be a colour like #F2C9A0")
+            fields[key] = value.upper()
+        elif key in FACE_SWITCHES:
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be on or off")
+            fields[key] = value
+        else:
+            raise ValueError(f"unknown face style field {key!r}")
+    if reset:
+        fields["reset"] = True
+    if not fields:
+        raise ValueError("nothing to change")
+    return fields
 
 
 def _check_bytes(value: str, limit: int, name: str) -> str:
