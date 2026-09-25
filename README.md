@@ -162,6 +162,7 @@ Both simulators connect to the same server; `devices` in the console lists them.
 stackchan-firmware/   PlatformIO project (src/, include/Config.h, lib/<modules>, test/)
 pi-companion/         Python package `companion` (src/), config/, tests/
 shared/protocol/      JSON Schemas + example messages (protocol contract)
+shared/firmware/      C++ libraries shared by the head and body firmware (Protocol, Timing)
 tools/                fake_stackchan.py, deploy_pi.sh, pi_setup.sh
 docs/                 plan/ (master plan, M1 brief), diagrams/, wiring/, screenshots/
 ```

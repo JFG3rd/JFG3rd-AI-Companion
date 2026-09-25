@@ -16,11 +16,21 @@ struct TypeEntry {
 constexpr TypeEntry kInboundTypes[] = {
     {"hello_ack", InType::HelloAck}, {"ping", InType::Ping},         {"pong", InType::Pong},
     {"look", InType::Look},          {"head", InType::Head},         {"auto", InType::Auto},
-    {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},
-    // Reserved for later milestones: accepted and ignored by M1 firmware.
-    {"emotion", InType::Reserved},   {"gesture", InType::Reserved},  {"speech", InType::Reserved},
-    {"mouth", InType::Reserved},
+    {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
+    {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
+    // Reserved for later milestones: accepted and ignored by current firmware.
+    {"gesture", InType::Reserved},   {"speech", InType::Reserved},   {"mouth", InType::Reserved},
 };
+
+// Indexed by the enum value; order must match Protocol.h.
+constexpr const char* kEmotionNames[] = {"neutral", "happy",    "sad",    "surprised",
+                                         "curious", "thinking", "sleepy", "excited"};
+constexpr const char* kScreenNames[]  = {"body", "card", "setup"};
+constexpr const char* kNetNames[]     = {nullptr, "wifi", "eth", "ap"};
+constexpr const char* kGestureNames[] = {"tap", "long_press", "swipe_left", "swipe_right"};
+constexpr const char* kRegionNames[]  = {"heart", "torso", "arm_left", "arm_right", "card", "none"};
+constexpr const char* kKeyNames[]     = {"talk", "privacy"};
+constexpr const char* kActionNames[]  = {"click", "long_press"};
 
 InType lookupType(const char* name)
 {
@@ -45,6 +55,26 @@ void copyString(char* dst, size_t cap, const char* src)
     dst[cap - 1] = '\0';
 }
 
+// Copies an optional string field. False when it is present but not a string
+// or does not fit (the Pi enforces the same limits, so this means a bad sender).
+bool copyOptionalString(JsonVariantConst v, char* dst, size_t cap)
+{
+    dst[0] = '\0';
+    if (v.isNull()) {
+        return true;
+    }
+    const char* s = v.as<const char*>();
+    if (s == nullptr || std::strlen(s) >= cap) {
+        return false;
+    }
+    std::memcpy(dst, s, std::strlen(s) + 1);
+    return true;
+}
+
+float clampf(float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
 bool readFiniteFloat(JsonVariantConst v, float& out)
 {
     if (!v.is<float>()) {
@@ -104,12 +134,38 @@ const char* toString(InType t)
             return "selftest";
         case InType::GetDiag:
             return "get_diag";
+        case InType::Emotion:
+            return "emotion";
+        case InType::DisplayShow:
+            return "display_show";
+        case InType::DisplayClear:
+            return "display_clear";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
         default:
             return "unknown";
     }
+}
+
+const char* toString(Emotion e)
+{
+    const auto i = static_cast<size_t>(e);
+    return i < sizeof(kEmotionNames) / sizeof(kEmotionNames[0]) ? kEmotionNames[i] : "neutral";
+}
+
+bool emotionFromString(const char* name, Emotion& out)
+{
+    if (name == nullptr) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(kEmotionNames) / sizeof(kEmotionNames[0]); ++i) {
+        if (std::strcmp(kEmotionNames[i], name) == 0) {
+            out = static_cast<Emotion>(i);
+            return true;
+        }
+    }
+    return false;
 }
 
 ParseResult parse(const char* json, size_t len, Inbound& out)
@@ -152,10 +208,81 @@ ParseResult parse(const char* json, size_t len, Inbound& out)
             }
             break;
         }
+        case InType::Emotion: {
+            out.valid = emotionFromString(obj["name"].as<const char*>(), out.emotion);
+            float f   = 0.0f;
+            if (readFiniteFloat(obj["intensity"], f)) {
+                out.intensity = clampf(f, 0.0f, 1.0f);
+            }
+            if (readFiniteFloat(obj["valence"], f)) {
+                out.has_valence = true;
+                out.valence     = clampf(f, -1.0f, 1.0f);
+            }
+            if (readFiniteFloat(obj["arousal"], f)) {
+                out.has_arousal = true;
+                out.arousal     = clampf(f, 0.0f, 1.0f);
+            }
+            break;
+        }
+        case InType::DisplayShow:
+        case InType::DisplayClear:
+            out.valid = copyOptionalString(obj["id"], out.card_id, sizeof(out.card_id));
+            break;
         default:
             break;
     }
     return ParseResult::Ok;
+}
+
+CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out)
+{
+    out = DisplayCard{};
+
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return CardResult::Malformed;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    if (type == nullptr || std::strcmp(type, "display_show") != 0) {
+        return CardResult::Malformed;
+    }
+
+    const char* kind = obj["card"].as<const char*>();
+    if (kind == nullptr || std::strcmp(kind, "text") != 0) {
+        return CardResult::Unsupported;
+    }
+    out.kind = CardKind::Text;
+
+    // Text is required; id, title and ttl_s are optional. Nothing is truncated:
+    // a field that does not fit is refused, like the Pi refuses to send it.
+    if (!obj["text"].is<const char*>() || !copyOptionalString(obj["text"], out.text, sizeof(out.text)) ||
+        !copyOptionalString(obj["id"], out.id, sizeof(out.id)) ||
+        !copyOptionalString(obj["title"], out.title, sizeof(out.title))) {
+        return CardResult::Invalid;
+    }
+    JsonVariantConst ttl = obj["ttl_s"];
+    if (!ttl.isNull()) {
+        if (!ttl.is<int64_t>() || ttl.as<int64_t>() < 0 || ttl.as<int64_t>() > kCardTtlMaxS) {
+            return CardResult::Invalid;
+        }
+        out.ttl_s = static_cast<uint32_t>(ttl.as<int64_t>());
+    }
+    return CardResult::Ok;
+}
+
+const char* ackError(CardResult r)
+{
+    switch (r) {
+        case CardResult::Ok:
+            return nullptr;
+        case CardResult::Unsupported:
+            return "unsupported_card";
+        case CardResult::Malformed:
+        case CardResult::Invalid:
+        default:
+            return "invalid_fields";
+    }
 }
 
 size_t encodeHello(char* buf, size_t cap, const HelloInfo& info, uint32_t seq, uint32_t t_ms)
@@ -169,6 +296,9 @@ size_t encodeHello(char* buf, size_t cap, const HelloInfo& info, uint32_t seq, u
     JsonArray caps   = doc["caps"].to<JsonArray>();
     for (size_t i = 0; i < info.caps_count; ++i) {
         caps.add(info.caps[i]);
+    }
+    if (info.role != nullptr) {
+        doc["role"] = info.role;
     }
     return finish(doc, buf, cap);
 }
@@ -285,6 +415,74 @@ size_t encodeAck(char* buf, size_t cap, const char* request_id, const char* for_
     if (!ok && error != nullptr) {
         doc["error"] = error;
     }
+    return finish(doc, buf, cap);
+}
+
+size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t seq, uint32_t t_ms)
+{
+    JsonDocument doc;
+    envelope(doc, "body_state", seq, t_ms);
+    doc["screen"]  = kScreenNames[static_cast<size_t>(s.screen)];
+    doc["emotion"] = toString(s.emotion);
+    if (s.card_id != nullptr && s.card_id[0] != '\0') {
+        doc["card_id"] = s.card_id;
+    }
+    doc["privacy"]    = s.privacy;
+    doc["fps"]        = round1(s.fps < 0.0f ? 0.0f : s.fps);
+    doc["free_heap"]  = s.free_heap;
+    doc["free_psram"] = s.free_psram;
+    doc["uptime_ms"]  = s.uptime_ms;
+    if (s.net != BodyNet::None) {
+        doc["net"] = kNetNames[static_cast<size_t>(s.net)];
+        if (s.net == BodyNet::Wifi) {
+            doc["wifi_rssi"] = s.wifi_rssi;
+        }
+        if (s.ip != nullptr && s.ip[0] != '\0') {
+            doc["ip"] = s.ip;
+        }
+    }
+    doc["touches"] = s.touches;
+
+    JsonObject l     = doc["link"].to<JsonObject>();
+    l["ws_connects"] = s.link.ws_connects;
+    if (s.link.rtt_ms >= 0) {
+        l["rtt_ms"] = s.link.rtt_ms;
+    } else {
+        l["rtt_ms"] = nullptr;
+    }
+    l["tx_dropped"] = s.link.tx_dropped;
+    l["rx_dropped"] = s.link.rx_dropped;
+    return finish(doc, buf, cap);
+}
+
+size_t encodeTouch(char* buf, size_t cap, TouchGesture gesture, TouchRegion region, int32_t x, int32_t y,
+                   uint32_t seq, uint32_t t_ms)
+{
+    JsonDocument doc;
+    envelope(doc, "touch", seq, t_ms);
+    doc["gesture"] = kGestureNames[static_cast<size_t>(gesture)];
+    doc["region"]  = kRegionNames[static_cast<size_t>(region)];
+    if (x >= 0 && y >= 0) {
+        doc["x"] = x;
+        doc["y"] = y;
+    }
+    return finish(doc, buf, cap);
+}
+
+size_t encodeButton(char* buf, size_t cap, ButtonKey key, ButtonAction action, uint32_t seq, uint32_t t_ms)
+{
+    JsonDocument doc;
+    envelope(doc, "button", seq, t_ms);
+    doc["key"]    = kKeyNames[static_cast<size_t>(key)];
+    doc["action"] = kActionNames[static_cast<size_t>(action)];
+    return finish(doc, buf, cap);
+}
+
+size_t encodePrivacy(char* buf, size_t cap, bool on, uint32_t seq, uint32_t t_ms)
+{
+    JsonDocument doc;
+    envelope(doc, "privacy", seq, t_ms);
+    doc["on"] = on;
     return finish(doc, buf, cap);
 }
 

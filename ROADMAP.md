@@ -43,7 +43,7 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 [SpectraLab-P4](https://github.com/JFG3rd/SpectraLab-P4) (Wi-Fi manager, display, keycaps, web server).
 
 - [x] **Slice A, Pi multi-device server:** one path, `role` in `hello` (missing = head), one session per role, `emotion` broadcast, `display_show`/`display_clear`, `body_state`, `touch`, `button`, `privacy`; console `devices`, `emotion`, `body …`, `ping body|all`; body simulator; schemas and tests
-- [ ] **Slice B, shared C++ protocol library** for the head and body firmware (`shared/firmware/`)
+- [x] **Slice B, shared C++ protocol library** for the head and body firmware (`shared/firmware/`): `Protocol` and `Timing` moved; `emotion`, `display_show`/`display_clear` parsing, `role` in `hello`, `body_state`/`touch`/`button`/`privacy` encoders
 - [ ] **Slice C, `p4-body-firmware/`:** ESP-IDF skeleton from SpectraLab-P4 (Wi-Fi via the C6, display, touch, keycaps, device console), Pi link, BodyModel, body view, text cards, status overlay
 - [ ] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md); decide portrait or landscape
 - Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)

@@ -51,10 +51,10 @@
 |---|---|---|
 | `lib/LD2450` | pure C++ | Byte-stream frame parser, sign-magnitude decoding, stats; radar health, frame rate, provisional target choice |
 | `lib/RadarTracker` | Arduino | Owns the `RadarSerial` binding; drains the UART without blocking and publishes a `RadarSnapshot` |
-| `lib/Protocol` | pure C++ | Protocol v1 encode/decode (ArduinoJson), with unknown-type tolerance |
+| `shared/firmware/Protocol` | pure C++ | Protocol v1 encode/decode (ArduinoJson), with unknown-type tolerance. Shared with the body firmware (`lib_extra_dirs`) |
 | `lib/GazeController` | pure C++ | Gaze target → motion. M1 placeholder: head only. M2: eyes first, head follows |
 | `lib/MotionController` | pure C++ | **Single writer of head targets.** `MotionOwner`, soft limits, dead zone, rate limit, self-test |
-| `lib/Timing` | pure C++ | `RateLimiter` for independent loop rates |
+| `shared/firmware/Timing` | pure C++ | `RateLimiter` for independent loop rates (shared) |
 | `lib/WebSocketBridge` | Arduino / FreeRTOS | Wi-Fi, WS client with backoff, ArduinoOTA, in its own task on core 0 |
 | `lib/StatusView` | M5GFX | Temporary M1 engineering screen (replaced by FaceEngine in M3) |
 | `src/HardwareInit` | app | StackChan-BSP bring-up and motion safety configuration |

@@ -3,6 +3,8 @@
 #include <ArduinoJson.h>
 #include <unity.h>
 
+#include <climits>
+#include <cstdio>
 #include <cstring>
 
 #include "Protocol.h"
@@ -88,7 +90,7 @@ void test_unknown_type_is_not_an_error()
 void test_reserved_types()
 {
     Inbound in;
-    parseStr(R"({"v":1,"type":"emotion","valence":0.7})", in);
+    parseStr(R"({"v":1,"type":"gesture","name":"wave"})", in);
     TEST_ASSERT_EQUAL(InType::Reserved, in.type);
     parseStr(R"({"v":1,"type":"audio_chunk"})", in);
     TEST_ASSERT_EQUAL(InType::Reserved, in.type);
@@ -229,6 +231,254 @@ void test_buffer_too_small_returns_zero()
     TEST_ASSERT_EQUAL_size_t(0, encodePresence(tiny, sizeof(tiny), p, 1, 0));
 }
 
+// ---------------------------------------------------------------- body display (role "body")
+
+void test_parse_emotion()
+{
+    Inbound in;
+    parseStr(R"({"v":1,"type":"emotion","name":"happy","intensity":0.8,"valence":2,"arousal":0.4})", in);
+    TEST_ASSERT_EQUAL(InType::Emotion, in.type);
+    TEST_ASSERT_TRUE(in.valid);
+    TEST_ASSERT_EQUAL(Emotion::Happy, in.emotion);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6, 0.8f, in.intensity);
+    TEST_ASSERT_TRUE(in.has_valence);
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, in.valence);  // clamped
+    TEST_ASSERT_TRUE(in.has_arousal);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6, 0.4f, in.arousal);
+}
+
+void test_parse_emotion_defaults_and_unknown_name()
+{
+    Inbound in;
+    parseStr(R"({"v":1,"type":"emotion","name":"sleepy"})", in);
+    TEST_ASSERT_TRUE(in.valid);
+    TEST_ASSERT_EQUAL(Emotion::Sleepy, in.emotion);
+    TEST_ASSERT_EQUAL_FLOAT(kDefaultIntensity, in.intensity);
+    TEST_ASSERT_FALSE(in.has_valence);
+    TEST_ASSERT_FALSE(in.has_arousal);
+
+    parseStr(R"({"v":1,"type":"emotion","name":"furious","intensity":-3})", in);
+    TEST_ASSERT_EQUAL(InType::Emotion, in.type);
+    TEST_ASSERT_FALSE(in.valid);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, in.intensity);
+}
+
+void test_emotion_names_round_trip()
+{
+    const char* names[] = {"neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited"};
+    for (const char* n : names) {
+        Emotion e;
+        TEST_ASSERT_TRUE(emotionFromString(n, e));
+        TEST_ASSERT_EQUAL_STRING(n, toString(e));
+    }
+    Emotion e;
+    TEST_ASSERT_FALSE(emotionFromString(nullptr, e));
+}
+
+void test_parse_display_clear()
+{
+    Inbound in;
+    parseStr(R"({"v":1,"type":"display_clear","request_id":"pi-3"})", in);
+    TEST_ASSERT_EQUAL(InType::DisplayClear, in.type);
+    TEST_ASSERT_TRUE(in.valid);
+    TEST_ASSERT_EQUAL_STRING("", in.card_id);
+
+    parseStr(R"({"v":1,"type":"display_clear","id":"hello"})", in);
+    TEST_ASSERT_EQUAL_STRING("hello", in.card_id);
+
+    parseStr(R"({"v":1,"type":"display_clear","id":"this-id-is-far-too-long-for-a-card"})", in);
+    TEST_ASSERT_FALSE(in.valid);
+}
+
+void test_parse_display_card()
+{
+    const char* msg = R"({"v":1,"type":"display_show","seq":52,"t_ms":90500,"request_id":"pi-17",)"
+                      R"("card":"text","id":"hello","title":"Hello","text":"Nice to see you again!","ttl_s":30})";
+    Inbound in;
+    parseStr(msg, in);
+    TEST_ASSERT_EQUAL(InType::DisplayShow, in.type);
+    TEST_ASSERT_EQUAL_STRING("hello", in.card_id);
+    TEST_ASSERT_EQUAL_STRING("pi-17", in.request_id);
+
+    DisplayCard card;
+    TEST_ASSERT_EQUAL(CardResult::Ok, parseDisplayCard(msg, std::strlen(msg), card));
+    TEST_ASSERT_EQUAL(CardKind::Text, card.kind);
+    TEST_ASSERT_EQUAL_STRING("hello", card.id);
+    TEST_ASSERT_EQUAL_STRING("Hello", card.title);
+    TEST_ASSERT_EQUAL_STRING("Nice to see you again!", card.text);
+    TEST_ASSERT_EQUAL_UINT32(30, card.ttl_s);
+    TEST_ASSERT_NULL(ackError(CardResult::Ok));
+}
+
+void test_parse_display_card_minimal()
+{
+    const char* msg = R"({"v":1,"type":"display_show","card":"text","text":"Hi"})";
+    DisplayCard card;
+    TEST_ASSERT_EQUAL(CardResult::Ok, parseDisplayCard(msg, std::strlen(msg), card));
+    TEST_ASSERT_EQUAL_STRING("", card.id);
+    TEST_ASSERT_EQUAL_STRING("", card.title);
+    TEST_ASSERT_EQUAL_UINT32(0, card.ttl_s);
+}
+
+void test_parse_display_card_refusals()
+{
+    DisplayCard card;
+    auto parseCard = [&card](const char* s) { return parseDisplayCard(s, std::strlen(s), card); };
+
+    TEST_ASSERT_EQUAL(CardResult::Unsupported, parseCard(R"({"type":"display_show","card":"weather","text":"x"})"));
+    TEST_ASSERT_EQUAL(CardResult::Unsupported, parseCard(R"({"type":"display_show","text":"x"})"));
+    TEST_ASSERT_EQUAL_STRING("unsupported_card", ackError(CardResult::Unsupported));
+
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"text"})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"text","text":5})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"text","text":"x","ttl_s":-1})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"text","text":"x","ttl_s":3601})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"text","text":"x","ttl_s":1.5})"));
+    TEST_ASSERT_EQUAL_STRING("invalid_fields", ackError(CardResult::Invalid));
+
+    TEST_ASSERT_EQUAL(CardResult::Malformed, parseCard("{nope"));
+    TEST_ASSERT_EQUAL(CardResult::Malformed, parseCard(R"({"type":"look","card":"text","text":"x"})"));
+}
+
+void test_parse_display_card_length_limits()
+{
+    // Text of exactly 480 bytes fits; 481 is refused, never truncated.
+    char msg[kMaxMessage];
+    char text[kCardTextLen + 1];
+    std::memset(text, 'a', kCardTextLen - 1);
+    text[kCardTextLen - 1] = '\0';
+    std::snprintf(msg, sizeof(msg), R"({"type":"display_show","card":"text","text":"%s"})", text);
+    DisplayCard card;
+    TEST_ASSERT_EQUAL(CardResult::Ok, parseDisplayCard(msg, std::strlen(msg), card));
+    TEST_ASSERT_EQUAL_size_t(kCardTextLen - 1, std::strlen(card.text));
+
+    text[kCardTextLen - 1] = 'a';
+    text[kCardTextLen]     = '\0';
+    std::snprintf(msg, sizeof(msg), R"({"type":"display_show","card":"text","text":"%s"})", text);
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseDisplayCard(msg, std::strlen(msg), card));
+
+    const char* long_title = R"({"type":"display_show","card":"text","text":"x",)"
+                             R"("title":"0123456789012345678901234567890123456789012345678"})";  // 49 bytes
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseDisplayCard(long_title, std::strlen(long_title), card));
+}
+
+void test_encode_hello_role()
+{
+    char buf[kMaxMessage];
+    const char* caps[] = {"display_1024x600"};
+    HelloInfo info{"stackchan-body-01", "0.1.0", caps, 1, "body"};
+    encodeHello(buf, sizeof(buf), info, 1, 0);
+    TEST_ASSERT_EQUAL_STRING("body", reparse(buf)["role"]);
+
+    // The head sends no role, so its hello bytes are unchanged.
+    HelloInfo head{"stackchan-01", "0.1.0", nullptr, 0};
+    encodeHello(buf, sizeof(buf), head, 1, 0);
+    TEST_ASSERT_TRUE(reparse(buf)["role"].isNull());
+}
+
+void test_encode_body_state()
+{
+    char buf[kMaxMessage];
+    BodyStateReport s;
+    s.screen      = BodyScreen::Card;
+    s.emotion     = Emotion::Curious;
+    s.card_id     = "hello";
+    s.fps         = 58.46f;
+    s.free_heap   = 245120;
+    s.free_psram  = 30112000;
+    s.uptime_ms   = 15010;
+    s.net         = BodyNet::Wifi;
+    s.wifi_rssi   = -48;
+    s.ip          = "192.0.2.47";
+    s.touches     = 3;
+    s.link.rtt_ms = 6;
+    TEST_ASSERT_TRUE(encodeBodyState(buf, sizeof(buf), s, 12, 15010) > 0);
+    JsonDocument d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("body_state", d["type"]);
+    TEST_ASSERT_EQUAL_STRING("card", d["screen"]);
+    TEST_ASSERT_EQUAL_STRING("curious", d["emotion"]);
+    TEST_ASSERT_EQUAL_STRING("hello", d["card_id"]);
+    TEST_ASSERT_FALSE(d["privacy"].as<bool>());
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 58.5f, d["fps"].as<float>());
+    TEST_ASSERT_EQUAL_UINT32(30112000, d["free_psram"].as<uint32_t>());
+    TEST_ASSERT_EQUAL_STRING("wifi", d["net"]);
+    TEST_ASSERT_EQUAL_INT(-48, d["wifi_rssi"].as<int>());
+    TEST_ASSERT_EQUAL_STRING("192.0.2.47", d["ip"]);
+    TEST_ASSERT_EQUAL_INT(6, d["link"]["rtt_ms"].as<int>());
+}
+
+void test_encode_body_state_minimal()
+{
+    char buf[kMaxMessage];
+    BodyStateReport s;
+    s.net = BodyNet::None;
+    s.ip  = "10.0.0.1";  // ignored without a network
+    encodeBodyState(buf, sizeof(buf), s, 1, 0);
+    JsonDocument d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("body", d["screen"]);
+    TEST_ASSERT_EQUAL_STRING("neutral", d["emotion"]);
+    TEST_ASSERT_TRUE(d["card_id"].isNull());
+    TEST_ASSERT_TRUE(d["net"].isNull());
+    TEST_ASSERT_TRUE(d["ip"].isNull());
+    TEST_ASSERT_TRUE(d["wifi_rssi"].isNull());
+    TEST_ASSERT_TRUE(d["link"]["rtt_ms"].isNull());
+
+    s.net = BodyNet::Ap;
+    encodeBodyState(buf, sizeof(buf), s, 2, 0);
+    d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("ap", d["net"]);
+    TEST_ASSERT_TRUE(d["wifi_rssi"].isNull());
+    TEST_ASSERT_EQUAL_STRING("10.0.0.1", d["ip"]);
+}
+
+void test_encode_body_events()
+{
+    char buf[kMaxMessage];
+    encodeTouch(buf, sizeof(buf), TouchGesture::Tap, TouchRegion::Heart, 512, 330, 13, 0);
+    JsonDocument d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("touch", d["type"]);
+    TEST_ASSERT_EQUAL_STRING("tap", d["gesture"]);
+    TEST_ASSERT_EQUAL_STRING("heart", d["region"]);
+    TEST_ASSERT_EQUAL_INT(330, d["y"].as<int>());
+
+    encodeTouch(buf, sizeof(buf), TouchGesture::SwipeLeft, TouchRegion::None, -1, -1, 14, 0);
+    d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("swipe_left", d["gesture"]);
+    TEST_ASSERT_EQUAL_STRING("none", d["region"]);
+    TEST_ASSERT_TRUE(d["x"].isNull());
+
+    encodeButton(buf, sizeof(buf), ButtonKey::Talk, ButtonAction::LongPress, 15, 0);
+    d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("button", d["type"]);
+    TEST_ASSERT_EQUAL_STRING("talk", d["key"]);
+    TEST_ASSERT_EQUAL_STRING("long_press", d["action"]);
+
+    encodePrivacy(buf, sizeof(buf), true, 16, 0);
+    d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("privacy", d["type"]);
+    TEST_ASSERT_TRUE(d["on"].as<bool>());
+}
+
+void test_body_state_worst_case_fits_one_frame()
+{
+    char buf[kMaxMessage];
+    BodyStateReport s;
+    s.screen      = BodyScreen::Setup;
+    s.emotion     = Emotion::Surprised;
+    s.card_id     = "abcdefghijklmnopqrstuvw";  // 23 characters
+    s.privacy     = true;
+    s.fps         = 999.9f;
+    s.free_heap   = UINT32_MAX;
+    s.free_psram  = UINT32_MAX;
+    s.uptime_ms   = UINT32_MAX;
+    s.net         = BodyNet::Wifi;
+    s.wifi_rssi   = INT32_MIN;
+    s.ip          = "255.255.255.255";
+    s.touches     = UINT32_MAX;
+    s.link        = {UINT32_MAX, INT32_MAX, UINT32_MAX, UINT32_MAX};
+    TEST_ASSERT_TRUE(encodeBodyState(buf, sizeof(buf), s, UINT32_MAX, UINT32_MAX) > 0);
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -248,5 +498,18 @@ int main(int, char**)
     RUN_TEST(test_encode_ack_and_pong);
     RUN_TEST(test_encode_state);
     RUN_TEST(test_buffer_too_small_returns_zero);
+    RUN_TEST(test_parse_emotion);
+    RUN_TEST(test_parse_emotion_defaults_and_unknown_name);
+    RUN_TEST(test_emotion_names_round_trip);
+    RUN_TEST(test_parse_display_clear);
+    RUN_TEST(test_parse_display_card);
+    RUN_TEST(test_parse_display_card_minimal);
+    RUN_TEST(test_parse_display_card_refusals);
+    RUN_TEST(test_parse_display_card_length_limits);
+    RUN_TEST(test_encode_hello_role);
+    RUN_TEST(test_encode_body_state);
+    RUN_TEST(test_encode_body_state_minimal);
+    RUN_TEST(test_encode_body_events);
+    RUN_TEST(test_body_state_worst_case_fits_one_frame);
     return UNITY_END();
 }

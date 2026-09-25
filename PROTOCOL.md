@@ -7,7 +7,7 @@ validates every example, every Pi-generated command, and all simulator traffic
 against the schemas.
 
 Implementations:
-- Head firmware: [`stackchan-firmware/lib/Protocol`](stackchan-firmware/lib/Protocol)
+- Firmware (head and body): [`shared/firmware/Protocol`](shared/firmware/Protocol), tested by `pio test -d stackchan-firmware -e native -f test_protocol`
 - Pi: [`pi-companion/src/companion/stackchan/protocol.py`](pi-companion/src/companion/stackchan/protocol.py) and the multi-device server [`websocket.py`](pi-companion/src/companion/stackchan/websocket.py)
 - Simulators: [`fake_stackchan.py`](pi-companion/src/companion/sim/fake_stackchan.py) (head) and [`fake_body.py`](pi-companion/src/companion/sim/fake_body.py) (body display)
 - Body firmware (ESP32-P4): planned in `p4-body-firmware/` (Milestone 1.2)
@@ -329,7 +329,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 
 ## Changing the protocol
 
-1. Update the firmware (`lib/Protocol`, and the body firmware once it exists), the Pi (`protocol.py`) and the simulators together.
+1. Update the firmware (`shared/firmware/Protocol`, used by the head and the body), the Pi (`protocol.py`) and the simulators together.
 2. Update or add the schema and an example in `shared/protocol/`.
 3. Update this file and `CHANGELOG.md`.
 4. Run `pio test -e native` and `pytest`. The schema tests catch drift between the implementations.

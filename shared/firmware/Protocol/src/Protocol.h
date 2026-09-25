@@ -1,6 +1,7 @@
-// Pi <-> StackChan WebSocket protocol, version 1. See /PROTOCOL.md.
+// Pi <-> device WebSocket protocol, version 1. See /PROTOCOL.md.
 //
-// Pure C++ + ArduinoJson so it builds for both the CoreS3 and the native test
+// Shared by the StackChan head (CoreS3) and the body display (ESP32-P4).
+// Pure C++ + ArduinoJson so it builds for both devices and the native test
 // environment. Compatibility rules implemented here:
 //   * unknown fields are ignored;
 //   * unknown message types parse successfully as InType::Unknown (never an error);
@@ -19,11 +20,18 @@ constexpr size_t kMaxMessage  = 1024;
 constexpr size_t kRequestIdLen = 40;
 constexpr size_t kTypeNameLen  = 24;
 
-// ---------------------------------------------------------------- inbound (Pi -> StackChan)
+// Card limits, identical to the Pi (protocol.py CARD_*). Lengths include the NUL.
+constexpr size_t kCardIdLen      = 24;   // id: 1..23 characters
+constexpr size_t kCardTitleLen   = 49;   // title: <= 48 bytes UTF-8
+constexpr size_t kCardTextLen    = 481;  // text: <= 480 bytes UTF-8
+constexpr uint32_t kCardTtlMaxS  = 3600;
+constexpr float kDefaultIntensity = 0.7f;  // emotion without "intensity"
+
+// ---------------------------------------------------------------- inbound (Pi -> device)
 
 enum class InType : uint8_t {
     Unknown,
-    Reserved,  // defined for a later milestone (emotion, gesture, speech, mouth, audio_*)
+    Reserved,  // defined for a later milestone (gesture, speech, mouth, audio_*)
     HelloAck,
     Ping,
     Pong,
@@ -32,7 +40,12 @@ enum class InType : uint8_t {
     Auto,
     SelfTest,
     GetDiag,
+    Emotion,       // every device; the head ignores it until the face exists (M3)
+    DisplayShow,   // body only; the card itself is read with parseDisplayCard()
+    DisplayClear,  // body only
 };
+
+enum class Emotion : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited };
 
 enum class ParseResult : uint8_t {
     Ok,
@@ -61,14 +74,48 @@ struct Inbound {
     float yaw_deg   = 0.0f;
     float pitch_deg = 0.0f;
     float speed     = 0.5f;
+    // emotion: valid only with a known name; intensity clamped to 0..1
+    Emotion emotion   = Emotion::Neutral;
+    float intensity   = kDefaultIntensity;
+    bool has_valence  = false;
+    float valence     = 0.0f;  // -1..1
+    bool has_arousal  = false;
+    float arousal     = 0.0f;  // 0..1
+    // display_show / display_clear: optional card id (empty = none; display_clear then clears any card)
+    char card_id[kCardIdLen] = "";
 
     bool hasRequestId() const { return request_id[0] != '\0'; }
 };
 
 ParseResult parse(const char* json, size_t len, Inbound& out);
 const char* toString(InType t);
+const char* toString(Emotion e);
+bool emotionFromString(const char* name, Emotion& out);
 
-// ---------------------------------------------------------------- outbound (StackChan -> Pi)
+// display_show carries up to ~560 bytes of card, too much for Inbound (which the
+// head also uses), so the body reads the card in a second pass.
+enum class CardKind : uint8_t { Text };
+
+struct DisplayCard {
+    CardKind kind            = CardKind::Text;
+    char id[kCardIdLen]      = "";
+    char title[kCardTitleLen] = "";
+    char text[kCardTextLen]  = "";
+    uint32_t ttl_s           = 0;  // 0 = until cleared or replaced
+};
+
+enum class CardResult : uint8_t {
+    Ok,
+    Malformed,    // not a display_show object
+    Unsupported,  // card kind this firmware cannot draw -> ack error "unsupported_card"
+    Invalid,      // missing text or a field out of range -> ack error "invalid_fields"
+};
+
+CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out);
+// Ack error string for a failed parseDisplayCard(), or nullptr for Ok.
+const char* ackError(CardResult r);
+
+// ---------------------------------------------------------------- outbound (device -> Pi)
 // All encoders return the number of bytes written (excluding NUL), or 0 if
 // the buffer was too small.
 
@@ -77,6 +124,7 @@ struct HelloInfo {
     const char* firmware         = "";
     const char* const* caps      = nullptr;
     size_t caps_count            = 0;
+    const char* role             = nullptr;  // "head" | "body"; nullptr leaves it out (= head)
 };
 
 struct TargetReport {
@@ -126,6 +174,30 @@ struct StateReport {
     uint32_t free_heap     = 0;
 };
 
+enum class BodyScreen : uint8_t { Body, Card, Setup };
+enum class BodyNet : uint8_t { None, Wifi, Eth, Ap };  // None leaves net, wifi_rssi and ip out
+
+struct BodyStateReport {
+    BodyScreen screen      = BodyScreen::Body;
+    Emotion emotion        = Emotion::Neutral;
+    const char* card_id    = nullptr;  // nullptr or "" leaves it out
+    bool privacy           = false;
+    float fps              = 0.0f;
+    uint32_t free_heap     = 0;
+    uint32_t free_psram    = 0;
+    uint32_t uptime_ms     = 0;
+    BodyNet net            = BodyNet::None;
+    int32_t wifi_rssi      = 0;        // sent only with BodyNet::Wifi
+    const char* ip         = nullptr;  // nullptr or "" leaves it out
+    uint32_t touches       = 0;
+    LinkDiagReport link;
+};
+
+enum class TouchGesture : uint8_t { Tap, LongPress, SwipeLeft, SwipeRight };
+enum class TouchRegion : uint8_t { Heart, Torso, ArmLeft, ArmRight, Card, None };
+enum class ButtonKey : uint8_t { Talk, Privacy };
+enum class ButtonAction : uint8_t { Click, LongPress };
+
 size_t encodeHello(char* buf, size_t cap, const HelloInfo& info, uint32_t seq, uint32_t t_ms);
 size_t encodePresence(char* buf, size_t cap, const PresenceReport& p, uint32_t seq, uint32_t t_ms);
 size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, uint32_t t_ms);
@@ -135,5 +207,13 @@ size_t encodePing(char* buf, size_t cap, const char* request_id, uint32_t seq, u
 size_t encodePong(char* buf, size_t cap, const char* request_id, uint32_t echo_t_ms, uint32_t seq, uint32_t t_ms);
 size_t encodeAck(char* buf, size_t cap, const char* request_id, const char* for_type, bool ok, const char* error,
                  uint32_t seq, uint32_t t_ms);
+
+// Body display (role "body").
+size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t seq, uint32_t t_ms);
+// x/y in screen pixels; a negative value leaves the coordinates out.
+size_t encodeTouch(char* buf, size_t cap, TouchGesture gesture, TouchRegion region, int32_t x, int32_t y,
+                   uint32_t seq, uint32_t t_ms);
+size_t encodeButton(char* buf, size_t cap, ButtonKey key, ButtonAction action, uint32_t seq, uint32_t t_ms);
+size_t encodePrivacy(char* buf, size_t cap, bool on, uint32_t seq, uint32_t t_ms);
 
 }  // namespace proto
