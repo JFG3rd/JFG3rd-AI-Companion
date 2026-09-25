@@ -11,7 +11,9 @@ import pytest
 from companion.config import StackChanConfig
 from companion.radar.target_state import TargetState
 from companion.services.latency import LatencyTracker
+from companion.sim.fake_body import FakeBody
 from companion.sim.fake_stackchan import FakeStackChan
+from companion.stackchan.protocol import Role
 from companion.stackchan.state import StackChanState
 from companion.stackchan.websocket import StackChanServer
 
@@ -41,6 +43,12 @@ class RunningFake:
     task: asyncio.Task[None]
 
 
+@dataclass
+class RunningBody:
+    fake: FakeBody
+    task: asyncio.Task[None]
+
+
 @pytest.fixture
 async def fake(server: StackChanServer) -> AsyncIterator[RunningFake]:
     fake = FakeStackChan(f"ws://127.0.0.1:{server.port}/stackchan", scenario="walk", ping_interval_s=0.2)
@@ -48,6 +56,18 @@ async def fake(server: StackChanServer) -> AsyncIterator[RunningFake]:
     await server.wait_for_session(timeout=5)
     await asyncio.wait_for(fake.session.wait(), timeout=5)
     yield RunningFake(fake, task)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await task
+
+
+@pytest.fixture
+async def fake_body(server: StackChanServer) -> AsyncIterator[RunningBody]:
+    body = FakeBody(f"ws://127.0.0.1:{server.port}/stackchan", telemetry_hz=5.0, ping_interval_s=0.2)
+    task = asyncio.create_task(body.run())
+    await server.wait_for_session(timeout=5, role=Role.BODY)
+    await asyncio.wait_for(body.session.wait(), timeout=5)
+    yield RunningBody(body, task)
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError, Exception):
         await task

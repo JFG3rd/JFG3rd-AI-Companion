@@ -123,11 +123,15 @@ cd pi-companion && .venv/bin/companion           # server on ws://0.0.0.0:8765/s
 Console commands:
 
 ```
-status | diag | ping | latency
+status | devices | diag | latency
+ping [head|body|all]   round-trip time (default: head)
 look 0.3 -0.1          gaze target, -1..1           -> MANUAL_GAZE
 head 15 8 0.4          yaw°, pitch°, speed 0..1     -> MANUAL_HEAD
 auto                   back to AUTO_TRACK
 selftest               slow servo test
+emotion happy 0.8      emotion on every device (head and body)
+body show Hello!       text card on the body display
+body clear | status    remove the card | body details (screen, privacy, keys)
 ```
 
 ### 3. No hardware? Use the simulator
@@ -135,8 +139,11 @@ selftest               slow servo test
 ```bash
 cd pi-companion && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/companion                                         # terminal 1
-.venv/bin/python ../tools/fake_stackchan.py --scenario walk  # terminal 2
+.venv/bin/python ../tools/fake_stackchan.py --scenario walk  # terminal 2: simulated head
+.venv/bin/python ../tools/fake_body.py --touch-every 3       # terminal 3: simulated body display
 ```
+
+Both simulators connect to the same server; `devices` in the console lists them.
 
 ## Development environment
 

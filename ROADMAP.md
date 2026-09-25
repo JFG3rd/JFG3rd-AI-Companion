@@ -35,6 +35,20 @@ A standalone debug and settings website on the StackChan. It works without the P
 - Gzipped assets in a LittleFS partition; no external resources
 - Acceptance: with the Pi switched off, the StackChan can be set up, calibrated and debugged from a phone browser
 
+## Milestone 1.2: Body display (ESP32-P4), pulled forward
+
+A 7" ESP32-P4X-Function-EV-Board below the StackChan head shows the robot's body, reacts to emotions and
+shows information cards. Pulled forward on 2026-09-25 to use the wait for the LD2450 cable; it runs in
+parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from the author's
+[SpectraLab-P4](https://github.com/JFG3rd/SpectraLab-P4) (Wi-Fi manager, display, keycaps, web server).
+
+- [x] **Slice A, Pi multi-device server:** one path, `role` in `hello` (missing = head), one session per role, `emotion` broadcast, `display_show`/`display_clear`, `body_state`, `touch`, `button`, `privacy`; console `devices`, `emotion`, `body …`, `ping body|all`; body simulator; schemas and tests
+- [ ] **Slice B, shared C++ protocol library** for the head and body firmware (`shared/firmware/`)
+- [ ] **Slice C, `p4-body-firmware/`:** ESP-IDF skeleton from SpectraLab-P4 (Wi-Fi via the C6, display, touch, keycaps, device console), Pi link, BodyModel, body view, text cards, status overlay
+- [ ] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md); decide portrait or landscape
+- Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)
+- Later: weather/image/diagram cards, body gestures, P4 camera (shares I2C pads with touch), P4 speaker/mic as an audio route
+
 ## Milestone 2: Spatial attention and radar tracking
 
 Goal: StackChan appears to watch and follow a person naturally using radar alone.

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:touch",
+  "title": "touch (body -> Pi)",
+  "description": "Touch event on the body display (rate-limited to 5/s).",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "gesture",
+    "region"
+  ],
+  "properties": {
+    "type": {
+      "const": "touch"
+    },
+    "gesture": {
+      "enum": [
+        "tap",
+        "long_press",
+        "swipe_left",
+        "swipe_right"
+      ]
+    },
+    "region": {
+      "enum": [
+        "heart",
+        "torso",
+        "arm_left",
+        "arm_right",
+        "card",
+        "none"
+      ]
+    },
+    "x": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "y": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

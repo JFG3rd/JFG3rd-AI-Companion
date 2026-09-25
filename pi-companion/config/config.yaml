@@ -4,13 +4,16 @@
 # plus CLAUDE_MODEL for llm.model.
 # Relative paths are resolved against the pi-companion/ directory.
 
+# WebSocket server for every device: the StackChan head and the ESP32-P4 body
+# display both connect to ws://<pi>:<port><path> and announce their role in hello.
 stackchan:
-  listen_host: 0.0.0.0      # WebSocket server; StackChan connects to ws://<pi>:<port><path>
+  listen_host: 0.0.0.0
   listen_port: 8765
   path: /stackchan
-  ping_interval_s: 2.0      # Pi -> StackChan ping for round-trip latency
+  ping_interval_s: 2.0      # Pi -> device ping for round-trip latency
   request_timeout_s: 2.0    # wait this long for an `ack` to a command
-  presence_stale_s: 3.0     # presence older than this is treated as unknown
+  presence_stale_s: 3.0     # radar presence older than this is treated as unknown
+  hello_timeout_s: 5.0      # close a new connection that sends no hello within this time
 
 logging:
   level: INFO

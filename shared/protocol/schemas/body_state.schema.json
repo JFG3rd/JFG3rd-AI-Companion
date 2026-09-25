@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:body_state",
+  "title": "body_state (body -> Pi)",
+  "description": "Periodic body display state (~1 Hz and after hello_ack).",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "screen",
+    "emotion"
+  ],
+  "properties": {
+    "type": {
+      "const": "body_state"
+    },
+    "screen": {
+      "enum": [
+        "body",
+        "card",
+        "setup"
+      ]
+    },
+    "emotion": {
+      "enum": [
+        "neutral",
+        "happy",
+        "sad",
+        "surprised",
+        "curious",
+        "thinking",
+        "sleepy",
+        "excited"
+      ]
+    },
+    "card_id": {
+      "type": "string"
+    },
+    "privacy": {
+      "type": "boolean"
+    },
+    "fps": {
+      "type": "number",
+      "minimum": 0
+    },
+    "free_heap": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "free_psram": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "uptime_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "net": {
+      "enum": [
+        "wifi",
+        "eth",
+        "ap"
+      ]
+    },
+    "wifi_rssi": {
+      "type": "integer"
+    },
+    "ip": {
+      "type": "string"
+    },
+    "touches": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "link": {
+      "type": "object",
+      "properties": {
+        "ws_connects": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rtt_ms": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tx_dropped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rx_dropped": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

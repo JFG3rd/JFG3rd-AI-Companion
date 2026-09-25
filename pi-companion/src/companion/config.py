@@ -33,6 +33,7 @@ class StackChanConfig:
     ping_interval_s: float = 2.0
     request_timeout_s: float = 2.0
     presence_stale_s: float = 3.0
+    hello_timeout_s: float = 5.0
 
 
 @dataclass

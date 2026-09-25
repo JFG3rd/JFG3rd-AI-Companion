@@ -24,6 +24,7 @@ dev = [
 [project.scripts]
 companion = "companion.assistant:main"
 fake-stackchan = "companion.sim.fake_stackchan:main"
+fake-body = "companion.sim.fake_body:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,8 +1,9 @@
 """pi-companion entry point.
 
-Milestone 1: runs the StackChan WebSocket server, collects telemetry and offers
-a development console. Speech, Claude and memory are added in later milestones
-as separate modules under audio/, llm/ and conversation/.
+Milestones 1 and 1.2: runs the WebSocket server for the StackChan head and the
+ESP32-P4 body display, collects telemetry and offers a development console.
+Speech, Claude and memory are added in later milestones as separate modules
+under audio/, llm/ and conversation/.
 
     companion                   server + interactive console
     companion --no-cli          server only (e.g. under systemd)
@@ -24,16 +25,20 @@ from companion.config import AppConfig, ConfigError, load_config
 from companion.radar.target_state import TargetState
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
-from companion.stackchan.state import StackChanState
-from companion.stackchan.websocket import StackChanServer
+from companion.stackchan.protocol import Role
+from companion.stackchan.state import BodyState, StackChanState
+from companion.stackchan.websocket import DeviceServer
 
 log = logging.getLogger("companion")
 
 
 async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     latency = LatencyTracker(cfg.resolve(cfg.latency.file), enabled=cfg.latency.enabled)
-    state = StackChanState(radar=TargetState(stale_after_s=cfg.stackchan.presence_stale_s))
-    server = StackChanServer(cfg.stackchan, state, latency)
+    states = {
+        Role.HEAD: StackChanState(radar=TargetState(stale_after_s=cfg.stackchan.presence_stale_s)),
+        Role.BODY: BodyState(),
+    }
+    server = DeviceServer(cfg.stackchan, states, latency)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

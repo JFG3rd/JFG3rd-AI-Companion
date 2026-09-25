@@ -1,4 +1,4 @@
-# Pi ↔ StackChan protocol
+# Pi ↔ device protocol (StackChan head, body display)
 
 **Current version: 1.** JSON Schemas (the machine-checked contract) live in
 [`shared/protocol/schemas/`](shared/protocol/schemas), and examples in
@@ -7,18 +7,30 @@ validates every example, every Pi-generated command, and all simulator traffic
 against the schemas.
 
 Implementations:
-- Firmware: [`stackchan-firmware/lib/Protocol`](stackchan-firmware/lib/Protocol)
-- Pi: [`pi-companion/src/companion/stackchan/protocol.py`](pi-companion/src/companion/stackchan/protocol.py)
-- Simulator: [`companion/sim/fake_stackchan.py`](pi-companion/src/companion/sim/fake_stackchan.py)
+- Head firmware: [`stackchan-firmware/lib/Protocol`](stackchan-firmware/lib/Protocol)
+- Pi: [`pi-companion/src/companion/stackchan/protocol.py`](pi-companion/src/companion/stackchan/protocol.py) and the multi-device server [`websocket.py`](pi-companion/src/companion/stackchan/websocket.py)
+- Simulators: [`fake_stackchan.py`](pi-companion/src/companion/sim/fake_stackchan.py) (head) and [`fake_body.py`](pi-companion/src/companion/sim/fake_body.py) (body display)
+- Body firmware (ESP32-P4): planned in `p4-body-firmware/` (Milestone 1.2)
+
+## Devices and roles
+
+| Role | Device | Embodies |
+|---|---|---|
+| `head` | M5Stack StackChan (CoreS3) | Face, gaze, head motion; the LD2450 radar is wired to it |
+| `body` | ESP32-P4X-Function-EV-Board with a 7" display | Body animation, information cards, two keycaps (talk, privacy) |
+
+Every device connects to the **same** URL and announces its role in `hello`. A `hello` **without** a
+`role` is the head: StackChan firmware written before roles existed keeps working unchanged.
 
 ## Transport
 
-- One persistent **WebSocket**. The Raspberry Pi is the **server**; the StackChan is the **client**.
+- One persistent **WebSocket per device**. The Raspberry Pi is the **server**; every device is a **client**.
 - URL: `ws://<pi-host>:8765/stackchan` (port and path are configurable on both sides). Other paths are rejected with close code 1008.
-- Text frames, one JSON object per frame, UTF-8, at most **1024 bytes** (the firmware drops larger inbound messages and counts them in `rx_dropped`).
-- The StackChan reconnects automatically with **exponential backoff** (0.5 s doubling to 10 s, reset on success).
+- Text frames, one JSON object per frame, UTF-8, **at most 1023 bytes** (the firmware drops inbound messages of 1024 bytes or more and counts them in `rx_dropped`; the Pi refuses to send them).
+- Devices reconnect automatically with **exponential backoff** (0.5 s doubling to 10 s, reset on success).
 - WebSocket-level heartbeat: 5 s ping, 3 s timeout, disconnect after 2 misses.
-- **One StackChan session at a time.** A newer connection replaces an older one, which covers stale sockets after a Wi-Fi drop.
+- **One session per role.** An accepted `hello` replaces any session with the **same role or the same `device_id`**, which covers stale sockets after a Wi-Fi drop; its pending requests fail. Head and body sessions coexist.
+- A connection that sends no `hello` within `hello_timeout_s` (5 s) is closed with code 1008. Messages before `hello` are ignored.
 
 ## Envelope
 
@@ -43,8 +55,10 @@ Every message carries:
    - If an unknown command carries a `request_id`, the StackChan answers `ack` with `ok:false, error:"unsupported"`.
 3. **Version negotiation:** `hello` carries `proto_min`/`proto_max`. The Pi picks the highest common version and returns it in `hello_ack.proto`.
    - With no common version: `hello_ack.accepted = false`, `error: "protocol_mismatch"`, then close code 1002.
+   - With an unknown `role`: `hello_ack.accepted = false`, `error: "unknown_role"`, then close code 1008.
 4. A **breaking change** (renaming or removing a field, changing semantics or units) requires a new protocol version, a schema update, a PROTOCOL.md update, and a CHANGELOG entry.
-5. Types reserved for later milestones (`emotion`, `gesture`, `speech`, `mouth`, `audio_*`) are accepted and ignored by Milestone 1 firmware.
+5. Types a device does not implement yet are accepted and ignored. The Milestone 1 head firmware ignores `emotion` (until the procedural face, M3), `gesture`, `speech`, `mouth` and `audio_*`.
+6. A message type sent by the wrong role (for example `presence` from the body) is ignored by the Pi and logged once.
 
 ## Session sequence
 
@@ -63,9 +77,26 @@ StackChan                                   Pi
 
 The StackChan sends no telemetry until it receives `hello_ack` with `accepted: true`.
 
-## StackChan → Pi
+Body display:
+
+```
+Body (ESP32-P4)                              Pi
+   |---- WebSocket connect /stackchan ------>|
+   |---- hello {device_id, role:"body", fw, proto_min/max, caps} ->|
+   |<--- hello_ack {accepted, proto, role} --|
+   |---- body_state ------------------------>|   immediately after hello_ack, then ~1 Hz
+   |<--> ping / pong (each side, ~every 2 s)  |
+   |<--- emotion (broadcast, no request_id) --|
+   |<--- display_show / display_clear (request_id) |
+   |---- ack (same request_id) ------------->|
+   |---- touch / button / privacy (events) ->|
+```
+
+## Head (StackChan) → Pi
 
 ### `hello`
+Sent by every device. `role` is optional (`head` or `body`); the StackChan firmware omits it.
+
 ```json
 {"v":1,"type":"hello","seq":1,"t_ms":5230,"device_id":"stackchan-a1b2c3","fw":"0.1.0",
  "proto_min":1,"proto_max":1,"caps":["radar_ld2450","head_scs0009","status_view","ota"]}
@@ -146,11 +177,13 @@ Errors:
 - `busy_or_suspended`: the self-test is already running, or OTA is in progress.
 - `unsupported`: the type is unknown or reserved.
 
-## Pi → StackChan
+## Pi → head (StackChan)
 
 ### `hello_ack`
+Sent to every device. Echoes the accepted `role`.
+
 ```json
-{"v":1,"type":"hello_ack","seq":1,"t_ms":12,"accepted":true,"proto":1,"server":"pi-companion","server_version":"0.1.0"}
+{"v":1,"type":"hello_ack","seq":1,"t_ms":12,"accepted":true,"proto":1,"role":"head","server":"pi-companion","server_version":"0.1.0"}
 ```
 
 ### `look`: gaze / attention target
@@ -189,10 +222,91 @@ Start the non-blocking servo self-test: small, slow moves around neutral, run as
 ### `get_diag`
 Request an immediate `diag` (with `request_id`).
 
+## Pi → every device
+
+### `emotion`
+Semantic emotion, **broadcast** to every connected device without a `request_id`. Each device renders it
+itself: the body animates arms, heart and colour; the head's face follows in Milestone 3. It is never
+pixels or servo angles.
+- `name`: `neutral`, `happy`, `sad`, `surprised`, `curious`, `thinking`, `sleepy`, `excited`.
+- `intensity`: 0…1 (default 0.7).
+- Optional `valence` (−1…1) and `arousal` (0…1) for the continuous ExpressionMixer (M3).
+
+```json
+{"v":1,"type":"emotion","seq":51,"t_ms":90112,"name":"happy","intensity":0.8}
+```
+
+## Pi → body
+
+### `display_show`
+Show an information card; the body returns to its animation when the card is cleared or expires. Acked.
+- `card`: kind. Only `text` is implemented; `weather`, `image` and `diagram` are reserved. An unknown kind is refused with `ok:false, error:"unsupported_card"`.
+- `id` (optional, ≤ 23 characters), `title` (optional, ≤ 48 bytes), `text` (≤ 480 bytes UTF-8).
+- `ttl_s`: seconds until the card expires; `0` = until cleared or replaced (maximum 3600).
+- Images will travel as a URL the body fetches from the Pi, never inline (frame limit).
+
+```json
+{"v":1,"type":"display_show","seq":52,"t_ms":90500,"request_id":"pi-17","card":"text","id":"hello",
+ "title":"Hello","text":"Nice to see you again!","ttl_s":30}
+```
+
+### `display_clear`
+Remove the current card, or only the card with this `id`. Acked.
+
+```json
+{"v":1,"type":"display_clear","seq":53,"t_ms":91000,"request_id":"pi-18"}
+```
+
+## Body → Pi
+
+### `body_state`
+Sent at ~1 Hz and right after `hello_ack`.
+
+| Field | Meaning |
+|---|---|
+| `screen` | `body` (animation), `card` (information card) or `setup` (Wi-Fi setup portal) |
+| `emotion` | Emotion currently shown |
+| `card_id` | Id of the card on screen, if it has one |
+| `privacy` | Privacy mode (Key 2); also reported as an event, see `privacy` |
+| `fps`, `free_heap`, `free_psram`, `uptime_ms` | Rendering and memory health |
+| `net`, `wifi_rssi`, `ip` | `wifi`, `eth` or `ap` (own setup network) |
+| `touches` | Touch events since boot |
+| `link` | `ws_connects`, `rtt_ms`, `tx_dropped`, `rx_dropped`, as in the head's `diag` |
+
+```json
+{"v":1,"type":"body_state","seq":12,"t_ms":15010,"screen":"body","emotion":"neutral","privacy":false,
+ "fps":58.5,"free_heap":245120,"free_psram":30112000,"uptime_ms":15010,"net":"wifi","wifi_rssi":-48,
+ "ip":"192.0.2.47","touches":3,"link":{"ws_connects":1,"rtt_ms":6.2,"tx_dropped":0,"rx_dropped":0}}
+```
+
+### `touch`
+A touch on the body display, rate-limited to 5 per second. `gesture`: `tap`, `long_press`, `swipe_left`,
+`swipe_right`. `region`: `heart`, `torso`, `arm_left`, `arm_right`, `card`, `none`. `x`/`y` in display pixels.
+
+```json
+{"v":1,"type":"touch","seq":13,"t_ms":15800,"gesture":"tap","region":"heart","x":512,"y":330}
+```
+
+### `button`
+A keycap event. `key`: `talk` (Key 1) or `privacy` (Key 2). `action`: `click` or `long_press`.
+A long press on `talk` also restarts the body locally (the escape hatch), so the Pi may see the body reconnect.
+
+```json
+{"v":1,"type":"button","seq":14,"t_ms":16100,"key":"talk","action":"click"}
+```
+
+### `privacy`
+The privacy mode changed. **The body owns the switch** and its red LED shows it locally, even with the Pi
+offline. While `on` is true the Pi must not use the microphone or the camera (enforced from Milestone 4).
+
+```json
+{"v":1,"type":"privacy","seq":15,"t_ms":17250,"on":true}
+```
+
 ## Both directions: `ping` / `pong`
 The receiver answers `ping` with `pong`, echoing `request_id` and copying the ping's `t_ms` into `echo_t_ms`. The sender computes RTT on its own clock.
-- The Pi pings every `ping_interval_s` (2 s).
-- The StackChan pings every 2 s and shows the RTT on screen.
+- The Pi pings every connected device every `ping_interval_s` (2 s).
+- The StackChan pings every 2 s and shows the RTT on screen; the body does the same on its status overlay.
 
 ```json
 {"v":1,"type":"ping","seq":48,"t_ms":64000,"request_id":"sc-12"}
@@ -205,8 +319,9 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 
 | Type | Direction | Milestone | Purpose (draft) |
 |---|---|---|---|
-| `emotion` | Pi → SC | 3 / 6 | Continuous emotion parameters (`valence`, `arousal`, `attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
-| `gesture` | Pi → SC | 8 | `{name, intensity}`: head gesture applied as an offset over the base pose |
+| `emotion` extensions | Pi → all | 3 / 6 | More continuous parameters (`attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
+| `gesture` | Pi → head, body | 7 | `{name, intensity}`: head gesture as an offset over the base pose; arm gestures on the body |
+| `display_show` cards | Pi → body | 6 / 11 | `weather`, `image` (by URL from the Pi), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` | Pi → SC | 5 | Mouth amplitude / viseme stream for lip-sync |
 | `audio_*` | both | 5 | Audio streaming, only if the audio routing puts the mic or speaker on the StackChan |
@@ -214,7 +329,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 
 ## Changing the protocol
 
-1. Update the firmware (`lib/Protocol`) and the Pi (`protocol.py`) together.
+1. Update the firmware (`lib/Protocol`, and the body firmware once it exists), the Pi (`protocol.py`) and the simulators together.
 2. Update or add the schema and an example in `shared/protocol/`.
 3. Update this file and `CHANGELOG.md`.
 4. Run `pio test -e native` and `pytest`. The schema tests catch drift between the implementations.

@@ -117,14 +117,15 @@ cancels a running self-test. OTA suspends all servo writes.
 |---|---|---|
 | `assistant.py` | M1 | Entry point: config, logging, server, CLI, signal handling |
 | `config.py` | M1 | `config/config.yaml` + `COMPANION_<SECTION>__<KEY>` env overrides; `CLAUDE_MODEL` |
-| `stackchan/protocol.py` | M1 | Envelope encoder, decoding, version negotiation, `look`/`head` field validation |
-| `stackchan/websocket.py` | M1 | Server, single-session policy, request/ack correlation, ping RTT |
-| `stackchan/state.py` | M1 | Device info, last state/diag, RTT |
+| `stackchan/protocol.py` | M1, M1.2 | Envelope encoder (1023-byte limit), decoding, version negotiation, roles, field helpers for `look`/`head`/`emotion`/`display_show` |
+| `stackchan/websocket.py` | M1.2 | `DeviceServer`: one path for every device, role from `hello`, one session per role, broadcast, per-device ping RTT |
+| `stackchan/session.py` | M1.2 | One connected device: socket, sequence numbers, request/ack correlation |
+| `stackchan/state.py` | M1, M1.2 | Per-role state: head (radar, state, diag) and body (screen, card, touches, keys, privacy) |
 | `radar/target_state.py` | M1 | Latest presence with staleness |
 | `services/latency.py` | M1 | Named marks → durations → JSONL + p50/p95 |
 | `services/logging.py` | M1 | Console + rotating file logs |
 | `cli.py` | M1 | Development console |
-| `sim/fake_stackchan.py` | M1 | Protocol-faithful StackChan simulator for development and tests |
+| `sim/fake_stackchan.py`, `sim/fake_body.py` | M1, M1.2 | Protocol-faithful simulators of the head and the body display (shared base `sim/fake_device.py`) |
 | `audio/` | M4–5 | VAD, STT, TTS, playback (routing per config) |
 | `llm/` | M6 | Claude streaming client, prompts, emotion parser |
 | `conversation/` | M6–8 | Turn manager, state, memory |

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:emotion",
+  "title": "emotion (Pi -> every device)",
+  "description": "Semantic emotion, broadcast to every embodiment device. Each device renders it locally (face, body). Never pixels or servo angles.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "name"
+  ],
+  "properties": {
+    "type": {
+      "const": "emotion"
+    },
+    "name": {
+      "enum": [
+        "neutral",
+        "happy",
+        "sad",
+        "surprised",
+        "curious",
+        "thinking",
+        "sleepy",
+        "excited"
+      ]
+    },
+    "intensity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "valence": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    },
+    "arousal": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  }
+}

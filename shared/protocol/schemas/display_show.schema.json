@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:display_show",
+  "title": "display_show (Pi -> body)",
+  "description": "Show an information card on the body display. Only card 'text' is implemented; weather, image and diagram are reserved. Acked; an unknown card kind is refused with error 'unsupported_card'.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "card"
+  ],
+  "properties": {
+    "type": {
+      "const": "display_show"
+    },
+    "card": {
+      "type": "string",
+      "description": "Card kind: 'text'. Reserved: 'weather', 'image', 'diagram'."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 23
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 480
+    },
+    "ttl_s": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600,
+      "description": "0 = until cleared or replaced"
+    }
+  }
+}

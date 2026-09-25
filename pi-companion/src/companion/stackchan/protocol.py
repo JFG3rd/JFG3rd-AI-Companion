@@ -1,6 +1,8 @@
-"""Pi <-> StackChan WebSocket protocol, version 1 (see PROTOCOL.md).
+"""Pi <-> device WebSocket protocol, version 1 (see PROTOCOL.md).
 
-Compatibility rules (both endpoints):
+Devices: the StackChan head and the ESP32-P4 body display (see ``Role``).
+
+Compatibility rules (every endpoint):
 * unknown fields are ignored;
 * unknown message types are ignored, never an error or a disconnect;
 * ``request_id`` is optional and only used where a reply must be correlated.
@@ -20,29 +22,57 @@ PROTOCOL_VERSION = 1
 PROTOCOL_MIN = 1
 PROTOCOL_MAX = 1
 
+# Firmware drops inbound frames of this size or larger (WebSocketBridge: length >= kMaxMessage).
+MAX_MESSAGE_BYTES = 1023
+
+
+class Role(StrEnum):
+    """What a connected device embodies. Sent in `hello`; a missing role means HEAD."""
+
+    HEAD = "head"  # StackChan: face, gaze, head motion, radar
+    BODY = "body"  # ESP32-P4 body display: body animation, info cards, keycaps
+
 
 class MsgType(StrEnum):
-    # StackChan -> Pi
+    # device -> Pi
     HELLO = "hello"
+    ACK = "ack"
+    # head -> Pi
     PRESENCE = "presence"
     STATE = "state"
     DIAG = "diag"
-    ACK = "ack"
-    # Pi -> StackChan
+    # body -> Pi
+    BODY_STATE = "body_state"
+    TOUCH = "touch"
+    BUTTON = "button"
+    PRIVACY = "privacy"
+    # Pi -> head
     HELLO_ACK = "hello_ack"
     LOOK = "look"
     HEAD = "head"
     AUTO = "auto"
     SELFTEST = "selftest"
     GET_DIAG = "get_diag"
+    # Pi -> body
+    DISPLAY_SHOW = "display_show"
+    DISPLAY_CLEAR = "display_clear"
+    # Pi -> every embodiment device (broadcast)
+    EMOTION = "emotion"
     # both directions
     PING = "ping"
     PONG = "pong"
-    # reserved for later milestones (documented, not sent in M1)
-    EMOTION = "emotion"
+    # reserved for later milestones (documented, not sent yet)
     GESTURE = "gesture"
     SPEECH = "speech"
     MOUTH = "mouth"
+
+
+EMOTIONS = ("neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited")
+CARD_KINDS = ("text",)  # reserved: weather, image, diagram
+CARD_ID_MAX = 23
+CARD_TITLE_MAX_BYTES = 48
+CARD_TEXT_MAX_BYTES = 480
+CARD_TTL_MAX_S = 3600
 
 
 class ProtocolError(ValueError):
@@ -66,6 +96,17 @@ def negotiate(peer_min: int, peer_max: int) -> int | None:
     """Highest protocol version both sides speak, or None."""
     version = min(PROTOCOL_MAX, peer_max)
     return version if version >= max(PROTOCOL_MIN, peer_min) else None
+
+
+def role_from_hello(msg: dict[str, Any]) -> Role:
+    """Role announced in `hello`. Missing means HEAD (StackChan firmware before roles existed)."""
+    value = msg.get("role")
+    if value is None:
+        return Role.HEAD
+    try:
+        return Role(value)
+    except ValueError:
+        raise ProtocolError(f"unknown role {value!r}") from None
 
 
 def _finite(value: float, name: str) -> float:
@@ -96,6 +137,54 @@ def head_fields(yaw_deg: float, pitch_deg: float, speed: float = 0.5) -> dict[st
     }
 
 
+def emotion_fields(
+    name: str,
+    intensity: float = 0.7,
+    valence: float | None = None,
+    arousal: float | None = None,
+) -> dict[str, Any]:
+    """Semantic emotion for every embodiment device. Each device renders it its own way."""
+    name = str(name).lower()
+    if name not in EMOTIONS:
+        raise ValueError(f"emotion must be one of {', '.join(EMOTIONS)}")
+    fields: dict[str, Any] = {
+        "name": name,
+        "intensity": round(_clamp(_finite(intensity, "intensity"), 0.0, 1.0), 3),
+    }
+    if valence is not None:
+        fields["valence"] = round(_clamp(_finite(valence, "valence"), -1.0, 1.0), 3)
+    if arousal is not None:
+        fields["arousal"] = round(_clamp(_finite(arousal, "arousal"), 0.0, 1.0), 3)
+    return fields
+
+
+def _check_bytes(value: str, limit: int, name: str) -> str:
+    if len(value.encode("utf-8")) > limit:
+        raise ValueError(f"{name} is longer than {limit} bytes (UTF-8)")
+    return value
+
+
+def display_text_fields(
+    text: str,
+    title: str | None = None,
+    ttl_s: int = 0,
+    card_id: str | None = None,
+) -> dict[str, Any]:
+    """A text card for the body display. ttl_s 0 = show until cleared or replaced."""
+    ttl = int(ttl_s)
+    if not 0 <= ttl <= CARD_TTL_MAX_S:
+        raise ValueError(f"ttl_s must be within 0..{CARD_TTL_MAX_S}")
+    if card_id is not None and not 0 < len(card_id) <= CARD_ID_MAX:
+        raise ValueError(f"card id must be 1..{CARD_ID_MAX} characters")
+    return {
+        "card": "text",
+        "id": card_id,
+        "title": None if title is None else _check_bytes(title, CARD_TITLE_MAX_BYTES, "title"),
+        "text": _check_bytes(text, CARD_TEXT_MAX_BYTES, "text"),
+        "ttl_s": ttl,
+    }
+
+
 class Encoder:
     """Builds envelopes with a per-connection sequence number and a monotonic t_ms."""
 
@@ -110,7 +199,11 @@ class Encoder:
         msg: dict[str, Any] = {"v": PROTOCOL_VERSION, "type": str(msg_type), "seq": next(self._seq)}
         msg["t_ms"] = self.now_ms()
         msg.update({k: v for k, v in fields.items() if v is not None})
-        return json.dumps(msg, separators=(",", ":"))
+        text = json.dumps(msg, separators=(",", ":"), ensure_ascii=False)
+        if len(text.encode("utf-8")) > MAX_MESSAGE_BYTES:
+            # The firmware would silently drop it; fail loudly on the Pi instead.
+            raise ProtocolError(f"{msg_type} message exceeds {MAX_MESSAGE_BYTES} bytes")
+        return text
 
 
 @dataclass(frozen=True)

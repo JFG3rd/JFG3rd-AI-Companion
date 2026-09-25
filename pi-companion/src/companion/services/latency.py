@@ -33,7 +33,9 @@ PLAYBACK_START = "playback_first_audio"
 EMOTION_FIRST = "emotion_first_update"
 STACKCHAN_FIRST_MOVE = "stackchan_first_movement"
 
-# Link metrics available from Milestone 1.
+# Link metrics available from Milestone 1 (head) and Milestone 1.2 (body display).
+BODY_CONNECTED = "body_connected"
+BODY_RTT = "body_rtt"
 STACKCHAN_CONNECTED = "stackchan_connected"
 STACKCHAN_RTT = "stackchan_rtt"
 

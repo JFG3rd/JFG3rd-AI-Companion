@@ -10,7 +10,15 @@ import pytest
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
-from companion.stackchan.protocol import Encoder, MsgType, head_fields, look_fields
+from companion.stackchan.protocol import (
+    Encoder,
+    MsgType,
+    Role,
+    display_text_fields,
+    emotion_fields,
+    head_fields,
+    look_fields,
+)
 from conftest import EXAMPLE_DIR, SCHEMA_DIR
 
 SCHEMAS = {
@@ -48,6 +56,11 @@ def test_pi_commands_validate():
         enc.encode(MsgType.PING, request_id="pi-5"),
         enc.encode(MsgType.PONG, request_id="sc-1", echo_t_ms=1234),
         enc.encode(MsgType.HELLO_ACK, accepted=True, proto=1, server="pi-companion", server_version="0.1.0"),
+        enc.encode(MsgType.HELLO_ACK, accepted=True, proto=1, role="body", server="pi-companion"),
+        enc.encode(MsgType.EMOTION, **emotion_fields("happy", 0.8, valence=0.6, arousal=0.4)),
+        enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-6", **display_text_fields("hi", "Title", 30, "c1")),
+        enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-7", **display_text_fields("ä" * 240)),
+        enc.encode(MsgType.DISPLAY_CLEAR, request_id="pi-8", id="c1"),
     ):
         validate(json.loads(text))
 
@@ -78,3 +91,47 @@ async def test_simulator_traffic_validates(server, fake):
         kinds.add(msg["type"])
         validate(msg)
     assert {"presence", "state", "diag", "ack"} <= kinds
+
+
+def test_schema_rejects_unknown_emotion_and_role():
+    with pytest.raises(Exception):  # noqa: B017 - any validation error
+        validate({"v": 1, "type": "emotion", "seq": 1, "t_ms": 0, "name": "furious"})
+    with pytest.raises(Exception):  # noqa: B017
+        validate(
+            {
+                "v": 1,
+                "type": "hello",
+                "seq": 1,
+                "t_ms": 0,
+                "device_id": "x",
+                "fw": "1",
+                "proto_min": 1,
+                "proto_max": 1,
+                "role": "tail",
+            }
+        )
+
+
+async def test_body_simulator_traffic_validates(server, fake_body):
+    """Everything the fake body sends (telemetry, acks, keys, touch, privacy) matches the schemas."""
+    import asyncio
+
+    sent: list[str] = []
+    original = fake_body.fake._ws.send
+
+    async def capture(text):
+        sent.append(text)
+        await original(text)
+
+    fake_body.fake._ws.send = capture
+    await fake_body.fake.simulate_touch("heart")
+    await fake_body.fake.simulate_button("privacy")
+    await server.request(MsgType.DISPLAY_SHOW, to=Role.BODY, **display_text_fields("hello", ttl_s=5))
+    await server.request(MsgType.DISPLAY_CLEAR, to=Role.BODY)
+    await asyncio.sleep(0.5)
+    kinds = set()
+    for text in sent:
+        msg = json.loads(text)
+        kinds.add(msg["type"])
+        validate(msg)
+    assert {"body_state", "touch", "button", "privacy", "ack"} <= kinds

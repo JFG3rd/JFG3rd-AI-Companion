@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "type": "display_show",
+  "seq": 52,
+  "t_ms": 90500,
+  "request_id": "pi-17",
+  "card": "text",
+  "id": "hello",
+  "title": "Hello",
+  "text": "Nice to see you again!",
+  "ttl_s": 30
+}

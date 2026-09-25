@@ -59,6 +59,14 @@ def test_config_rejects_bad_values(tmp_path):
         ("selftest", Command("selftest")),
         ("exit", Command("quit")),
         ("?", Command("help")),
+        ("ping", Command("ping")),
+        ("ping BODY", Command("ping", ("body",))),
+        ("devices", Command("devices")),
+        ("emotion Happy", Command("emotion", ("happy",))),
+        ("emotion sad 0.3", Command("emotion", ("sad", 0.3))),
+        ("body show  Hello  there ", Command("body", ("show", "Hello  there"))),
+        ("body clear", Command("body", ("clear",))),
+        ("body status", Command("body", ("status",))),
     ],
 )
 def test_parse_command(line, expected):
@@ -69,7 +77,25 @@ def test_parse_blank():
     assert parse_command("   ") is None
 
 
-@pytest.mark.parametrize("line", ["dance", "look 1", "look 2 0", "look a b", "head 1", "auto now"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "dance",
+        "look 1",
+        "look 2 0",
+        "look a b",
+        "head 1",
+        "auto now",
+        "ping tail",
+        "emotion",
+        "emotion furious",
+        "emotion happy 2",
+        "body",
+        "body show",
+        "body dance",
+        "body clear now",
+    ],
+)
 def test_parse_command_errors(line):
     with pytest.raises(CommandError):
         parse_command(line)

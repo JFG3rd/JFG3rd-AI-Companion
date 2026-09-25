@@ -78,7 +78,7 @@ async def test_cli_reports_not_connected(server):
 
 
 async def test_unknown_types_do_not_disconnect(server, fake):
-    await server.send(MsgType.EMOTION, valence=0.7, arousal=0.4)  # reserved type
+    await server.send(MsgType.GESTURE, name="nod")  # reserved type
     reply = await server.request("teleport", where="moon")  # completely unknown
     assert reply["ok"] is False and reply["error"] == "unsupported"
     assert await run_cli(server, "auto") == "ok: AUTO_TRACK"  # link still alive

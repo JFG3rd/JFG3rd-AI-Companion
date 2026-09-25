@@ -1,9 +1,14 @@
-"""WebSocket server the StackChan connects to (Pi = server, StackChan = client).
+"""WebSocket server the devices connect to (Pi = server, every device = client).
 
-One StackChan session at a time; a newer connection replaces an older one (the
-firmware reconnects with backoff after Wi-Fi drops, and the stale socket may
-not have timed out yet). Nothing here is on the real-time path: the StackChan
-keeps animating and tracking on its own while this link is down.
+Devices announce a ``role`` in ``hello`` (head = StackChan, body = ESP32-P4 body
+display); a hello without a role is the head, so StackChan firmware written
+before roles existed keeps working. All devices use the same path.
+
+One session per role. An accepted hello replaces any session with the same role
+or the same device_id: devices reconnect with backoff after Wi-Fi drops, and the
+stale socket may not have timed out yet. Different roles coexist. Nothing here
+is on the real-time path: every device keeps animating on its own while its
+link is down.
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ import asyncio
 import contextlib
 import itertools
 import logging
+from collections.abc import Mapping
 from typing import Any
 
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -28,53 +34,55 @@ from companion.stackchan.protocol import (
     MsgType,
     Presence,
     ProtocolError,
+    Role,
     decode,
     negotiate,
+    role_from_hello,
 )
-from companion.stackchan.state import DeviceInfo, StackChanState
+from companion.stackchan.session import REPLY_TYPES, DeviceSession, NotConnectedError, role_label
+from companion.stackchan.state import BodyState, DeviceInfo, DeviceState, StackChanState
 
 log = logging.getLogger(__name__)
 
-# Replies correlated by request_id.
-_REPLY_TYPES = {MsgType.ACK, MsgType.PONG, MsgType.DIAG}
+__all__ = ["DeviceServer", "NotConnectedError", "StackChanServer"]
+
+_CONNECTED_EVENT = {Role.HEAD: lat.STACKCHAN_CONNECTED, Role.BODY: lat.BODY_CONNECTED}
+_RTT_EVENT = {Role.HEAD: lat.STACKCHAN_RTT, Role.BODY: lat.BODY_RTT}
 
 
-class NotConnectedError(ConnectionError):
-    pass
-
-
-class StackChanServer:
+class DeviceServer:
     def __init__(
         self,
         cfg: StackChanConfig,
-        state: StackChanState,
+        state: StackChanState | Mapping[Role, DeviceState],
         latency: LatencyTracker | None = None,
     ) -> None:
         self._cfg = cfg
-        self.state = state
+        states = dict(state) if isinstance(state, Mapping) else {Role.HEAD: state}
+        states.setdefault(Role.HEAD, StackChanState())
+        states.setdefault(Role.BODY, BodyState())
+        self.states: dict[Role, DeviceState] = states
         self._latency = latency or LatencyTracker(enabled=False)
         self._server: Server | None = None
-        self._conn: ServerConnection | None = None
-        self._encoder = Encoder()
-        self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
+        self._sessions: dict[Role, DeviceSession] = {}
+        self._ready = {role: asyncio.Event() for role in Role}
         self._request_ids = itertools.count(1)
-        self._session_ready = asyncio.Event()
         self._ping_task: asyncio.Task[None] | None = None
-        self._ignored_types: set[str] = set()
         self._background: set[asyncio.Task[None]] = set()
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
         self._server = await serve(self._handle, self._cfg.listen_host, self._cfg.listen_port)
-        log.info("waiting for StackChan on ws://%s:%d%s", self._cfg.listen_host, self.port, self._cfg.path)
-        self._ping_task = asyncio.create_task(self._ping_loop(), name="stackchan-ping")
+        log.info("waiting for devices on ws://%s:%d%s", self._cfg.listen_host, self.port, self._cfg.path)
+        self._ping_task = asyncio.create_task(self._ping_loop(), name="device-ping")
 
     async def stop(self) -> None:
         if self._ping_task:
             self._ping_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._ping_task
-        self._fail_pending(NotConnectedError("server stopping"))
+        for session in list(self._sessions.values()):
+            self._drop(session, NotConnectedError("server stopping"))
         if self._server:
             self._server.close()
             await self._server.wait_closed()
@@ -88,47 +96,76 @@ class StackChanServer:
     def latency(self) -> LatencyTracker:
         return self._latency
 
+    # ------------------------------------------------------------------ device lookup
+    @property
+    def state(self) -> StackChanState:
+        """The head's state (kept for code written before the body existed)."""
+        head = self.states[Role.HEAD]
+        assert isinstance(head, StackChanState)
+        return head
+
+    @property
+    def body(self) -> BodyState:
+        body = self.states[Role.BODY]
+        assert isinstance(body, BodyState)
+        return body
+
     @property
     def connected(self) -> bool:
-        return self._conn is not None
+        return Role.HEAD in self._sessions
 
-    async def wait_for_session(self, timeout: float | None = None) -> None:
-        await asyncio.wait_for(self._session_ready.wait(), timeout)
+    def session(self, role: Role = Role.HEAD) -> DeviceSession | None:
+        return self._sessions.get(role)
+
+    def device(self, role: Role = Role.HEAD) -> DeviceInfo | None:
+        session = self._sessions.get(role)
+        return session.info if session else None
+
+    def sessions(self) -> list[DeviceSession]:
+        return [self._sessions[role] for role in Role if role in self._sessions]
+
+    async def wait_for_session(self, timeout: float | None = None, role: Role = Role.HEAD) -> None:
+        await asyncio.wait_for(self._ready[role].wait(), timeout)
 
     # ------------------------------------------------------------------ sending
-    async def send(self, msg_type: str, **fields: Any) -> None:
-        """Fire-and-forget message to the StackChan."""
-        await self._send_text(self._encoder.encode(msg_type, **fields))
+    async def send(self, msg_type: str, *, to: Role = Role.HEAD, **fields: Any) -> None:
+        """Fire-and-forget message to one device."""
+        await self._require(to).send(msg_type, **fields)
 
-    async def request(self, msg_type: str, timeout: float | None = None, **fields: Any) -> dict[str, Any]:
+    async def request(
+        self, msg_type: str, timeout: float | None = None, *, to: Role = Role.HEAD, **fields: Any
+    ) -> dict[str, Any]:
         """Send with a request_id and wait for the correlated reply (ack / pong / diag)."""
-        request_id = f"pi-{next(self._request_ids)}"
-        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
-        self._pending[request_id] = future
-        try:
-            await self._send_text(self._encoder.encode(msg_type, request_id=request_id, **fields))
-            return await asyncio.wait_for(future, timeout or self._cfg.request_timeout_s)
-        finally:
-            self._pending.pop(request_id, None)
+        return await self._require(to).request(msg_type, timeout, **fields)
 
-    async def ping(self) -> float:
-        """Round trip Pi -> StackChan -> Pi in ms (includes the StackChan loop latency)."""
-        reply = await self.request(MsgType.PING)
-        rtt = self._encoder.now_ms() - int(reply.get("echo_t_ms", 0))
-        self.state.rtt_ms = rtt
-        self._latency.record(lat.STACKCHAN_RTT, rtt)
+    async def ping(self, to: Role = Role.HEAD) -> float:
+        rtt = await self._require(to).ping()
+        self._latency.record(_RTT_EVENT[to], rtt)
         return rtt
 
-    async def _send_text(self, text: str) -> None:
-        conn = self._conn
-        if conn is None:
-            raise NotConnectedError("StackChan is not connected")
-        try:
-            await conn.send(text)
-        except ConnectionClosed as exc:
-            raise NotConnectedError("StackChan connection closed") from exc
+    async def broadcast(
+        self, msg_type: str, roles: tuple[Role, ...] | None = None, **fields: Any
+    ) -> list[Role]:
+        """Send to every connected device (or the given roles). Returns who got it; never raises."""
+        delivered: list[Role] = []
+        for session in self.sessions():
+            if roles is not None and session.role not in roles:
+                continue
+            try:
+                await session.send(msg_type, **fields)
+            except NotConnectedError as exc:
+                log.debug("broadcast %s skipped %s: %s", msg_type, session.role, exc)
+                continue
+            delivered.append(session.role)
+        return delivered
 
-    # ------------------------------------------------------------------ receiving
+    def _require(self, role: Role) -> DeviceSession:
+        session = self._sessions.get(role)
+        if session is None:
+            raise NotConnectedError(f"{role_label(role)} is not connected")
+        return session
+
+    # ------------------------------------------------------------------ connections
     async def _handle(self, conn: ServerConnection) -> None:
         path = conn.request.path if conn.request else ""
         peer = conn.remote_address
@@ -137,127 +174,215 @@ class StackChanServer:
             await conn.close(1008, "unknown path")
             return
 
-        previous = self._conn
-        if previous is not None:
-            log.warning("new StackChan connection from %s replaces the existing one", peer)
-            self._fail_pending(NotConnectedError("connection replaced"))
-            task = asyncio.create_task(previous.close(1000, "replaced by a newer connection"))
-            self._background.add(task)
-            task.add_done_callback(self._background.discard)
-
-        self._conn = conn
-        self._encoder = Encoder()
-        self._session_ready.clear()
-        self.state.on_connect()
-        self._latency.mark(lat.STACKCHAN_CONNECTED, peer=str(peer))
-        log.info("StackChan connected from %s", peer)
+        session: DeviceSession | None = None
         try:
+            try:
+                hello = await self._await_hello(conn)
+            except TimeoutError:
+                log.warning(
+                    "closing connection from %s: no hello within %.1f s", peer, self._cfg.hello_timeout_s
+                )
+                await conn.close(1008, "no hello")
+                return
+            if hello is None:
+                return
+            session = await self._on_hello(conn, hello)
+            if session is None:
+                return
             async for raw in conn:
-                await self._dispatch(conn, raw)
+                await self._dispatch(session, raw)
         except ConnectionClosed:
             pass
         finally:
-            if self._conn is conn:
-                self._conn = None
-                self._session_ready.clear()
-                self.state.on_disconnect()
-                self._fail_pending(NotConnectedError("StackChan disconnected"))
-                log.warning("StackChan disconnected (%s)", peer)
+            if session is not None and self._sessions.get(session.role) is session:
+                self._drop(session, NotConnectedError(f"{session.label} disconnected"))
+                log.warning("%s disconnected (%s)", session.label, peer)
 
-    async def _dispatch(self, conn: ServerConnection, raw: str | bytes) -> None:
-        try:
-            msg = decode(raw)
-        except ProtocolError as exc:
-            log.warning("ignoring malformed message from StackChan: %s", exc)
-            return
-        self.state.touch()
-        msg_type = msg["type"]
-
-        if msg_type in _REPLY_TYPES:
-            request_id = msg.get("request_id")
-            future = self._pending.get(request_id) if isinstance(request_id, str) else None
-            if future is not None and not future.done():
-                future.set_result(msg)
-
-        match msg_type:
-            case MsgType.HELLO:
-                await self._on_hello(conn, msg)
-            case MsgType.PRESENCE:
+    async def _await_hello(self, conn: ServerConnection) -> dict[str, Any] | None:
+        """First hello on a new socket; anything before it is ignored. None if the socket closed."""
+        async with asyncio.timeout(self._cfg.hello_timeout_s):
+            async for raw in conn:
                 try:
-                    self.state.radar.update(Presence.from_msg(msg))
-                except (TypeError, ValueError) as exc:
-                    log.warning("bad presence message: %s", exc)
-            case MsgType.STATE:
-                self.state.last_state = msg
-            case MsgType.DIAG:
-                self.state.last_diag = msg
-            case MsgType.ACK:
-                if not msg.get("ok", False):
-                    log.warning("StackChan refused %s: %s", msg.get("for"), msg.get("error"))
-            case MsgType.PING:
-                await self.send(MsgType.PONG, request_id=msg.get("request_id"), echo_t_ms=msg.get("t_ms", 0))
-            case MsgType.PONG:
-                pass
-            case _:
-                if msg_type not in self._ignored_types:
-                    self._ignored_types.add(msg_type)
-                    log.info("ignoring unsupported message type %r from StackChan", msg_type)
+                    msg = decode(raw)
+                except ProtocolError as exc:
+                    log.warning("ignoring malformed message before hello: %s", exc)
+                    continue
+                if msg["type"] == MsgType.HELLO:
+                    return msg
+                log.debug("ignoring %r before hello", msg["type"])
+        return None
 
-    async def _on_hello(self, conn: ServerConnection, msg: dict[str, Any]) -> None:
+    async def _on_hello(self, conn: ServerConnection, msg: dict[str, Any]) -> DeviceSession | None:
         peer_min = int(msg.get("proto_min", 1))
         peer_max = int(msg.get("proto_max", peer_min))
         version = negotiate(peer_min, peer_max)
         if version is None:
             log.error(
-                "protocol mismatch: StackChan speaks v%d..v%d, Pi speaks v%d..v%d",
+                "protocol mismatch: device speaks v%d..v%d, Pi speaks v%d..v%d",
                 peer_min,
                 peer_max,
                 PROTOCOL_MIN,
                 PROTOCOL_MAX,
             )
-            await self.send(
-                MsgType.HELLO_ACK,
-                accepted=False,
-                error="protocol_mismatch",
-                proto_min=PROTOCOL_MIN,
-                proto_max=PROTOCOL_MAX,
+            await self._reject(
+                conn, "protocol_mismatch", 1002, proto_min=PROTOCOL_MIN, proto_max=PROTOCOL_MAX
             )
-            await conn.close(1002, "protocol mismatch")
-            return
+            return None
+        try:
+            role = role_from_hello(msg)
+        except ProtocolError as exc:
+            log.error("rejecting device %s: %s", msg.get("device_id"), exc)
+            await self._reject(conn, "unknown_role", 1008)
+            return None
 
         caps = msg.get("caps", [])
-        self.state.device = DeviceInfo(
+        info = DeviceInfo(
             device_id=str(msg.get("device_id", "unknown")),
             firmware=str(msg.get("fw", "unknown")),
             protocol=version,
             caps=tuple(str(c) for c in caps) if isinstance(caps, list) else (),
+            role=role.value,
         )
-        await self.send(
-            MsgType.HELLO_ACK, accepted=True, proto=version, server="pi-companion", server_version=__version__
+        for other in list(self._sessions.values()):
+            if other.role is role or other.info.device_id == info.device_id:
+                log.warning(
+                    "%s %s from %s replaces the existing %s session",
+                    role_label(role),
+                    info.device_id,
+                    conn.remote_address,
+                    other.role,
+                )
+                self._evict(other)
+
+        state = self.states[role]
+        session = DeviceSession(conn, role, info, state, self._request_ids, self._cfg.request_timeout_s)
+        self._sessions[role] = session
+        state.on_connect()
+        state.device = info
+        await session.send(
+            MsgType.HELLO_ACK,
+            accepted=True,
+            proto=version,
+            role=role.value,
+            server="pi-companion",
+            server_version=__version__,
         )
-        self.state.session = True
-        self._session_ready.set()
+        state.session = True
+        self._ready[role].set()
+        self._latency.mark(_CONNECTED_EVENT[role], peer=str(conn.remote_address), device=info.device_id)
         log.info(
-            "session with %s (firmware %s, protocol v%d, caps %s)",
-            self.state.device.device_id,
-            self.state.device.firmware,
+            "session with %s %s (firmware %s, protocol v%d, caps %s)",
+            role.value,
+            info.device_id,
+            info.firmware,
             version,
-            ",".join(self.state.device.caps),
+            ",".join(info.caps),
         )
+        return session
+
+    async def _reject(self, conn: ServerConnection, error: str, close_code: int, **fields: Any) -> None:
+        with contextlib.suppress(ConnectionClosed):
+            await conn.send(Encoder().encode(MsgType.HELLO_ACK, accepted=False, error=error, **fields))
+            await conn.close(close_code, error.replace("_", " "))
+
+    def _drop(self, session: DeviceSession, exc: Exception) -> None:
+        """Forget a session: fail its requests and mark its role disconnected."""
+        if self._sessions.get(session.role) is session:
+            del self._sessions[session.role]
+            self._ready[session.role].clear()
+            session.state.on_disconnect()
+        session.mark_closed()
+        session.fail_pending(exc)
+
+    def _evict(self, session: DeviceSession) -> None:
+        self._drop(session, NotConnectedError("connection replaced"))
+        task = asyncio.create_task(session.conn.close(1000, "replaced by a newer connection"))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    # ------------------------------------------------------------------ receiving
+    async def _dispatch(self, session: DeviceSession, raw: str | bytes) -> None:
+        try:
+            msg = decode(raw)
+        except ProtocolError as exc:
+            log.warning("ignoring malformed message from %s: %s", session.label, exc)
+            return
+        session.state.touch()
+        msg_type = msg["type"]
+        if msg_type in REPLY_TYPES:
+            session.resolve(msg)
+
+        match msg_type:
+            case MsgType.PING:
+                await session.send(
+                    MsgType.PONG, request_id=msg.get("request_id"), echo_t_ms=msg.get("t_ms", 0)
+                )
+                return
+            case MsgType.PONG:
+                return
+            case MsgType.ACK:
+                if not msg.get("ok", False):
+                    log.warning("%s refused %s: %s", session.label, msg.get("for"), msg.get("error"))
+                return
+            case MsgType.HELLO:
+                log.warning("ignoring repeated hello from %s", session.label)
+                return
+        if session.role is Role.HEAD and self._on_head_message(msg):
+            return
+        if session.role is Role.BODY and self._on_body_message(msg):
+            return
+        if msg_type not in session.ignored_types:
+            session.ignored_types.add(msg_type)
+            log.info("ignoring unsupported message type %r from %s", msg_type, session.label)
+
+    def _on_head_message(self, msg: dict[str, Any]) -> bool:
+        head = self.state
+        match msg["type"]:
+            case MsgType.PRESENCE:
+                try:
+                    head.radar.update(Presence.from_msg(msg))
+                except (TypeError, ValueError) as exc:
+                    log.warning("bad presence message: %s", exc)
+            case MsgType.STATE:
+                head.last_state = msg
+            case MsgType.DIAG:
+                head.last_diag = msg
+            case _:
+                return False
+        return True
+
+    def _on_body_message(self, msg: dict[str, Any]) -> bool:
+        body = self.body
+        match msg["type"]:
+            case MsgType.BODY_STATE:
+                body.last_body_state = msg
+                if isinstance(msg.get("privacy"), bool):
+                    body.privacy = msg["privacy"]
+            case MsgType.TOUCH:
+                body.last_touch = msg
+                body.touches += 1
+                log.info("body touch: %s on %s", msg.get("gesture"), msg.get("region"))
+            case MsgType.BUTTON:
+                body.last_button = msg
+                body.buttons += 1
+                log.info("body button: %s %s", msg.get("key"), msg.get("action"))
+            case MsgType.PRIVACY:
+                if isinstance(msg.get("on"), bool):
+                    body.privacy = msg["on"]
+                    log.info("privacy %s", "ON" if body.privacy else "off")
+            case _:
+                return False
+        return True
 
     # ------------------------------------------------------------------ housekeeping
     async def _ping_loop(self) -> None:
         while True:
             await asyncio.sleep(self._cfg.ping_interval_s)
-            if not self.state.session:
-                continue
-            try:
-                await self.ping()
-            except (TimeoutError, NotConnectedError) as exc:
-                log.debug("ping failed: %r", exc)
+            roles = [s.role for s in self.sessions() if s.state.session]
+            results = await asyncio.gather(*(self.ping(to=role) for role in roles), return_exceptions=True)
+            for role, result in zip(roles, results, strict=True):
+                if isinstance(result, BaseException):
+                    log.debug("ping %s failed: %r", role, result)
 
-    def _fail_pending(self, exc: Exception) -> None:
-        for future in self._pending.values():
-            if not future.done():
-                future.set_exception(exc)
-        self._pending.clear()
+
+StackChanServer = DeviceServer

@@ -105,7 +105,7 @@ Expected output includes:
 
 ```text
 pi-companion 0.1.0
-waiting for StackChan on ws://0.0.0.0:8765/stackchan
+waiting for devices on ws://0.0.0.0:8765/stackchan
 pi-companion console - type 'help'
 ```
 
@@ -113,15 +113,23 @@ Available console commands:
 
 ```text
 status
-ping
+devices
+ping [head|body|all]
 diag
 look 0.3 -0.1
 head 15 8 0.4
 auto
 selftest
+emotion happy 0.8
+body show Hello!
+body clear
+body status
 latency
 quit
 ```
+
+`status` shows the head (StackChan) and the body display separately. `emotion` goes to every
+connected device; the `body …` commands need the ESP32-P4 body display (or `tools/fake_body.py`).
 
 ## Firmware Setup
 

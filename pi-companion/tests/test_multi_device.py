@@ -1,0 +1,196 @@
+"""Multi-device server: StackChan head + ESP32-P4 body display over one WebSocket path."""
+
+import asyncio
+import contextlib
+import json
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
+
+from companion.cli import CommandRunner, parse_command
+from companion.config import StackChanConfig
+from companion.sim.fake_body import FakeBody
+from companion.stackchan.protocol import MsgType, Role
+from companion.stackchan.state import StackChanState
+from companion.stackchan.websocket import DeviceServer, NotConnectedError
+
+
+async def run_cli(server, line: str) -> str:
+    return await CommandRunner(server, server.latency).run(parse_command(line))
+
+
+def hello(device_id: str, role: str | None = None) -> str:
+    msg = {"v": 1, "type": "hello", "seq": 1, "t_ms": 0, "device_id": device_id, "fw": "t", "proto_min": 1}
+    msg["proto_max"] = 1
+    if role is not None:
+        msg["role"] = role
+    return json.dumps(msg)
+
+
+async def recv_type(ws, msg_type: str, timeout: float = 2.0) -> dict:
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        if msg["type"] == msg_type:
+            return msg
+
+
+async def until(predicate, timeout: float = 3.0) -> None:
+    """Poll state that other tasks (server, simulators) update; tests only."""
+    async with asyncio.timeout(timeout):
+        while not predicate():  # noqa: ASYNC110 - polling foreign state is the point here
+            await asyncio.sleep(0.02)
+
+
+async def test_head_and_body_coexist(server, fake, fake_body):
+    assert server.device(Role.HEAD).device_id == "stackchan-sim"
+    assert server.device(Role.BODY).device_id == "body-sim"
+    assert server.state.session and server.body.session
+    assert fake.fake.hello_ack["role"] == "head"  # hello without a role = head
+    assert fake_body.fake.hello_ack["role"] == "body"
+    assert [s.role for s in server.sessions()] == [Role.HEAD, Role.BODY]
+
+
+async def test_body_telemetry_stays_with_the_body(server, fake, fake_body):
+    await until(lambda: server.body.last_body_state and server.state.radar.latest)
+    assert server.body.last_body_state["screen"] == "body"
+    assert server.body.privacy is False
+    assert server.state.last_state.get("owner") == "AUTO_TRACK"
+    assert "screen" not in server.state.last_state
+
+
+async def test_unknown_role_rejected(server):
+    fake = FakeBody(f"ws://127.0.0.1:{server.port}/stackchan", role="tail")
+    await asyncio.wait_for(fake.run(), timeout=5)  # server closes the connection
+    assert fake.hello_ack["accepted"] is False
+    assert fake.hello_ack["error"] == "unknown_role"
+    assert server.session(Role.BODY) is None
+
+
+async def test_same_body_id_reconnect_fails_pending_request(server):
+    url = f"ws://127.0.0.1:{server.port}/stackchan"
+    async with connect(url) as stale:
+        await stale.send(hello("body-sim", "body"))
+        await recv_type(stale, "hello_ack")
+        pending = asyncio.create_task(server.request(MsgType.DISPLAY_CLEAR, to=Role.BODY))
+        await recv_type(stale, "display_clear")  # the stale body never answers
+
+        fresh = FakeBody(url)
+        task = asyncio.create_task(fresh.run())
+        await asyncio.wait_for(fresh.session.wait(), 5)
+        with pytest.raises(NotConnectedError, match="replaced"):
+            await pending
+        assert server.session(Role.BODY) is not None
+        assert server.body.connections == 2
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def test_new_body_replaces_old_body_head_untouched(server, fake, fake_body):
+    other = FakeBody(f"ws://127.0.0.1:{server.port}/stackchan", device_id="body-2")
+    task = asyncio.create_task(other.run())
+    await asyncio.wait_for(other.session.wait(), 5)
+    await until(lambda: server.device(Role.BODY).device_id == "body-2")
+    await asyncio.wait_for(fake_body.task, 5)  # old body was closed by the server
+    assert server.state.session and server.device(Role.HEAD).device_id == "stackchan-sim"
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+async def test_silent_socket_closed_after_hello_timeout(tmp_path):
+    cfg = StackChanConfig(listen_host="127.0.0.1", listen_port=0, hello_timeout_s=0.3)
+    srv = DeviceServer(cfg, StackChanState())
+    await srv.start()
+    try:
+        async with connect(f"ws://127.0.0.1:{srv.port}/stackchan") as ws:
+            with pytest.raises(ConnectionClosed) as info:
+                await asyncio.wait_for(ws.recv(), 2)
+            assert info.value.rcvd.code == 1008
+        assert srv.session(Role.HEAD) is None
+    finally:
+        await srv.stop()
+
+
+async def test_emotion_broadcast_reaches_head_and_body(server, fake, fake_body):
+    assert await run_cli(server, "emotion happy 0.8") == "emotion happy 0.8 sent to: head, body"
+    await until(lambda: fake_body.fake.emotion == "happy" and fake.fake.emotion == "happy")
+    assert fake_body.fake.intensity == pytest.approx(0.8)
+    await until(lambda: server.body.last_body_state.get("emotion") == "happy")
+
+
+async def test_emotion_broadcast_without_body(server, fake):
+    assert await run_cli(server, "emotion curious") == "emotion curious 0.7 sent to: head"
+    assert await server.broadcast(MsgType.EMOTION, roles=(Role.BODY,), name="sad") == []
+
+
+async def test_emotion_with_nobody_connected(server):
+    assert await run_cli(server, "emotion sad") == "no devices connected"
+
+
+async def test_body_commands_need_the_body(server, fake):
+    assert await run_cli(server, "body show hello") == "body is not connected"
+    assert await run_cli(server, "ping body") == "body is not connected"
+
+
+async def test_body_cards_and_status(server, fake_body):
+    body = fake_body.fake
+    assert await run_cli(server, "body show hello   world") == "ok: card shown"
+    assert body.card["text"] == "hello   world"
+    await until(lambda: server.body.last_body_state.get("screen") == "card")
+    assert await run_cli(server, "body clear") == "ok: card cleared"
+    assert body.card is None
+    status = await run_cli(server, "body status")
+    assert status.startswith("body:") and "privacy" in status
+    too_long = "x" * 481
+    assert "longer than 480 bytes" in await run_cli(server, f"body show {too_long}")
+
+
+async def test_unknown_card_kind_is_refused(server, fake_body):
+    reply = await server.request(MsgType.DISPLAY_SHOW, to=Role.BODY, card="weather", text="sunny")
+    assert reply["ok"] is False and reply["error"] == "unsupported_card"
+
+
+async def test_keys_touch_and_privacy(server, fake_body):
+    body = fake_body.fake
+    await body.simulate_touch("heart", "tap")
+    await body.simulate_button("talk", "click")
+    await body.simulate_button("privacy", "click")
+    await until(lambda: server.body.privacy is True and server.body.buttons == 2)
+    assert server.body.touches == 1
+    assert server.body.last_touch["region"] == "heart"
+    snapshot = server.body.snapshot()
+    assert snapshot["last_button"] == "privacy click"
+    assert snapshot["privacy"] is True
+
+    fake_body.task.cancel()
+    await until(lambda: not server.body.connected)
+    assert server.body.privacy is None  # unknown while the body is away
+
+
+async def test_body_ping_and_latency(server, fake_body):
+    reply = await run_cli(server, "ping body")
+    assert reply.startswith("body: rtt ")
+    assert server.body.rtt_ms is not None
+    assert "body_rtt" in server.latency.summary()
+
+
+async def test_ping_all_and_devices(server, fake, fake_body):
+    lines = (await run_cli(server, "ping all")).splitlines()
+    assert lines[0].startswith("head: rtt ") and lines[1].startswith("body: rtt ")
+    devices = await run_cli(server, "devices")
+    assert "stackchan-sim" in devices and "body-sim" in devices
+    status = await run_cli(server, "status")
+    assert "head:" in status and "body:" in status
+
+
+async def test_body_disconnect_leaves_head_running(server, fake, fake_body):
+    await until(lambda: server.state.radar.latest is not None)
+    fake_body.task.cancel()
+    await until(lambda: not server.body.connected)
+    assert server.state.connected and server.state.session
+    assert server.state.radar.latest is not None
+    assert await run_cli(server, "auto") == "ok: AUTO_TRACK"
+    devices = await run_cli(server, "devices")
+    assert "body  body not connected" in devices

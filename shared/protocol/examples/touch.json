@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "type": "touch",
+  "seq": 13,
+  "t_ms": 15800,
+  "gesture": "tap",
+  "region": "heart",
+  "x": 512,
+  "y": 330
+}

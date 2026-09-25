@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:privacy",
+  "title": "privacy (body -> Pi)",
+  "description": "Privacy mode changed on the body (Key 2). The body owns the switch; the Pi must stop microphone and camera use while on.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "on"
+  ],
+  "properties": {
+    "type": {
+      "const": "privacy"
+    },
+    "on": {
+      "type": "boolean"
+    }
+  }
+}

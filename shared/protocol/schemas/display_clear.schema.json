@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:display_clear",
+  "title": "display_clear (Pi -> body)",
+  "description": "Remove the current card (or only the card with this id) and return to the body.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "const": "display_clear"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 23
+    }
+  }
+}

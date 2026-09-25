@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stackchan:protocol:v1:hello_ack",
-  "title": "hello_ack (Pi -> StackChan)",
-  "description": "Answer to hello. accepted=false means no common protocol version.",
+  "title": "hello_ack (Pi -> device)",
+  "description": "Answer to hello. accepted=false: no common protocol version (protocol_mismatch) or an unknown role (unknown_role).",
   "allOf": [
     {
       "$ref": "urn:stackchan:protocol:v1:envelope"
@@ -38,6 +38,13 @@
     },
     "proto_max": {
       "type": "integer"
+    },
+    "role": {
+      "enum": [
+        "head",
+        "body"
+      ],
+      "description": "Device role. Missing in hello = head (StackChan firmware before roles existed)."
     }
   }
 }

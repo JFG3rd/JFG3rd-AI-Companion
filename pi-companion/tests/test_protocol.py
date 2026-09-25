@@ -3,15 +3,20 @@ import json
 import pytest
 
 from companion.stackchan.protocol import (
+    MAX_MESSAGE_BYTES,
     PROTOCOL_VERSION,
     Encoder,
     MsgType,
     Presence,
     ProtocolError,
+    Role,
     decode,
+    display_text_fields,
+    emotion_fields,
     head_fields,
     look_fields,
     negotiate,
+    role_from_hello,
 )
 
 
@@ -79,3 +84,47 @@ def test_presence_from_msg():
     assert p.active is not None and p.active.x_mm == -420
     assert len(p.list) == 2
     assert Presence.from_msg({"type": "presence"}).active is None
+
+
+def test_role_from_hello():
+    assert role_from_hello({"type": "hello"}) is Role.HEAD  # StackChan firmware without roles
+    assert role_from_hello({"type": "hello", "role": "body"}) is Role.BODY
+    with pytest.raises(ProtocolError):
+        role_from_hello({"type": "hello", "role": "tail"})
+
+
+def test_emotion_fields():
+    assert emotion_fields("HAPPY") == {"name": "happy", "intensity": 0.7}
+    assert emotion_fields("sad", 3, valence=-2, arousal=0.25) == {
+        "name": "sad",
+        "intensity": 1.0,
+        "valence": -1.0,
+        "arousal": 0.25,
+    }
+    with pytest.raises(ValueError):
+        emotion_fields("furious")
+    with pytest.raises(ValueError):
+        emotion_fields("happy", float("nan"))
+
+
+def test_display_text_fields_limits():
+    fields = display_text_fields("hello", title="Hi", ttl_s=30, card_id="c1")
+    assert fields == {"card": "text", "id": "c1", "title": "Hi", "text": "hello", "ttl_s": 30}
+    assert display_text_fields("ä" * 240)["text"]  # 480 bytes: exactly at the limit
+    with pytest.raises(ValueError, match="480 bytes"):
+        display_text_fields("ä" * 241)
+    with pytest.raises(ValueError):
+        display_text_fields("x", title="t" * 49)
+    with pytest.raises(ValueError):
+        display_text_fields("x", ttl_s=-1)
+    with pytest.raises(ValueError):
+        display_text_fields("x", card_id="c" * 24)
+
+
+def test_encoder_refuses_messages_the_firmware_would_drop():
+    enc = Encoder()
+    assert len(
+        enc.encode(MsgType.DISPLAY_SHOW, **display_text_fields("x" * 480, title="t" * 48)).encode()
+    ) < (MAX_MESSAGE_BYTES)
+    with pytest.raises(ProtocolError, match="exceeds"):
+        enc.encode(MsgType.DISPLAY_SHOW, text="x" * MAX_MESSAGE_BYTES)

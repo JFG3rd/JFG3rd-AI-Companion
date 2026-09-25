@@ -5,6 +5,10 @@ Protocol changes are always listed explicitly.
 
 ## [Unreleased]
 
+### Added
+- **Multi-device Pi server (Milestone 1.2, Slice A).** The StackChan head and the new ESP32-P4 body display share one WebSocket path; `DeviceServer` keeps one session per role, broadcasts emotions and correlates requests per device. New console commands `devices`, `emotion NAME [I]`, `body show|clear|status`, `ping [head|body|all]`. Body simulator `tools/fake_body.py` (`fake-body`). 47 new tests (110 in total).
+- **Protocol:** optional `role` in `hello` (missing = head) and `hello_ack`; `emotion` implemented (broadcast); new `display_show`, `display_clear` (Pi → body) and `body_state`, `touch`, `button`, `privacy` (body → Pi), with schemas and examples. One session per role replaces the single-session rule; a connection without `hello` is closed after `hello_timeout_s`. The Pi refuses to send messages the firmware would drop (≥ 1024 bytes).
+
 ### Changed
 - License changed from MIT to Apache-2.0 (`LICENSE`, new `NOTICE`, `license` in `pi-companion/pyproject.toml`).
 - ROADMAP now mirrors the 12 milestones of the complete project plan (M2 is the Spatial Attention Engine, M4 is the speech foundation, M9–M12 cover camera/identity, speaker ID/multimodal, tools/MCP and reliability). Milestone references in ARCHITECTURE, PROTOCOL and Pi package docstrings updated to match.

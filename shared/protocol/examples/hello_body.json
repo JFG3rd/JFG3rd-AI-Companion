@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "type": "hello",
+  "seq": 1,
+  "t_ms": 4120,
+  "device_id": "stackchan-body-6fcb",
+  "role": "body",
+  "fw": "0.1.0",
+  "proto_min": 1,
+  "proto_max": 1,
+  "caps": [
+    "display_1024x600",
+    "touch_gt911",
+    "keycaps_2"
+  ]
+}

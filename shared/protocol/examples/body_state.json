@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "type": "body_state",
+  "seq": 12,
+  "t_ms": 15010,
+  "screen": "body",
+  "emotion": "neutral",
+  "privacy": false,
+  "fps": 58.5,
+  "free_heap": 245120,
+  "free_psram": 30112000,
+  "uptime_ms": 15010,
+  "net": "wifi",
+  "wifi_rssi": -48,
+  "ip": "192.0.2.47",
+  "touches": 3,
+  "link": {
+    "ws_connects": 1,
+    "rtt_ms": 6.2,
+    "tx_dropped": 0,
+    "rx_dropped": 0
+  }
+}

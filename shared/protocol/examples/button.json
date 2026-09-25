@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "type": "button",
+  "seq": 14,
+  "t_ms": 16100,
+  "key": "talk",
+  "action": "click"
+}

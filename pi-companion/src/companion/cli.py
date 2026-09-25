@@ -1,12 +1,18 @@
-"""Interactive development console for driving the StackChan from the Pi.
+"""Interactive development console for driving the devices from the Pi.
 
-status              link, device, radar and motion summary
+status              link and state summary for the head and the body
+devices             connected devices (role, id, firmware, round trip)
 diag                full radar/link diagnostics from the StackChan
-ping                measure round-trip latency
+ping [head|body|all] measure round-trip latency (default: head)
 look X Y            gaze target, -1..1 (x: left..right, y: down..up) -> MANUAL_GAZE
 head YAW PITCH [S]  explicit head pose in degrees, speed 0..1       -> MANUAL_HEAD
 auto                return head ownership to AUTO_TRACK
 selftest            run the servo self-test (small, slow movements)
+emotion NAME [I]    show an emotion on every device, intensity 0..1
+                    (neutral happy sad surprised curious thinking sleepy excited)
+body show TEXT...   show a text card on the body display
+body clear          remove the card, back to the body
+body status         body display details (screen, card, privacy, keys)
 latency             latency summary (p50/p95) collected so far
 help                this text
 quit                exit
@@ -19,30 +25,33 @@ import json
 import logging
 import sys
 import threading
+import time
 from dataclasses import dataclass
 
 from companion.services.latency import LatencyTracker
-from companion.stackchan.protocol import MsgType, head_fields, look_fields
-from companion.stackchan.websocket import NotConnectedError, StackChanServer
+from companion.stackchan.protocol import (
+    EMOTIONS,
+    MsgType,
+    Role,
+    display_text_fields,
+    emotion_fields,
+    head_fields,
+    look_fields,
+)
+from companion.stackchan.session import role_label
+from companion.stackchan.websocket import DeviceServer, NotConnectedError
 
 log = logging.getLogger(__name__)
 
 HELP = __doc__.strip()
 
-_ARITY: dict[str, tuple[int, int]] = {
-    "status": (0, 0),
-    "diag": (0, 0),
-    "ping": (0, 0),
-    "look": (2, 2),
-    "head": (2, 3),
-    "auto": (0, 0),
-    "selftest": (0, 0),
-    "latency": (0, 0),
-    "help": (0, 0),
-    "quit": (0, 0),
-}
+# Commands whose arguments are all numbers: (min, max) argument count.
+_NUMERIC: dict[str, tuple[int, int]] = {"look": (2, 2), "head": (2, 3)}
+# Commands without arguments.
+_PLAIN = {"status", "devices", "diag", "auto", "selftest", "latency", "help", "quit"}
+_PING_TARGETS = ("head", "body", "all")
+_BODY_SUBCOMMANDS = ("show", "clear", "status")
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
-_NUMERIC = {"look", "head"}
 
 
 class CommandError(ValueError):
@@ -52,7 +61,7 @@ class CommandError(ValueError):
 @dataclass(frozen=True)
 class Command:
     name: str
-    args: tuple[float, ...] = ()
+    args: tuple[float | str, ...] = ()
 
 
 def parse_command(line: str) -> Command | None:
@@ -61,35 +70,75 @@ def parse_command(line: str) -> Command | None:
     if not parts:
         return None
     name = _ALIASES.get(parts[0].lower(), parts[0].lower())
-    if name not in _ARITY:
-        raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
-    lo, hi = _ARITY[name]
     raw_args = parts[1:]
-    if not lo <= len(raw_args) <= hi:
-        raise CommandError(f"{name}: expected {lo if lo == hi else f'{lo}-{hi}'} argument(s)")
+
+    if name in _PLAIN:
+        if raw_args:
+            raise CommandError(f"{name}: expected no arguments")
+        return Command(name)
     if name in _NUMERIC:
-        try:
-            args = tuple(float(a) for a in raw_args)
-        except ValueError as exc:
-            raise CommandError(f"{name}: arguments must be numbers") from exc
+        lo, hi = _NUMERIC[name]
+        if not lo <= len(raw_args) <= hi:
+            raise CommandError(f"{name}: expected {lo if lo == hi else f'{lo}-{hi}'} argument(s)")
+        args = _numbers(name, raw_args)
         if name == "look" and not all(-1.0 <= a <= 1.0 for a in args):
             raise CommandError("look: x and y must be within -1..1")
         return Command(name, args)
-    return Command(name)
+    if name == "ping":
+        if len(raw_args) > 1 or (raw_args and raw_args[0].lower() not in _PING_TARGETS):
+            raise CommandError(f"ping: optional target is one of {', '.join(_PING_TARGETS)}")
+        return Command("ping", (raw_args[0].lower(),) if raw_args else ())
+    if name == "emotion":
+        if not 1 <= len(raw_args) <= 2:
+            raise CommandError("emotion: expected NAME [INTENSITY]")
+        emotion = raw_args[0].lower()
+        if emotion not in EMOTIONS:
+            raise CommandError(f"emotion: one of {' '.join(EMOTIONS)}")
+        intensity = _numbers(name, raw_args[1:])
+        if intensity and not 0.0 <= intensity[0] <= 1.0:
+            raise CommandError("emotion: intensity must be within 0..1")
+        return Command("emotion", (emotion, *intensity))
+    if name == "body":
+        return _parse_body(line, raw_args)
+    raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
+
+
+def _numbers(name: str, raw: list[str]) -> tuple[float, ...]:
+    try:
+        return tuple(float(a) for a in raw)
+    except ValueError as exc:
+        raise CommandError(f"{name}: arguments must be numbers") from exc
+
+
+def _parse_body(line: str, raw_args: list[str]) -> Command:
+    if not raw_args or raw_args[0].lower() not in _BODY_SUBCOMMANDS:
+        raise CommandError(f"body: expected one of {', '.join(_BODY_SUBCOMMANDS)}")
+    sub = raw_args[0].lower()
+    if sub == "show":
+        # Keep the text exactly as typed (inner spacing included).
+        text = line.strip().split(None, 2)[2] if len(raw_args) > 1 else ""
+        if not text:
+            raise CommandError("body show: expected some text")
+        return Command("body", ("show", text))
+    if len(raw_args) > 1:
+        raise CommandError(f"body {sub}: expected no arguments")
+    return Command("body", (sub,))
 
 
 class CommandRunner:
-    def __init__(self, server: StackChanServer, latency: LatencyTracker | None = None) -> None:
+    def __init__(self, server: DeviceServer, latency: LatencyTracker | None = None) -> None:
         self._server = server
         self._latency = latency
 
     async def run(self, cmd: Command) -> str:
         try:
             return await self._run(cmd)
-        except NotConnectedError:
-            return "StackChan is not connected"
+        except NotConnectedError as exc:
+            return str(exc)
         except TimeoutError:
-            return f"{cmd.name}: no reply from StackChan (timeout)"
+            return f"{cmd.name}: no reply (timeout)"
+        except ValueError as exc:
+            return f"{cmd.name}: {exc}"
 
     async def _run(self, cmd: Command) -> str:
         server = self._server
@@ -97,23 +146,36 @@ class CommandRunner:
             case "help":
                 return HELP
             case "status":
-                return "\n".join(f"{k:>9}: {v}" for k, v in server.state.snapshot().items())
+                return "\n".join(
+                    [_block("head", server.state.snapshot()), _block("body", server.body.snapshot())]
+                )
+            case "devices":
+                return self._devices()
             case "diag":
                 reply = await server.request(MsgType.GET_DIAG)
                 return json.dumps({k: reply[k] for k in ("radar", "link") if k in reply}, indent=2)
             case "ping":
-                return f"rtt {await server.ping():.1f} ms"
+                return await self._ping(str(cmd.args[0]) if cmd.args else "head")
             case "look":
-                x, y = cmd.args
+                x, y = (float(a) for a in cmd.args)
                 return _ack_text(await server.request(MsgType.LOOK, **look_fields(x, y)), "MANUAL_GAZE")
             case "head":
-                yaw, pitch, *rest = cmd.args
+                yaw, pitch, *rest = (float(a) for a in cmd.args)
                 fields = head_fields(yaw, pitch, rest[0] if rest else 0.5)
                 return _ack_text(await server.request(MsgType.HEAD, **fields), "MANUAL_HEAD")
             case "auto":
                 return _ack_text(await server.request(MsgType.AUTO), "AUTO_TRACK")
             case "selftest":
                 return _ack_text(await server.request(MsgType.SELFTEST), "servo self-test running")
+            case "emotion":
+                name, *rest = cmd.args
+                fields = emotion_fields(str(name), float(rest[0]) if rest else 0.7)
+                delivered = await server.broadcast(MsgType.EMOTION, **fields)
+                if not delivered:
+                    return "no devices connected"
+                return f"emotion {fields['name']} {fields['intensity']} sent to: {', '.join(delivered)}"
+            case "body":
+                return await self._body(cmd.args)
             case "latency":
                 summary = self._latency.summary() if self._latency else {}
                 if not summary:
@@ -123,6 +185,58 @@ class CommandRunner:
                     for name, s in sorted(summary.items())
                 )
         raise CommandError(f"unhandled command {cmd.name}")
+
+    async def _ping(self, target: str) -> str:
+        server = self._server
+        if target == "all":
+            roles = [s.role for s in server.sessions()]
+            if not roles:
+                return "no devices connected"
+            lines = []
+            for role in roles:
+                try:
+                    lines.append(f"{role}: rtt {await server.ping(to=role):.1f} ms")
+                except (NotConnectedError, TimeoutError) as exc:
+                    lines.append(f"{role}: {exc or 'no reply (timeout)'}")
+            return "\n".join(lines)
+        role = Role(target)
+        rtt = await server.ping(to=role)
+        return f"rtt {rtt:.1f} ms" if role is Role.HEAD else f"{role}: rtt {rtt:.1f} ms"
+
+    async def _body(self, args: tuple[float | str, ...]) -> str:
+        server = self._server
+        match args[0]:
+            case "show":
+                fields = display_text_fields(str(args[1]))
+                reply = await server.request(MsgType.DISPLAY_SHOW, to=Role.BODY, **fields)
+                return _ack_text(reply, "card shown")
+            case "clear":
+                return _ack_text(await server.request(MsgType.DISPLAY_CLEAR, to=Role.BODY), "card cleared")
+            case "status":
+                return _block("body", server.body.snapshot())
+        raise CommandError(f"unhandled body command {args[0]}")
+
+    def _devices(self) -> str:
+        lines = []
+        now = time.monotonic()
+        for role in Role:
+            session = self._server.session(role)
+            if session is None:
+                lines.append(f"{role:<5} {role_label(role)} not connected")
+                continue
+            state = session.state
+            uptime = f"{now - state.connected_at:.0f} s" if state.connected_at else "?"
+            rtt = f"{state.rtt_ms:.1f} ms" if state.rtt_ms is not None else "-"
+            info = session.info
+            lines.append(
+                f"{role:<5} {info.device_id}  fw {info.firmware}  proto v{info.protocol}  "
+                f"rtt {rtt}  up {uptime}  from {session.peer[0] if session.peer else '?'}"
+            )
+        return "\n".join(lines)
+
+
+def _block(title: str, snapshot: dict) -> str:
+    return "\n".join([f"{title}:", *(f"{k:>11}: {v}" for k, v in snapshot.items())])
 
 
 def _ack_text(reply: dict, ok_text: str) -> str:
