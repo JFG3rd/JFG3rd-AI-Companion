@@ -1,9 +1,9 @@
 # PlatformIO
 .pio/
 stackchan-firmware/include/secrets.h
-.vscode/c_cpp_properties.json
-.vscode/launch.json
-.vscode/ipch
+**/.vscode/c_cpp_properties.json
+**/.vscode/launch.json
+**/.vscode/ipch
 
 # Python
 .venv/

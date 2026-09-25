@@ -1,0 +1,25 @@
+{
+  // Open this file (File > Open Workspace from File...) instead of the bare folder.
+  // PlatformIO only detects platformio.ini at the root of a workspace folder, so each
+  // firmware project is listed as its own folder next to the repository root.
+  "folders": [
+    { "name": "stackchan-ai-companion", "path": "." },
+    { "name": "stackchan-firmware (PlatformIO)", "path": "stackchan-firmware" }
+  ],
+  "settings": {
+    "cmake.configureOnOpen": false,
+    "cmake.ignoreCMakeListsMissing": true,
+    // Avoid showing the firmware tree twice (it is its own workspace folder).
+    "files.exclude": {
+      "stackchan-firmware": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "platformio.platformio-ide",
+      "ms-python.python",
+      "charliermarsh.ruff",
+      "anthropic.claude-code"
+    ]
+  }
+}

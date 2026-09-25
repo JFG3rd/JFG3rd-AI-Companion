@@ -22,5 +22,8 @@
     "**/__pycache__": true,
     "**/.pytest_cache": true,
     "**/.ruff_cache": true
-  }
+  },
+  // PlatformIO drives every build; keep CMake Tools from configuring ESP-IDF CMakeLists.txt files.
+  "cmake.configureOnOpen": false,
+  "cmake.ignoreCMakeListsMissing": true
 }
