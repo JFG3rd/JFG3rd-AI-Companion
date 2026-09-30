@@ -453,6 +453,7 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 | 2026-09-25 | Step 12 (LEDs) | ✅ VERIFIED by eye: both keys green while connected to the Pi; Key 2 red with privacy on. |
 | 2026-09-25 | Portrait (rotation 90) | First try boot-looped: the rotation buffer took the internal DMA RAM that the ESP-Hosted SDIO pool needs (`HS_MP: mempool create failed`, assert). Fixed by putting the display buffers in PSRAM when rotated; a boot-loop guard now falls back to landscape after two early crashes. ✅ VERIFIED after the fix: boots, joins Wi-Fi, session in 5 s; 4–5 ms per frame at rest, 16.9 ms average and 27 ms worst with the arms moving and a card (≥ 37 fps). Landscape stays the default; the choice is a console setting. |
 | 2026-09-25 | Radar on the body display | ✅ VERIFIED. LD2450 on J1 (5V, GND, GPIO4 ← TX, GPIO5 → RX): `OK` at 11.9 frames/s, 3030 valid, 0 invalid on first power-up. The head subscribed by broadcast and receives the frames over UDP: `radar OK 11 Hz`, source `body`, 5075 datagrams, **0 lost, 0 late**; one target at ~0.5 m. The Pi side sees `radar: OK` through the head's `presence` as before. |
+| 2026-09-30 | With the head against the real Pi | ✅ VERIFIED. The companion runs on the Raspberry Pi as a systemd user service. Both devices connect by the Pi's mDNS name; `ping all` 5–33 ms; a combined face + body look and an emotion acked by both. After a Pi reboot the service and both sessions came back on their own within seconds. Both devices on fixed addresses outside the router's DHCP pool. |
 
 ## Warnings
 
@@ -484,6 +485,8 @@ Results recorded during bring-up. Items here are **VERIFIED** on this physical u
 | 2026-09-25 | LD2450 wiring | ✅ Radar now wired to the body display and forwarded to the head over UDP (see [Body display bring-up log](#body-display-bring-up-log)); `radar OK 11 Hz` on the head. PORT.C stays free. |
 | 2026-09-25 | Servo safety at boot (step 3) | ✅ VERIFIED. After flashing, the head stays limp (`torque: False`) and still until the first command. |
 | 2026-09-25 | Head direction (step 6) | Pitch sign ✅ correct (+ = up); 10° looks slightly up, 25° a clear tilt. **Yaw sign was wrong:** `head 30 25` turned to the robot's left. `HEAD_YAW_BSP_SIGN` flipped to +1 and the head reflashed: ✅ VERIFIED, `head 30 0` now turns to the robot's right. Neutral pitch set to 0° (10° looked tilted up), looks level; fine-tune later. |
+| 2026-09-25 | OTA (step 14) | ✅ VERIFIED: the tantrum firmware went over Wi-Fi (`cores3_ota`). |
+| 2026-09-30 | Pi link on the real Pi (step 5, again) | ✅ VERIFIED against the Pi's companion service, by mDNS name (`PI_HOST` = `<pi-hostname>.local`). Step 8 (PORT.C power) is not needed while the radar is on the body display. Step 10 (radar geometry) is next, done by the calibration routine. |
 
 > ⚠️ **Never run a full flash erase** (`pio run -t erase`, or "Erase" in M5Burner). It wipes the NVS partition,
 > including the factory servo zero calibration above, and the BSP falls back to its defaults (pitch would be

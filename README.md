@@ -5,7 +5,7 @@ body display and a Raspberry Pi running the conversation with Claude.
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/Status-Milestone%201-blue)](ROADMAP.md)
+[![Status](https://img.shields.io/badge/Status-Milestone%202%20starting-blue)](ROADMAP.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
 ## Why this project exists
@@ -35,7 +35,7 @@ even while it is thinking.
 - **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
 
-> **Status: Milestone 1 bring-up in progress.** Firmware, Wi-Fi, the device portal, and the Pi WebSocket link are verified on the physical unit. The LD2450 wiring and servo/radar tests remain pending. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
+> **Status: Milestone 2 (radar tracking) starting.** Milestone 1 is verified on the physical unit except the radar geometry checks, which the radar calibration routine (next) completes. The body display (Milestone 1.2) runs with the head against the Pi, and a basic face (Milestone 3) is already on the head. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
 
 ## Design approach
 
@@ -73,7 +73,7 @@ LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄�
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.md](PROTOCOL.md) for the messages.
 
-## Current capabilities (Milestone 1 bring-up in progress)
+## Current capabilities
 
 - **LD2450 parsing:** frames decoded on the StackChan (all 3 targets), with diagnostics for frame rate, valid and invalid frames, resyncs, and frame age.
 - **Status screen:** Wi-Fi, IP, Pi link and RTT, radar health, and the active target, plus a top-down plot of all targets.
@@ -81,11 +81,12 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Head control:** single-owner motion (`AUTO_TRACK` / `MANUAL_GAZE` / `MANUAL_HEAD` / `CALIBRATION`). Servos stay still at boot, and the self-test runs only on command.
 - **OTA updates:** over Wi-Fi via ArduinoOTA.
 - **Device portal:** a lightweight local status page at `http://<stackchan-ip>/`, styled from the imported web interface. It reports firmware, Wi-Fi, IP, RSSI, and Pi WebSocket state.
-- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`) and latency logging to JSONL.
+- **Face:** blinking eyes, eyebrows, idle glances and nine emotions, with configurable face shape, hair, nose, colours, eyelashes and lips; `tantrum` and `thinking` gestures move the head.
+- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`), latency logging to JSONL, and a control panel in the browser (`:8080`). Runs as a service that starts at boot.
 - **Simulator:** a simulated StackChan for working without hardware.
-- **Body display firmware (M1.2):** builds for the ESP32-P4X, with an animated body, emotions, text cards, touch, keycaps and a device console. Not yet flashed (bring-up is Slice D).
+- **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure; pants, skirt or dress) that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head.
 
-Not yet implemented: radar-driven tracking (M2), the procedural face (M3),
+Not yet implemented: radar calibration and radar-driven tracking (M2), the rest of the procedural face (M3),
 speech (M4–M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start

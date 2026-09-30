@@ -4,7 +4,7 @@ Incremental milestones, mirroring the [complete project plan](docs/plan/StackCha
 hardware check. Items are not started until the previous milestone is stable
 on real hardware.
 
-## Milestone 1: Hardware foundation (network verified, radar pending)
+## Milestone 1: Hardware foundation (done except the radar geometry checks)
 
 - [x] PlatformIO StackChan project builds (`cores3`, `native`, `cores3_ota`)
 - [x] StackChan-BSP integration pinned; servo facts documented (HARDWARE.md)
@@ -19,13 +19,16 @@ on real hardware.
 - [x] Pi backend: WebSocket server, telemetry, CLI (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`)
 - [x] Latency instrumentation (JSONL, p50/p95), link RTT live
 - [x] Simulated StackChan for development without hardware
-- [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit
-- [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified
+- [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit. Steps 1–6, 9 and 14 done; step 8 (PORT.C power) not needed while the radar sits on the body display. Open: 7 ownership and self-test (not yet checked on the unit), 10 radar geometry (done by the calibration routine, Milestone 2), 11 three targets, 12 diagnostics under load, 13 link resilience with the head, 15 battery current
+- [x] Servo safety at boot and head direction signs verified (2026-09-25)
+- [x] Head OTA verified over Wi-Fi
+- [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified (on the real Pi again 2026-09-30, by its mDNS name)
 - [x] LD2450 wiring and radar data verified (2026-09-25, wired to the body display and forwarded to the head over UDP; the PORT.C option stays supported)
 
 ## Milestone 1.3: Control panel (Pi website, first part)
 
 - [x] Browser page on the Pi (`:8080`): emotions, head sliders + gaze pad, auto/self-test/diag, body cards, live state, radar plot, console
+- [x] Face looks (shape, hair, nose, colours, brows, lashes, lips), body looks (figure, outfit, colours) and combined Looks, emotion and gesture buttons, body orientation (2026-09-30)
 - [ ] Arm control on its own (needs the `gesture` message), radar calibration routine (see Milestone 2), neutral-pitch fine-tuning
 - [ ] Later parts of the Pi website: transcripts, settings, logs and latency dashboards (see ARCHITECTURE.md)
 
@@ -51,9 +54,11 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 - [x] **Slice A, Pi multi-device server:** one path, `role` in `hello` (missing = head), one session per role, `emotion` broadcast, `display_show`/`display_clear`, `body_state`, `touch`, `button`, `privacy`; console `devices`, `emotion`, `body …`, `ping body|all`; body simulator; schemas and tests
 - [x] **Slice B, shared C++ protocol library** for the head and body firmware (`shared/firmware/`): `Protocol` and `Timing` moved; `emotion`, `display_show`/`display_clear` parsing, `role` in `hello`, `body_state`/`touch`/`button`/`privacy` encoders
 - [x] **Slice C, `p4-body-firmware/`:** ESP-IDF skeleton from SpectraLab-P4 (Wi-Fi via the C6, display, touch, keycaps, device console), Pi link, BodyModel, body view, text cards, status overlay. Builds for both boards; 25 native tests; not yet on hardware
-- [ ] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md): flashing, Wi-Fi, Pi link, emotions, cards, touch, keys and resilience verified (against a companion on the Mac); layout reworked after the first look. portrait and landscape both supported (a console setting, following the 3D model); LEDs verified. Still open: running against the real Pi with the head
+- [x] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md): flashing, Wi-Fi, Pi link, emotions, cards, touch, keys and resilience verified; layout reworked after the first look; portrait and landscape both supported (a console setting, following the 3D model); LEDs verified. Running with the head against the real Pi verified 2026-09-30, including a Pi reboot
+- [x] Radar on the body display, forwarded to the head over UDP (option A; the head's PORT.C stays supported)
+- [x] Body follows the face: skin colour and background
 - Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)
-- **Body looks (user, 2026-09-25):** changeable clothes and body type. *First step done 2026-09-30:*
+- [ ] **Body looks (user, 2026-09-25):** changeable clothes and body type. *First step done 2026-09-30:*
   `body_style` with figure (neutral, masculine, feminine), outfit (pants, skirt, dress) and colours, plus
   eyelashes and lips on the face and combined looks in the control panel. Still open: more outfits
   (sleeves, collars, accessories) and choosing the look in the device console and by voice. The body is already drawn from a colour set and a few proportions (waist, hips as shares of the chest), so this becomes an "outfit + body type" setting: outfits (pants, skirt/dress, colours) and silhouettes (feminine, masculine, neutral via shoulder/waist/hip ratios), chosen in the device console, the control panel, or later by voice
@@ -68,7 +73,7 @@ Goal: StackChan appears to watch and follow a person naturally using radar alone
 - Filtering: smoothing, dead zones, velocity estimation, acceleration rejection, short-horizon prediction, servo-friendly output
 - GazeController, natural model: eyes react at 0 ms, the head starts after 100–250 ms and catches up, the eyes recentre
 - Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
-- **Radar mounting calibration (user, 2026-09-25):** a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
+- [ ] **Radar mounting calibration (user, 2026-09-25), next:** a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
 - `AUTO_TRACK` becomes radar-driven; `state.tracking` becomes meaningful; `presence.provisional` becomes `false`
 - Diagnostics: attention state, active track, score, age, lock, filtered/predicted position, velocity, gaze and head targets
 - Host tests: moving/stationary person, disappearance/reappearance, crossing targets, nearer distractor, jitter, dropouts
@@ -81,12 +86,13 @@ eased per parameter), BlinkEngine (irregular, double and sleepy blinks), IdleGaz
 `emotion` message handled, pupils following `look`, the status screen on a tap. 13 native tests. Everything
 below is still to do on top of it.
 
-- FaceEngine (parametric eyes, pupils, lids, brows, mouth) replaces StatusView (the debug view moves to a touch-toggled overlay)
-- BlinkEngine (normal, slow, double, asymmetric, sleepy; controlled randomness)
-- Gaze on the face: micro-saccades, glances, thinking gaze, look-away and return
-- ExpressionMixer with continuous emotion parameters and per-parameter transition times
-- IdleBehaviour: subtle life, sleepy state, wake-up on approach; no obvious loops
-- Protocol: `emotion` message
+- [x] FaceEngine (parametric eyes, pupils, lids, brows, mouth) replaces StatusView (the status screen on a tap)
+- [x] Face looks: shapes, hairstyles, noses, colours, eyelashes, lips (`face_style`, saved on the head)
+- [ ] BlinkEngine: normal, double and sleepy blinks done; asymmetric blinks open
+- [ ] Gaze on the face: glances done (IdleGaze); micro-saccades, thinking gaze, look-away and return open
+- [x] ExpressionMixer with continuous emotion parameters and per-parameter transition times
+- [ ] IdleBehaviour: subtle life, sleepy state, wake-up on approach; no obvious loops
+- [x] Protocol: `emotion` message (nine emotions, with `angry`)
 - **Expressiveness goal:** clearly more expressive eyes than existing StackChan faces (not two static circles):
   - each eye has its own shape: upper and lower lids as curves, lid tilt (angry, sad, sceptical), squint, and happy "^ ^" arcs
   - pupils: size (interest, surprise), specular highlights, independent convergence
@@ -94,8 +100,8 @@ below is still to do on top of it.
   - eyes counter-rotate briefly while the head turns, then recentre (ties into the M2 gaze/head model)
   - emotion changes blink rate, saccade frequency and lid tension, not just a pose swap
   - optional brows or upper-lid shapes for fine emotions
-- Rendering: double-buffered sprites at ≥ 30 fps on the CoreS3, with anti-aliased shapes. Next step (2026-09-25): move face drawing into its own task off the main loop; a frame takes 33-39 ms with brows, nose, shape and hair
-- Desktop face simulator: build FaceEngine for the Mac (M5GFX/LovyanGFX SDL panel) so expressions can be tuned without flashing, plus an expression gallery for review
+- [ ] Rendering: double-buffered sprites at ≥ 30 fps on the CoreS3, with anti-aliased shapes. Next step (2026-09-25): move face drawing into its own task off the main loop; a frame takes 33-39 ms with brows, nose, shape and hair
+- [ ] Desktop face simulator: build FaceEngine for the Mac (M5GFX/LovyanGFX SDL panel) so expressions can be tuned without flashing, plus an expression gallery for review
 - Acceptance: with no Pi conversation active, StackChan still looks awake and attentive
 
 ## Milestone 4: Raspberry Pi Speech Foundation
@@ -118,13 +124,14 @@ below is still to do on top of it.
 - Anthropic API streaming client; model from configuration (`CLAUDE_MODEL`); retry, timeout, cancellation
 - Personality from `config/personality.yaml`; conversation context and token management
 - Emotion/gesture metadata that never delays speech (see ARCHITECTURE.md)
-- CLI grows `emotion <name|params>` and `gesture <name>`
+- [x] CLI grows `emotion <name|params>` and `gesture <name>` (done early: `emotion NAME [I]`, `gesture tantrum|thinking [I]`)
 
 ## Milestone 7: Streaming, Latency Optimization and Emotional Synchronization
 
 - Overlap STT → Claude → phrase chunking → TTS → playback → face, guided by JSONL latency traces
 - Phrase-level emotion timing (no reactions arriving after their phrase), thinking and uncertainty cues
-- GestureEngine: nods, shakes, tilts, recoil, lean-in, look-away/return as offsets on the attention base pose
+- [x] First gestures, pulled forward: `tantrum` (head shake, look at the ceiling, body huff) and `thinking` (head turns toward the eyes)
+- [ ] GestureEngine: nods, shakes, tilts, recoil, lean-in, look-away/return as offsets on the attention base pose
 
 ## Milestone 8: Personality, Memory and Contextual Behavior
 
@@ -151,7 +158,8 @@ below is still to do on top of it.
 
 ## Milestone 12: Polish, Reliability and Deployment
 
-- systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
+- [x] Pulled forward (2026-09-30): the companion as a systemd user service on the Pi (`tools/pi_setup.sh --service`), restart on failure, back after a reboot; devices find the Pi by its mDNS name
+- [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup
 - Health, version, latency, radar, network, audio and Claude status in one diagnostics view
 - Pi companion website: transcripts and camera images (download, delete, retention), settings, logs and latency dashboards; grown gradually from M4 (logs/latency), M6–M8 (transcripts, memory) and M9 (images)
