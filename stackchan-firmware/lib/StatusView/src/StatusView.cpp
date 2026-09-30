@@ -140,9 +140,17 @@ void StatusView::drawPlot(const StatusModel& m)
         if (!t.valid) {
             continue;
         }
-        const int px = cx + static_cast<int>(m.radar_x_sign * t.x_mm * s);
-        const int py = cy - static_cast<int>(t.y_mm * s);
-        if (i == m.active) {
+        int px = cx + static_cast<int>(m.radar_x_sign * t.x_mm * s);
+        int py = cy - static_cast<int>(t.y_mm * s);
+        // A target beyond the plot (e.g. more than ~2 m to the side) is pinned to its edge,
+        // drawn as a ring, instead of disappearing.
+        const int left = x0 + 7, right = c.width() - 7, top = 7, bottom = cy;
+        const bool pinned = px < left || px > right || py < top || py > bottom;
+        px = px < left ? left : (px > right ? right : px);
+        py = py < top ? top : (py > bottom ? bottom : py);
+        if (pinned) {
+            c.drawCircle(px, py, 6, i == m.active ? TFT_GREEN : TFT_CYAN);
+        } else if (i == m.active) {
             c.fillCircle(px, py, 6, TFT_GREEN);
         } else {
             c.drawCircle(px, py, 5, TFT_CYAN);

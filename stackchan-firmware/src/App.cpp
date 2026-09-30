@@ -5,6 +5,7 @@
 #include <esp_log.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -17,7 +18,7 @@ static const char* TAG = "App";
 namespace {
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal"};
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
@@ -81,6 +82,7 @@ void App::begin()
     _view.begin(M5.Display, config::RADAR_PLOT_RANGE_MM);
     _face.begin(M5.Display);
     loadFaceStyle();
+    loadRadarCal();
 
     RadarSerialConfig rc;
     rc.device_id          = _device_id;  // network source: named in the subscribe
@@ -319,6 +321,22 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             }
             break;
 
+        case InType::RadarCal: {
+            proto::RadarCalUpdate u;
+            if (!proto::parseRadarCal(_rx, std::strlen(_rx), u)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _radar_cal.merge(u, radarCalDefaults());
+            saveRadarCal();
+            ESP_LOGI(TAG, "radar calibration: sign %d aim %.1f deg offset x %d y %d mm height %d mm (%s)",
+                     _radar_cal.x_sign, _radar_cal.aim_deg, _radar_cal.offset_x_mm, _radar_cal.offset_y_mm,
+                     _radar_cal.height_mm, _radar_cal.calibrated ? "calibrated" : "defaults");
+            sendAck(in, true, nullptr, now);
+            sendState(now);  // the Pi shows the new values at once
+            break;
+        }
+
         case InType::FaceStyle: {
             proto::FaceStyleUpdate u;
             if (!proto::parseFaceStyle(_rx, std::strlen(_rx), u)) {
@@ -406,10 +424,12 @@ void App::sendPresence(uint32_t now)
     p.count       = s.count;
     p.active      = static_cast<int8_t>(s.active);
     p.provisional = true;
+    p.calibrated  = _radar_cal.calibrated;
     for (int i = 0; i < 3; ++i) {
         const auto& t = s.frame.targets[i];
-        p.targets[i]  = {t.valid, static_cast<int16_t>(t.x_mm * config::RADAR_X_SIGN), t.y_mm, t.speed_cm_s,
-                         t.resolution_mm};
+        int16_t bx = 0, by = 0;
+        _radar_cal.apply(t.x_mm, t.y_mm, bx, by);
+        p.targets[i] = {t.valid, bx, by, t.speed_cm_s, t.resolution_mm, t.x_mm, t.y_mm};
     }
     transmit(proto::encodePresence(_tx, sizeof(_tx), p, ++_seq, now));
 }
@@ -429,6 +449,7 @@ void App::sendState(uint32_t now)
     st.wifi_rssi       = bs.rssi;
     st.uptime_ms       = now;
     st.free_heap       = ESP.getFreeHeap();
+    st.radar_cal       = _radar_cal.report();
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -471,12 +492,14 @@ void App::logRadar(uint32_t now)
     const proto::RadarDiagReport r = radarDiag();
     if (s.active >= 0) {
         const auto& t = s.frame.targets[s.active];
+        int16_t bx = 0, by = 0;
+        _radar_cal.apply(t.x_mm, t.y_mm, bx, by);
         ESP_LOGI(TAG,
                  "radar %s %.1fHz bytes=%lu valid=%lu invalid=%lu resync=%lu age=%ldms targets=%u active=#%d "
                  "x=%d y=%d v=%d",
                  r.status, r.frame_rate_hz, (unsigned long)r.bytes_received, (unsigned long)r.valid_frames,
                  (unsigned long)r.invalid_frames, (unsigned long)r.resync_count, (long)r.last_frame_age_ms, s.count,
-                 s.active, t.x_mm * config::RADAR_X_SIGN, t.y_mm, t.speed_cm_s);
+                 s.active, bx, by, t.speed_cm_s);
     } else {
         ESP_LOGI(TAG, "radar %s %.1fHz bytes=%lu valid=%lu invalid=%lu resync=%lu age=%ldms targets=0", r.status,
                  r.frame_rate_hz, (unsigned long)r.bytes_received, (unsigned long)r.valid_frames,
@@ -511,6 +534,45 @@ void App::saveFaceStyle(const FaceStyle& st)
     Preferences prefs;
     if (prefs.begin("face", false)) {
         prefs.putBytes("style", &st, sizeof(st));
+        prefs.end();
+    }
+}
+
+// The radar calibration survives restarts (NVS, namespace "radar"). Until one is
+// saved, the build default applies (RADAR_X_SIGN, no aim or offset).
+RadarCalibration App::radarCalDefaults() const
+{
+    RadarCalibration d;
+    d.x_sign = static_cast<int8_t>(config::RADAR_X_SIGN);
+    return d;
+}
+
+void App::loadRadarCal()
+{
+    _radar_cal = radarCalDefaults();
+    Preferences prefs;
+    if (!prefs.begin("radar", true)) {
+        return;
+    }
+    RadarCalibration c;
+    if (prefs.getBytesLength("cal") == sizeof(c) && prefs.getBytes("cal", &c, sizeof(c)) == sizeof(c) &&
+        (c.x_sign == 1 || c.x_sign == -1) && std::isfinite(c.aim_deg)) {
+        _radar_cal = c;
+        ESP_LOGI(TAG, "radar calibration restored: sign %d aim %.1f offset %d/%d height %d", c.x_sign, c.aim_deg,
+                 c.offset_x_mm, c.offset_y_mm, c.height_mm);
+    }
+    prefs.end();
+}
+
+void App::saveRadarCal()
+{
+    Preferences prefs;
+    if (prefs.begin("radar", false)) {
+        if (_radar_cal.calibrated) {
+            prefs.putBytes("cal", &_radar_cal, sizeof(_radar_cal));
+        } else {
+            prefs.remove("cal");  // a reset goes back to the build defaults
+        }
         prefs.end();
     }
 }
@@ -579,9 +641,11 @@ void App::renderStatus()
     m.radar_resyncs  = s.stats.resync_count;
     m.target_count   = s.count;
     m.active         = static_cast<int8_t>(s.active);
-    m.radar_x_sign   = config::RADAR_X_SIGN;
+    m.radar_x_sign   = 1;  // the targets below are already in body coordinates
     for (int i = 0; i < 3; ++i) {
-        m.targets[i] = {s.frame.targets[i].valid, s.frame.targets[i].x_mm, s.frame.targets[i].y_mm};
+        int16_t bx = 0, by = 0;
+        _radar_cal.apply(s.frame.targets[i].x_mm, s.frame.targets[i].y_mm, bx, by);
+        m.targets[i] = {s.frame.targets[i].valid, bx, by};
     }
     m.owner          = toString(_motion.owner());
     m.head_yaw       = _motion.commanded().yaw_deg;

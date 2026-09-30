@@ -77,6 +77,11 @@ class FakeBody(FakeDevice):
         self.touches += 1
         await self._send(MsgType.TOUCH, gesture=gesture, region=region, x=512, y=300)
 
+    async def simulate_card_action(self, action: str, card_id: str | None = None) -> None:
+        """Tap a button on the shown prompt card (or send any card_action, e.g. from the body menu)."""
+        cid = card_id if card_id is not None else (self.card or {}).get("id") or ""
+        await self._send(MsgType.CARD_ACTION, card_id=cid, action=action)
+
     async def simulate_button(self, key: str = "talk", action: str = "click") -> None:
         """Press a keycap. A privacy click toggles privacy locally and reports the new state."""
         if key not in KEYS or action not in KEY_ACTIONS:
@@ -148,7 +153,7 @@ class FakeBody(FakeDevice):
                 if not isinstance(msg.get("text"), str):
                     await self._ack(msg, False, "invalid_fields")
                     return
-                self.card = {k: msg.get(k) for k in ("card", "id", "title", "text", "ttl_s")}
+                self.card = {k: msg.get(k) for k in ("card", "id", "title", "text", "ttl_s", "actions")}
                 ttl = int(msg.get("ttl_s") or 0)
                 self._card_until = time.monotonic() + ttl if ttl > 0 else None
                 log.info("card shown: %r", msg["text"][:40])

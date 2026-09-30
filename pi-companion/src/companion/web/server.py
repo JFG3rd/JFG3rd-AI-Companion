@@ -176,11 +176,19 @@ class WebPanel:
                 **head.snapshot(),
                 "pose": head.last_state.get("head"),
                 "target_list": [
-                    {"id": t.id, "x_mm": t.x_mm, "y_mm": t.y_mm, "speed_cm_s": t.speed_cm_s}
+                    {
+                        "id": t.id,
+                        "x_mm": t.x_mm,
+                        "y_mm": t.y_mm,
+                        "raw": list(t.raw),
+                        "speed_cm_s": t.speed_cm_s,
+                    }
                     for t in (presence.list if presence else ())
                 ],
                 "active_id": presence.active_target if presence else -1,
+                "radar_calibrated": bool(presence and presence.calibrated),
             },
+            "radar_cal": self._runner.radar_cal.status(),
             "body": {**body.snapshot(), "detail": body.last_body_state},
             "connected": {role.value: self._devices.session(role) is not None for role in Role},
         }

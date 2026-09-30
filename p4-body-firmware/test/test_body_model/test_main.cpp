@@ -419,6 +419,32 @@ static void test_led_colors()
     }
 }
 
+void test_prompt_buttons_fill_the_bottom_and_hit_test()
+{
+    for (int32_t w : {1024, 600}) {
+        const int32_t h = w == 1024 ? 600 : 1024;
+        const body::BodyLayout l = body::makeLayout(w, h);
+        const body::Rect& card   = l.card_full;
+        for (int n = 1; n <= 3; ++n) {
+            body::Rect r[body::kMaxPromptButtons];
+            TEST_ASSERT_EQUAL_INT(n, body::promptButtons(card, n, r));
+            for (int i = 0; i < n; ++i) {
+                TEST_ASSERT_TRUE(r[i].x >= card.x && r[i].right() <= card.right());   // inside the card
+                TEST_ASSERT_TRUE(r[i].bottom() <= card.bottom() && r[i].y >= card.bottom() - body::kPromptButtonsHeight);
+                TEST_ASSERT_TRUE(r[i].w >= 120);                                        // big enough to hit
+                if (i > 0) TEST_ASSERT_TRUE(r[i].x >= r[i - 1].right());               // no overlap
+                const int32_t cx = r[i].x + r[i].w / 2, cy = r[i].y + r[i].h / 2;
+                TEST_ASSERT_EQUAL_INT(i, body::promptButtonAt(card, n, cx, cy));
+            }
+            TEST_ASSERT_EQUAL_INT(-1, body::promptButtonAt(card, n, card.x + card.w / 2, card.y + 10));  // the text
+        }
+        body::Rect r[body::kMaxPromptButtons];
+        TEST_ASSERT_EQUAL_INT(3, body::promptButtons(card, 7, r));
+        TEST_ASSERT_EQUAL_INT(0, body::promptButtons(card, 0, r));
+        TEST_ASSERT_EQUAL_INT(-1, body::promptButtonAt(card, 0, card.x + 30, card.bottom() - 30));
+    }
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -451,5 +477,6 @@ int main(int, char**)
     RUN_TEST(test_card_ttl_wraps);
     RUN_TEST(test_card_long_id_is_truncated);
     RUN_TEST(test_led_colors);
+    RUN_TEST(test_prompt_buttons_fill_the_bottom_and_hit_test);
     return UNITY_END();
 }

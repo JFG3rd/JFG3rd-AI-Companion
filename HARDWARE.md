@@ -200,17 +200,15 @@ head turns, so the tracking loop needs no head-yaw compensation. If the sensor i
 ever moved onto the head, target positions would have to be rotated by the
 current yaw before use.
 
-### LD2450 coordinate convention (UNVERIFIED)
+### LD2450 coordinate convention (calibrated on the unit, not by hand)
 
-The firmware reports LD2450 coordinates unchanged apart from `RADAR_X_SIGN`
-(default `+1`):
-- `y_mm` is the distance in front of the sensor.
-- `x_mm` is lateral.
-
-Which physical side is +x depends on how the module is mounted. Confirm it
-during bring-up by standing to the robot's right and checking the sign, then set
-`RADAR_X_SIGN` so that **+x = the robot's right**. That matches the head and
-gaze convention.
+The LD2450 reports `y` as the distance in front of the sensor and `x` as lateral; which physical side is +x
+depends on how the module is mounted, and the module may be turned and sit beside the head. The head
+therefore applies a saved **radar calibration** (`radar_cal`: left/right sign, aim angle, offset from the
+head, height) to every target, so everything downstream sees **+x = the robot's right, +y = ahead, origin
+under the head's yaw axis**, the head and gaze convention. The guided routine measures it (UsersManual,
+"Calibrating the Radar"). Until one is saved, the build default `RADAR_X_SIGN` (+1) applies with no aim or
+offset.
 
 ## Power considerations
 
@@ -529,7 +527,9 @@ update this file (remove the **UNVERIFIED** marks) as you confirm them.
 9. **Radar data.** The screen shows `RADAR OK ~10Hz`, `ok` rising, and `rx` rising.
    - `rx` rising with `ok` at 0 means wrong baud or noise.
    - `rx` at 0 means TX/RX are swapped or there's no power.
-10. **Radar geometry.** Stand about 1.5 m in front. The screen should show `targets 1` with `Y ≈ 1500 mm`. Step to the **robot's right**: X must become positive. If it goes negative, set `RADAR_X_SIGN = -1`.
+10. **Radar geometry.** Run the radar calibration (UsersManual, "Calibrating the Radar"): stand at the tape
+    marks and save. Then check: standing about 1.5 m in front of the face shows `targets 1` with `X ≈ 0` and
+    `Y ≈ 1500 mm` (status screen and panel); stepping to the **robot's right** makes X positive.
 11. **Three targets.** With 2–3 people, all appear on the plot and the nearest is highlighted as active.
 12. **Diagnostics under load.** Run `diag` on the Pi: `invalid_frames` and `resync_count` should stay near 0 over a few minutes of normal use.
 13. **Link resilience.** Stop `companion` on the Pi. The screen shows `Pi DISCONNECTED` while radar, display, and head stay responsive. Restart it: the link recovers automatically with backoff.

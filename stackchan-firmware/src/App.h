@@ -12,6 +12,7 @@
 #include "Gestures.h"
 #include "MotionController.h"
 #include "Protocol.h"
+#include "RadarCalibration.h"
 #include "RadarTracker.h"
 #include "RateLimiter.h"
 #include "StackChanHeadActuator.h"
@@ -42,6 +43,9 @@ private:
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     void loadFaceStyle();
     void saveFaceStyle(const FaceStyle& st);
+    void loadRadarCal();
+    void saveRadarCal();
+    RadarCalibration radarCalDefaults() const;
     bool transmit(size_t len);
 
     proto::RadarDiagReport radarDiag() const;
@@ -55,6 +59,7 @@ private:
     WebPortal _portal;
     StatusView _view;
     FaceEngine _face;
+    RadarCalibration _radar_cal;  // sensor -> body coordinates (radar_cal from the Pi, saved in NVS)
     face::ExpressionMixer _mixer;
     face::BlinkEngine _blink;
     face::IdleGaze _idle_gaze;

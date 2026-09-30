@@ -47,6 +47,7 @@ class MsgType(StrEnum):
     TOUCH = "touch"
     BUTTON = "button"
     PRIVACY = "privacy"
+    CARD_ACTION = "card_action"
     # Pi -> head
     HELLO_ACK = "hello_ack"
     LOOK = "look"
@@ -56,6 +57,7 @@ class MsgType(StrEnum):
     GET_DIAG = "get_diag"
     FACE_STYLE = "face_style"
     BODY_STYLE = "body_style"
+    RADAR_CAL = "radar_cal"
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
@@ -75,7 +77,12 @@ GESTURES = (
     "tantrum",  # head: shakes, then looks up at the ceiling; body: the huff
     "thinking",  # head: turns ~15 degrees toward the thinking eyes (up, robot's left), then back
 )
-CARD_KINDS = ("text",)  # reserved: weather, image, diagram
+CARD_KINDS = ("text", "prompt")  # reserved: weather, image, diagram
+CARD_MAX_ACTIONS = 3
+CARD_ACTION_LABEL_MAX_BYTES = 24
+_ACTION_ID = re.compile(r"^[a-z0-9_]{1,23}$")
+RADAR_CAL_AIM_MAX_DEG = 45.0
+RADAR_CAL_MM_MAX = 2000
 CARD_ID_MAX = 23
 CARD_TITLE_MAX_BYTES = 48
 CARD_TEXT_MAX_BYTES = 480
@@ -264,6 +271,58 @@ def display_text_fields(
     }
 
 
+def prompt_card_fields(
+    card_id: str,
+    text: str,
+    actions: list[tuple[str, str]],
+    title: str | None = None,
+) -> dict[str, Any]:
+    """A prompt card: text plus 1..3 buttons (action id, label); a tap comes back as card_action."""
+    if not 0 < len(card_id) <= CARD_ID_MAX:
+        raise ValueError(f"card id must be 1..{CARD_ID_MAX} characters")
+    if not 1 <= len(actions) <= CARD_MAX_ACTIONS:
+        raise ValueError(f"a prompt needs 1..{CARD_MAX_ACTIONS} actions")
+    buttons = []
+    for action_id, label in actions:
+        if not _ACTION_ID.match(action_id):
+            raise ValueError(f"action id {action_id!r} must be [a-z0-9_], 1..23 characters")
+        buttons.append({"id": action_id, "label": _check_bytes(label, CARD_ACTION_LABEL_MAX_BYTES, "label")})
+    return {
+        "card": "prompt",
+        "id": card_id,
+        "title": None if title is None else _check_bytes(title, CARD_TITLE_MAX_BYTES, "title"),
+        "text": _check_bytes(text, CARD_TEXT_MAX_BYTES, "text"),
+        "actions": buttons,
+    }
+
+
+def radar_cal_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
+    """Radar mounting calibration for the head (see radar/calibration.py). Partial, like face_style."""
+    fields: dict[str, Any] = {}
+    for key, value in changes.items():
+        if key == "x_sign":
+            if value not in (1, -1):
+                raise ValueError("x_sign must be 1 or -1")
+            fields[key] = int(value)
+        elif key == "aim_deg":
+            aim = float(value)
+            if not math.isfinite(aim) or abs(aim) > RADAR_CAL_AIM_MAX_DEG:
+                raise ValueError(f"aim must be within ±{RADAR_CAL_AIM_MAX_DEG:.0f}°")
+            fields[key] = round(aim, 1)
+        elif key in ("offset_x_mm", "offset_y_mm", "height_mm"):
+            mm = round(float(value))
+            if abs(mm) > RADAR_CAL_MM_MAX:
+                raise ValueError(f"{key} must be within ±{RADAR_CAL_MM_MAX} mm")
+            fields[key] = mm
+        else:
+            raise ValueError(f"unknown radar_cal field {key!r}")
+    if reset:
+        fields["reset"] = True
+    if not fields:
+        raise ValueError("nothing to change")
+    return fields
+
+
 class Encoder:
     """Builds envelopes with a per-connection sequence number and a monotonic t_ms."""
 
@@ -292,6 +351,16 @@ class Target:
     y_mm: int
     speed_cm_s: int
     res_mm: int
+    rx_mm: int | None = None  # raw sensor coordinates (for calibrating); None from older firmware
+    ry_mm: int | None = None
+
+    @property
+    def raw(self) -> tuple[int, int]:
+        """Raw sensor x/y; older firmware sends only x/y, which were raw then."""
+        return (
+            self.x_mm if self.rx_mm is None else self.rx_mm,
+            self.y_mm if self.ry_mm is None else self.ry_mm,
+        )
 
     @property
     def distance_mm(self) -> float:
@@ -305,6 +374,7 @@ class Presence:
     provisional: bool
     list: tuple[Target, ...]
     t_ms: int
+    calibrated: bool = False
 
     @property
     def active(self) -> Target | None:
@@ -319,6 +389,8 @@ class Presence:
                 y_mm=int(t.get("y_mm", 0)),
                 speed_cm_s=int(t.get("speed_cm_s", 0)),
                 res_mm=int(t.get("res_mm", 0)),
+                rx_mm=None if t.get("rx_mm") is None else int(t["rx_mm"]),
+                ry_mm=None if t.get("ry_mm") is None else int(t["ry_mm"]),
             )
             for t in msg.get("list", [])
             if isinstance(t, dict)
@@ -329,4 +401,5 @@ class Presence:
             provisional=bool(msg.get("provisional", False)),
             list=items,
             t_ms=int(msg.get("t_ms", 0)),
+            calibrated=bool(msg.get("calibrated", False)),
         )

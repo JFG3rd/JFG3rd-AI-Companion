@@ -110,6 +110,9 @@ Summarized radar state:
 - `list` holds every valid target: `id` is the LD2450 slot (0–2) and `res_mm` is the sensor's distance resolution.
 - `provisional: true` means `active_target` comes from the Milestone 1 placeholder policy (nearest target). Milestone 2 replaces it with real selection and hysteresis.
 - When the radar is STALE or NO_DATA, presence reports 0 targets.
+- `calibrated: true` once a `radar_cal` is saved on the head; `x_mm`/`y_mm` are then body coordinates.
+  Each `list` item also carries `rx_mm`/`ry_mm`, the raw sensor coordinates, which the calibration routine
+  measures with. Older firmware sends neither; its `x_mm`/`y_mm` were raw.
 
 ```json
 {"v":1,"type":"presence","seq":42,"t_ms":61200,"targets":2,"active_target":0,"provisional":true,
@@ -118,9 +121,9 @@ Summarized radar state:
          {"id":2,"x_mm":1250,"y_mm":3100,"speed_cm_s":0,"res_mm":360}]}
 ```
 
-Coordinates:
-- `y_mm` is the distance in front of the sensor.
-- `x_mm` is lateral, with the sign normalized by the firmware (`RADAR_X_SIGN`) so that **+x = the robot's right** once calibrated (see HARDWARE.md).
+Coordinates, once calibrated (`radar_cal`): body coordinates, **+x = the robot's right**, **+y = ahead**,
+origin under the head's yaw axis. Before that, the sensor's own coordinates with the build default
+`RADAR_X_SIGN` (y = distance in front of the sensor, x lateral).
 
 ### `state`
 Sent at ~1 Hz and right after `hello_ack`.
@@ -132,6 +135,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `torque` | Whether servo torque is on |
 | `tracking` | Stays `false` until radar tracking drives the head (Milestone 2) |
 | `speaking` | Stays `false` until Milestone 4 |
+| `radar_cal` | The radar calibration in use: `calibrated`, `x_sign`, `aim_deg`, `offset_x_mm`, `offset_y_mm`, `height_mm` (see `radar_cal`) |
 
 ```json
 {"v":1,"type":"state","seq":44,"t_ms":62210,"tracking":false,"speaking":false,"owner":"MANUAL_HEAD",
@@ -298,6 +302,29 @@ Console: `face color|background|eyes|pupils|features|hair-color|lips #RRGGBB`, `
  "shape":"oval","hair":"long","hair_color":"#3A2A20","nose":"triangle","brows":true}
 ```
 
+### `radar_cal`
+Where the radar sits relative to the head, so that every target can be turned into body coordinates
+(+x = the robot's right, +y = ahead, origin under the head's yaw axis):
+
+    body = R(aim_deg) · (x_sign · x, y) + (offset_x_mm, offset_y_mm)
+
+Acked. Every field is optional; only the ones present change; the head saves them across restarts.
+`reset: true` goes back to the build defaults (`RADAR_X_SIGN`, no aim or offset) and "not calibrated".
+Anything out of range gets `invalid_fields` and nothing is applied. The head reports the values in use in
+`state.radar_cal` and announces the capability `radar_cal` in `hello`.
+- `x_sign`: `1` or `-1` (the sensor's x points to the robot's left).
+- `aim_deg`: −45…45; + = the radar is turned toward the robot's left.
+- `offset_x_mm`, `offset_y_mm`: −2000…2000; the radar's position seen from the head (+x right, +y in front).
+- `height_mm`: −2000…2000; the radar below the head's eyes (+). Stored for pitch in Milestone 2.
+
+The Pi measures the values with a guided routine (UsersManual, "Calibrating the radar") and can also send
+typed values (`radar cal set …`).
+
+```json
+{"v":1,"type":"radar_cal","seq":70,"t_ms":98000,"request_id":"pi-30","x_sign":-1,"aim_deg":8.5,
+ "offset_x_mm":-140,"offset_y_mm":35,"height_mm":110}
+```
+
 ## Pi → body
 
 ### `body_style`
@@ -317,7 +344,11 @@ selectors and combined face + body looks.
 
 ### `display_show`
 Show an information card; the body returns to its animation when the card is cleared or expires. Acked.
-- `card`: kind. Only `text` is implemented; `weather`, `image` and `diagram` are reserved. An unknown kind is refused with `ok:false, error:"unsupported_card"`.
+- `card`: kind. `text` (information) or `prompt` (a question with buttons); `weather`, `image` and `diagram`
+  are reserved. An unknown kind is refused with `ok:false, error:"unsupported_card"`.
+- `prompt` only: `actions`, 1–3 buttons `{"id": "[a-z0-9_]{1,23}", "label": "≤ 24 bytes"}` (a missing label
+  shows the id), and `id` is required. The body shows a prompt full screen with the buttons along the
+  bottom; a tap sends `card_action`. `actions` on a text card is `invalid_fields`.
 - `id` (optional, ≤ 23 characters), `title` (optional, ≤ 48 bytes), `text` (≤ 480 bytes UTF-8).
 - `ttl_s`: seconds until the card expires; `0` = until cleared or replaced (maximum 3600).
 - Images will travel as a URL the body fetches from the Pi, never inline (frame limit).
@@ -325,6 +356,9 @@ Show an information card; the body returns to its animation when the card is cle
 ```json
 {"v":1,"type":"display_show","seq":52,"t_ms":90500,"request_id":"pi-17","card":"text","id":"hello",
  "title":"Hello","text":"Nice to see you again!","ttl_s":30}
+{"v":1,"type":"display_show","seq":71,"t_ms":98500,"request_id":"pi-31","card":"prompt","id":"radar-cal",
+ "title":"Radar calibration 1/3","text":"Stand straight in front of the robot's face, 1.5 m away. Then tap Ready.",
+ "actions":[{"id":"next","label":"Ready"},{"id":"cancel","label":"Cancel"}]}
 ```
 
 ### `display_clear`
@@ -381,6 +415,16 @@ offline. While `on` is true the Pi must not use the microphone or the camera (en
 
 ```json
 {"v":1,"type":"privacy","seq":15,"t_ms":17250,"on":true}
+```
+
+### `card_action`
+A button on a prompt card was tapped: `card_id` is the prompt's `id`, `action` the button's id. Not acked;
+the Pi answers with its next card. The body's own menu (a long press on the status bar opens a local prompt,
+id `body-menu`) uses it too: `action: "radar_cal_start"` starts the radar calibration. Its Close button
+stays on the body.
+
+```json
+{"v":1,"type":"card_action","seq":41,"t_ms":52000,"card_id":"radar-cal","action":"next"}
 ```
 
 ## Both directions: `ping` / `pong`

@@ -64,6 +64,41 @@
     "free_heap": {
       "type": "integer",
       "minimum": 0
+    },
+    "radar_cal": {
+      "type": "object",
+      "description": "the head's radar calibration in use",
+      "required": [
+        "calibrated",
+        "x_sign",
+        "aim_deg",
+        "offset_x_mm",
+        "offset_y_mm",
+        "height_mm"
+      ],
+      "properties": {
+        "calibrated": {
+          "type": "boolean"
+        },
+        "x_sign": {
+          "enum": [
+            1,
+            -1
+          ]
+        },
+        "aim_deg": {
+          "type": "number"
+        },
+        "offset_x_mm": {
+          "type": "integer"
+        },
+        "offset_y_mm": {
+          "type": "integer"
+        },
+        "height_mm": {
+          "type": "integer"
+        }
+      }
     }
   }
 }

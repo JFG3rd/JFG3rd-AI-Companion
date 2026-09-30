@@ -46,6 +46,7 @@ enum class InType : uint8_t {
     BodyStyle,     // body: figure, outfit and its colours; read with parseBodyStyle()
     DisplayShow,   // body only; the card itself is read with parseDisplayCard()
     DisplayClear,  // body only
+    RadarCal,      // head: radar mounting calibration; read with parseRadarCal()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -102,7 +103,18 @@ bool gestureFromString(const char* name, Gesture& out);
 
 // display_show carries up to ~560 bytes of card, too much for Inbound (which the
 // head also uses), so the body reads the card in a second pass.
-enum class CardKind : uint8_t { Text };
+// Text: information. Prompt: a question with up to kCardMaxActions buttons; a tap
+// on one sends card_action (encodeCardAction) with the card id and the action id.
+enum class CardKind : uint8_t { Text, Prompt };
+
+constexpr size_t kCardMaxActions    = 3;
+constexpr size_t kCardActionIdLen   = 24;  // [a-z0-9_], <= 23 characters
+constexpr size_t kCardActionLabelLen = 25; // <= 24 bytes UTF-8
+
+struct CardAction {
+    char id[kCardActionIdLen]       = "";
+    char label[kCardActionLabelLen] = "";
+};
 
 struct DisplayCard {
     CardKind kind            = CardKind::Text;
@@ -110,6 +122,8 @@ struct DisplayCard {
     char title[kCardTitleLen] = "";
     char text[kCardTextLen]  = "";
     uint32_t ttl_s           = 0;  // 0 = until cleared or replaced
+    CardAction actions[kCardMaxActions];
+    uint8_t action_count     = 0;  // Prompt: 1..kCardMaxActions; Text: 0
 };
 
 enum class CardResult : uint8_t {
@@ -160,6 +174,24 @@ struct BodyStyleUpdate {
 };
 bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out);
 
+// radar_cal: where the radar sits relative to the head, so targets can be
+// turned into body coordinates (+x = the robot's right, +y = ahead, origin
+// under the head's yaw axis): p = R(aim) * (x_sign * x, y) + offset.
+// Optional fields as above; out-of-range values fail the whole message.
+constexpr float kRadarCalAimMaxDeg      = 45.0f;
+constexpr int32_t kRadarCalOffsetMaxMm  = 2000;
+constexpr int32_t kRadarCalHeightMaxMm  = 2000;
+
+struct RadarCalUpdate {
+    bool has_x_sign    = false;  int8_t x_sign       = 1;     // +1 or -1
+    bool has_aim_deg   = false;  float aim_deg       = 0.0f;  // radar turned toward the robot's left (+)
+    bool has_offset_x  = false;  int16_t offset_x_mm = 0;     // radar position seen from the head: + = right
+    bool has_offset_y  = false;  int16_t offset_y_mm = 0;     // + = in front of the head
+    bool has_height    = false;  int16_t height_mm   = 0;     // radar below the head's eyes (+), for pitch later
+    bool reset         = false;
+};
+bool parseRadarCal(const char* json, size_t len, RadarCalUpdate& out);
+
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);
 // Ack error string for a failed parseDisplayCard(), or nullptr for Ok.
@@ -179,16 +211,19 @@ struct HelloInfo {
 
 struct TargetReport {
     bool valid             = false;
-    int16_t x_mm           = 0;
+    int16_t x_mm           = 0;  // body frame (calibrated)
     int16_t y_mm           = 0;
     int16_t speed_cm_s     = 0;
     uint16_t resolution_mm = 0;
+    int16_t raw_x_mm       = 0;  // as the sensor reports it (for calibrating); last, so older
+    int16_t raw_y_mm       = 0;  // {valid, x, y, speed, res} initializers keep their meaning
 };
 
 struct PresenceReport {
     uint8_t count       = 0;
     int8_t active       = -1;  // slot index or -1
     bool provisional    = true;  // M1: nearest-target placeholder selection
+    bool calibrated     = false; // a radar_cal has been saved on the head
     TargetReport targets[3];
 };
 
@@ -210,6 +245,16 @@ struct LinkDiagReport {
     uint32_t rx_dropped   = 0;
 };
 
+struct RadarCalReport {
+    bool present        = false;  // false leaves "radar_cal" out of state
+    bool calibrated     = false;
+    int8_t x_sign       = 1;
+    float aim_deg       = 0.0f;
+    int16_t offset_x_mm = 0;
+    int16_t offset_y_mm = 0;
+    int16_t height_mm   = 0;
+};
+
 struct StateReport {
     const char* owner      = "AUTO_TRACK";
     bool tracking          = false;
@@ -222,6 +267,7 @@ struct StateReport {
     int32_t wifi_rssi      = 0;
     uint32_t uptime_ms     = 0;
     uint32_t free_heap     = 0;
+    RadarCalReport radar_cal;
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };
@@ -265,5 +311,8 @@ size_t encodeTouch(char* buf, size_t cap, TouchGesture gesture, TouchRegion regi
                    uint32_t seq, uint32_t t_ms);
 size_t encodeButton(char* buf, size_t cap, ButtonKey key, ButtonAction action, uint32_t seq, uint32_t t_ms);
 size_t encodePrivacy(char* buf, size_t cap, bool on, uint32_t seq, uint32_t t_ms);
+// A button on a prompt card was tapped.
+size_t encodeCardAction(char* buf, size_t cap, const char* card_id, const char* action, uint32_t seq,
+                        uint32_t t_ms);
 
 }  // namespace proto

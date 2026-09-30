@@ -17,7 +17,7 @@ import asyncio
 import contextlib
 import itertools
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from websockets.asyncio.server import Server, ServerConnection, serve
@@ -69,6 +69,8 @@ class DeviceServer:
         self._request_ids = itertools.count(1)
         self._ping_task: asyncio.Task[None] | None = None
         self._background: set[asyncio.Task[None]] = set()
+        # Called with (card_id, action) when the body reports a tap on a prompt card.
+        self.on_card_action: Callable[[str, str], None] | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -370,6 +372,15 @@ class DeviceServer:
                 if isinstance(msg.get("on"), bool):
                     body.privacy = msg["on"]
                     log.info("privacy %s", "ON" if body.privacy else "off")
+            case MsgType.CARD_ACTION:
+                card_id, action = msg.get("card_id"), msg.get("action")
+                if isinstance(card_id, str) and isinstance(action, str):
+                    log.info("body card action: %s on %s", action, card_id)
+                    if self.on_card_action is not None:
+                        try:
+                            self.on_card_action(card_id, action)
+                        except Exception:  # a handler bug must not drop the body's session
+                            log.exception("card action handler failed")
             case _:
                 return False
         return True

@@ -11,17 +11,18 @@ Verified on the working unit:
 - StackChan boots without the reboot loop caused by the early web-server start.
 - Wi-Fi connects and the device portal is available.
 - Raspberry Pi WebSocket connectivity works.
-- Servo zero calibration survives normal firmware uploads.
-
-Body display (ESP32-P4X, Milestone 1.2): the firmware builds for both P4 boards but has not been
-flashed yet. Its bring-up checklist is in `HARDWARE.md` (Body display bring-up checklist).
+- Servo zero calibration survives normal firmware uploads; head direction signs are verified.
+- The face (emotions, blinking, looks), the tantrum and thinking gestures, and head OTA.
+- The body display (ESP32-P4X, Milestone 1.2): body, emotions, cards, touch, keys, looks, landscape and
+  portrait, and the radar on its J1 header forwarded to the head.
+- The companion as a service on the Raspberry Pi, with both devices connected by the Pi's name.
 
 Not yet completed:
 
-- Radar geometry (left/right sign) and multi-target checks. The LD2450 itself runs: wired to the body
-  display, forwarded to the head.
-- Servo direction and motion checks.
-- Radar target geometry and tracking.
+- Radar calibration on the unit (the routine is built; see *Calibrating the Radar*), then the multi-target
+  and diagnostics checks.
+- Ownership and self-test checks on the unit (bring-up step 7).
+- Radar tracking (Milestone 2).
 - Persistent Wi-Fi provisioning from the web portal.
 
 ## Network Layout
@@ -315,6 +316,38 @@ The head shows a face: it blinks, glances around when idle, follows the gaze (`l
 panel's gaze pad) with its pupils, and shows emotions (`emotion happy`, or the panel's buttons).
 **Tap the screen** to see the engineering status screen (Wi-Fi, Pi link, radar plot) for 10 s; tap again to
 go back. During an OTA update the status screen stays up.
+
+## Calibrating the Radar
+
+The head turns the radar's targets into the robot's own directions (+x = its right, straight ahead = in front
+of the face). For that it needs to know where the radar sits and which way it points. A guided routine
+measures this once, with one person following prompts; the head saves the result.
+
+**You need:** a tape measure, a free spot straight in front of the robot's face (1–2 m away is best), room
+to step about 1 m to each side at the same distance, and only one person in front of the robot.
+
+**Start it** in one of three ways:
+- On the body's touchscreen: **long-press the status bar** at the bottom, then tap **Calibrate radar**.
+- In the control panel: the *Radar* card, **Start calibration** (set your distance and, once, how far the
+  radar sits below the head's eyes).
+- In the console: `radar cal start 150` (the distance in cm).
+
+**Then follow the prompts** (on the body's screen and in the panel at the same time):
+1. Stand straight in front of the face at the measured distance (measured from the face to your chest).
+   Tap **Ready** and hold still for about 3 seconds.
+2. Step about 1 m to the **robot's right** (your left when you face it), same distance. **Ready**, hold still.
+3. Step to the robot's left, same distance. **Ready**, or **Skip** if there is no room.
+4. Check the result (left/right, how far the radar is turned, where it sits) and tap **Save**, or **Again**.
+
+If something goes wrong (nobody seen, two people, you moved, or the steps don't add up) the prompt says what
+to do and offers **Retry**. **Cancel** changes nothing.
+
+**Check it:** stand in front of the face: the panel's radar plot shows you on the centre line at your
+distance; step to the robot's right: your dot moves right. The grey rings are what the sensor sees raw.
+
+**By hand:** `radar cal` shows the values in use; `radar cal set sign -1`, `radar cal set aim 10` (degrees),
+`radar cal set x -15`, `radar cal set y 4`, `radar cal set height 12` (cm, the radar seen from the head);
+`radar cal reset` goes back to the defaults. Re-run the routine whenever the radar or the head is moved.
 
 ## Device Portal
 

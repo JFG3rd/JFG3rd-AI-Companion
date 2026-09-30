@@ -15,14 +15,19 @@
       "x_mm": -420,
       "y_mm": 1830,
       "speed_cm_s": 4,
-      "res_mm": 360
+      "res_mm": 360,
+      "rx_mm": -280,
+      "ry_mm": 1795
     },
     {
       "id": 2,
       "x_mm": 1250,
       "y_mm": 3100,
       "speed_cm_s": 0,
-      "res_mm": 360
+      "res_mm": 360,
+      "rx_mm": 1390,
+      "ry_mm": 3065
     }
-  ]
+  ],
+  "calibrated": true
 }

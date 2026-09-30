@@ -100,6 +100,31 @@ BodyLayout makeLayout(int32_t width, int32_t height)
     return l;
 }
 
+int promptButtons(const Rect& card, int n, Rect out[kMaxPromptButtons])
+{
+    n = n < 0 ? 0 : (n > kMaxPromptButtons ? kMaxPromptButtons : n);
+    if (n == 0) return 0;
+    const int32_t inner = card.w - 2 * kPromptPad;
+    const int32_t w     = (inner - (n - 1) * kPromptGap) / n;
+    const int32_t y     = card.y + card.h - kPromptPad - kPromptButtonH;
+    for (int i = 0; i < n; ++i) {
+        out[i] = Rect{card.x + kPromptPad + i * (w + kPromptGap), y, w, kPromptButtonH};
+    }
+    return n;
+}
+
+int promptButtonAt(const Rect& card, int n, int32_t x, int32_t y)
+{
+    Rect r[kMaxPromptButtons];
+    const int count = promptButtons(card, n, r);
+    for (int i = 0; i < count; ++i) {
+        // A little slack around each button: fingers are bigger than the gap.
+        const Rect hit{r[i].x - kPromptGap / 2, r[i].y - 8, r[i].w + kPromptGap, r[i].h + 16};
+        if (hit.contains(x, y)) return i;
+    }
+    return -1;
+}
+
 bool cardFits(const Rect& card, size_t title_bytes, size_t text_bytes)
 {
     // Montserrat 24: ~13 px average advance, ~30 px per line with spacing.

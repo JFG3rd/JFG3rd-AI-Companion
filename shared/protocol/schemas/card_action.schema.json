@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:card_action",
+  "title": "card_action (body -> Pi)",
+  "description": "A button on a prompt card was tapped. card_id is the prompt's id; action is the button's id. The body's own menu (a local prompt, id 'body-menu') uses it too, e.g. action 'radar_cal_start'.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "card_id",
+    "action"
+  ],
+  "properties": {
+    "type": {
+      "const": "card_action"
+    },
+    "card_id": {
+      "type": "string",
+      "maxLength": 23
+    },
+    "action": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{1,23}$"
+    }
+  }
+}

@@ -19,6 +19,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
+    {"radar_cal", InType::RadarCal},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},    {"mouth", InType::Reserved},
 };
@@ -148,6 +149,8 @@ const char* toString(InType t)
             return "display_show";
         case InType::DisplayClear:
             return "display_clear";
+        case InType::RadarCal:
+            return "radar_cal";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -287,10 +290,13 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out)
     }
 
     const char* kind = obj["card"].as<const char*>();
-    if (kind == nullptr || std::strcmp(kind, "text") != 0) {
+    if (kind != nullptr && std::strcmp(kind, "text") == 0) {
+        out.kind = CardKind::Text;
+    } else if (kind != nullptr && std::strcmp(kind, "prompt") == 0) {
+        out.kind = CardKind::Prompt;
+    } else {
         return CardResult::Unsupported;
     }
-    out.kind = CardKind::Text;
 
     // Text is required; id, title and ttl_s are optional. Nothing is truncated:
     // a field that does not fit is refused, like the Pi refuses to send it.
@@ -305,6 +311,27 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out)
             return CardResult::Invalid;
         }
         out.ttl_s = static_cast<uint32_t>(ttl.as<int64_t>());
+    }
+    if (out.kind == CardKind::Prompt) {
+        // A prompt needs an id (card_action names it) and 1..3 actions {id, label}.
+        JsonArrayConst actions = obj["actions"].as<JsonArrayConst>();
+        if (out.id[0] == '\0' || actions.isNull() || actions.size() == 0 || actions.size() > kCardMaxActions) {
+            return CardResult::Invalid;
+        }
+        for (JsonVariantConst a : actions) {
+            CardAction& dst = out.actions[out.action_count];
+            if (!a["id"].is<const char*>() || !copyOptionalString(a["id"], dst.id, sizeof(dst.id)) ||
+                !copyOptionalString(a["label"], dst.label, sizeof(dst.label)) || dst.id[0] == '\0') {
+                return CardResult::Invalid;
+            }
+            for (const char* c = dst.id; *c; ++c) {
+                if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_')) return CardResult::Invalid;
+            }
+            if (dst.label[0] == '\0') std::memcpy(dst.label, dst.id, std::strlen(dst.id) + 1);
+            ++out.action_count;
+        }
+    } else if (!obj["actions"].isNull()) {
+        return CardResult::Invalid;
     }
     return CardResult::Ok;
 }
@@ -481,6 +508,63 @@ bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
     return any;
 }
 
+bool parseRadarCal(const char* json, size_t len, RadarCalUpdate& out)
+{
+    out = RadarCalUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    if (type == nullptr || std::strcmp(type, "radar_cal") != 0) {
+        return false;
+    }
+    bool any = false;
+    JsonVariantConst v = obj["x_sign"];
+    if (!v.isNull()) {
+        if (!v.is<int>() || (v.as<int>() != 1 && v.as<int>() != -1)) return false;
+        out.has_x_sign = true;
+        out.x_sign     = static_cast<int8_t>(v.as<int>());
+        any            = true;
+    }
+    v = obj["aim_deg"];
+    if (!v.isNull()) {
+        if (!(v.is<float>() || v.is<int>())) return false;
+        const float a = v.as<float>();
+        if (!std::isfinite(a) || a < -kRadarCalAimMaxDeg || a > kRadarCalAimMaxDeg) return false;
+        out.has_aim_deg = true;
+        out.aim_deg     = a;
+        any             = true;
+    }
+    struct IntField {
+        const char* key;
+        int32_t lo, hi;
+        bool* has;
+        int16_t* value;
+    };
+    const IntField ints[] = {
+        {"offset_x_mm", -kRadarCalOffsetMaxMm, kRadarCalOffsetMaxMm, &out.has_offset_x, &out.offset_x_mm},
+        {"offset_y_mm", -kRadarCalOffsetMaxMm, kRadarCalOffsetMaxMm, &out.has_offset_y, &out.offset_y_mm},
+        {"height_mm", -kRadarCalHeightMaxMm, kRadarCalHeightMaxMm, &out.has_height, &out.height_mm},
+    };
+    for (const IntField& f : ints) {
+        v = obj[f.key];
+        if (v.isNull()) continue;
+        if (!v.is<int32_t>() || v.as<int32_t>() < f.lo || v.as<int32_t>() > f.hi) return false;
+        *f.has   = true;
+        *f.value = static_cast<int16_t>(v.as<int32_t>());
+        any      = true;
+    }
+    v = obj["reset"];
+    if (!v.isNull()) {
+        if (!v.is<bool>()) return false;
+        out.reset = v.as<bool>();
+        any       = any || out.reset;
+    }
+    return any;
+}
+
 const char* ackError(CardResult r)
 {
     switch (r) {
@@ -520,6 +604,7 @@ size_t encodePresence(char* buf, size_t cap, const PresenceReport& p, uint32_t s
     doc["targets"]       = p.count;
     doc["active_target"] = p.active;
     doc["provisional"]   = p.provisional;
+    doc["calibrated"]    = p.calibrated;
     if (p.active >= 0 && p.active < 3 && p.targets[p.active].valid) {
         const TargetReport& a = p.targets[p.active];
         doc["x_mm"]           = a.x_mm;
@@ -538,6 +623,8 @@ size_t encodePresence(char* buf, size_t cap, const PresenceReport& p, uint32_t s
         o["y_mm"]       = t.y_mm;
         o["speed_cm_s"] = t.speed_cm_s;
         o["res_mm"]     = t.resolution_mm;
+        o["rx_mm"]      = t.raw_x_mm;
+        o["ry_mm"]      = t.raw_y_mm;
     }
     return finish(doc, buf, cap);
 }
@@ -558,6 +645,15 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
     doc["wifi_rssi"]       = s.wifi_rssi;
     doc["uptime_ms"]       = s.uptime_ms;
     doc["free_heap"]       = s.free_heap;
+    if (s.radar_cal.present) {
+        JsonObject rc      = doc["radar_cal"].to<JsonObject>();
+        rc["calibrated"]   = s.radar_cal.calibrated;
+        rc["x_sign"]       = s.radar_cal.x_sign;
+        rc["aim_deg"]      = round1(s.radar_cal.aim_deg);
+        rc["offset_x_mm"]  = s.radar_cal.offset_x_mm;
+        rc["offset_y_mm"]  = s.radar_cal.offset_y_mm;
+        rc["height_mm"]    = s.radar_cal.height_mm;
+    }
     return finish(doc, buf, cap);
 }
 
@@ -693,6 +789,16 @@ size_t encodePrivacy(char* buf, size_t cap, bool on, uint32_t seq, uint32_t t_ms
     JsonDocument doc;
     envelope(doc, "privacy", seq, t_ms);
     doc["on"] = on;
+    return finish(doc, buf, cap);
+}
+
+size_t encodeCardAction(char* buf, size_t cap, const char* card_id, const char* action, uint32_t seq,
+                        uint32_t t_ms)
+{
+    JsonDocument doc;
+    envelope(doc, "card_action", seq, t_ms);
+    doc["card_id"] = card_id != nullptr ? card_id : "";
+    doc["action"]  = action != nullptr ? action : "";
     return finish(doc, buf, cap);
 }
 

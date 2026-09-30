@@ -90,6 +90,53 @@ function showState(s) {
 
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
   drawRadar(h);
+  showRadarCal(s.radar_cal, s.connected && s.connected.head);
+}
+
+// ------------------------------------------------------------------ radar calibration
+
+let calHeightTouched = false;
+
+function showRadarCal(rc, headConnected) {
+  if (!rc) return;
+  $("calState").textContent = rc.calibrated ? "calibrated" : "not calibrated";
+  $("calCurrent").textContent = rc.current_text ? `Now: ${rc.current_text}.` : "";
+  $("radarHint").textContent = rc.calibrated
+    ? "Top view in the robot's frame (+x = its right), origin under the head; grey rings = raw sensor."
+    : "Top view, raw sensor coordinates (not calibrated yet); rings every metre.";
+  if (!calHeightTouched && rc.current && document.activeElement !== $("calHeight")) {
+    $("calHeight").value = Math.round(rc.current.height_mm / 10);
+  }
+  const text = rc.active || rc.step === "done" || rc.step === "cancelled" ? rc.text : null;
+  if (text) $("calText").textContent = rc.error && !text.includes(rc.error) ? `${text} (${rc.error})` : text;
+
+  // Buttons: the routine's actions while it runs, otherwise Start and Reset.
+  const want = rc.active
+    ? rc.actions.map((a) => ({ label: a.label, cmd: `radar cal ${a.id}` }))
+    : [{ label: "Start calibration", cmd: "start" }, { label: "Reset to defaults", cmd: "radar cal reset", confirm: true }];
+  const box = $("calButtons");
+  const key = JSON.stringify(want) + headConnected;
+  if (box.dataset.key === key) return;                    // don't rebuild under the pointer
+  box.dataset.key = key;
+  box.replaceChildren();
+  for (const w of want) {
+    const b = document.createElement("button");
+    b.textContent = w.label;
+    b.disabled = !headConnected;
+    b.onclick = () => {
+      if (w.confirm && !confirm("Forget the radar calibration on the head?")) return;
+      if (w.cmd === "start") startCalibration();
+      else send(w.cmd);
+    };
+    box.append(b);
+  }
+}
+
+function startCalibration() {
+  const d = Number($("calDistance").value), h = Number($("calHeight").value);
+  if (calHeightTouched) send(`radar cal set height ${h}`);
+  calHeightTouched = false;
+  send(`radar cal start ${d}`);
 }
 
 function fmt(v) {
@@ -116,6 +163,15 @@ function drawRadar(h) {
   }
   g.fillStyle = css.getPropertyValue("--accent");
   g.fillRect(W / 2 - 8, H - 12, 16, 6);                          // the radar
+  if (h.radar_calibrated) {                                     // raw sensor points, for comparison
+    g.strokeStyle = css.getPropertyValue("--muted");
+    for (const t of h.target_list || []) {
+      if (!t.raw) continue;
+      g.beginPath();
+      g.arc(toX(t.raw[0]), toY(t.raw[1]), 6, 0, 2 * Math.PI);
+      g.stroke();
+    }
+  }
   for (const t of h.target_list || []) {
     const active = t.id === h.active_id;
     g.beginPath();
@@ -338,4 +394,5 @@ setupHead();
 setupGeneric();
 setupFace();
 setupLooks();
+$("calHeight").oninput = () => (calHeightTouched = true);
 connect();

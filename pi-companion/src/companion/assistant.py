@@ -23,6 +23,7 @@ from pathlib import Path
 from companion import __version__
 from companion.cli import CommandRunner, interactive
 from companion.config import AppConfig, ConfigError, load_config
+from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
@@ -49,7 +50,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
             loop.add_signal_handler(sig, stop.set)
 
     await server.start()
-    runner = CommandRunner(server, latency)
+    radar_cal = RadarCalRoutine(server)
+    server.on_card_action = radar_cal.on_card_action  # prompts and the menu on the body's touchscreen
+    runner = CommandRunner(server, latency, radar_cal=radar_cal)
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()

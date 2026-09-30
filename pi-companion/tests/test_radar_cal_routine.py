@@ -1,0 +1,137 @@
+"""The guided radar calibration end to end: sim head with a crooked radar, sim body taps the buttons."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from companion.cli import CommandRunner, parse_command
+from companion.radar.cal_routine import CARD_ID, MENU_CARD_ID, START_ACTION, RadarCalRoutine
+from companion.radar.calibration import RadarCal
+
+
+async def until(predicate, timeout: float = 5.0) -> None:
+    async with asyncio.timeout(timeout):
+        while not predicate():  # noqa: ASYNC110 - polling state owned by other tasks
+            await asyncio.sleep(0.02)
+
+
+@pytest.fixture
+def crooked(fake):
+    """The sim head's radar is flipped, turned 12° to the robot's left and sits left of the head."""
+    fake.fake.scenario = "person"
+    fake.fake.presence_hz = (20.0, 20.0)
+    fake.fake.mounting = RadarCal(x_sign=-1, aim_deg=12.0, offset_x_mm=-150, offset_y_mm=40)
+    fake.fake.person = (0, 1500)
+    return fake.fake
+
+
+async def measure(routine: RadarCalRoutine, head, spot: tuple[int, int], via) -> None:
+    head.person = spot
+    await asyncio.sleep(0.15)  # let a presence with the new spot arrive
+    await via("next")
+    await until(lambda: not routine.status()["busy"])
+
+
+async def test_routine_from_the_console_recovers_the_mounting(server, crooked):
+    runner = CommandRunner(server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6))
+    routine = runner.radar_cal
+    await until(lambda: server.state.last_state.get("radar_cal") is not None)
+
+    async def run(line: str) -> str:
+        return await runner.run(parse_command(line))
+
+    text = await run("radar cal start 150")
+    assert "1.5 m" in text
+    for spot in ((0, 1500), (1000, 1500), (-1000, 1500)):
+        await measure(routine, crooked, spot, lambda a: run(f"radar cal {a}"))
+    s = routine.status()
+    assert s["step"] == "review", s
+    assert s["result"]["x_sign"] == -1
+    assert s["result"]["aim_deg"] == pytest.approx(12.0, abs=0.3)
+    assert s["result"]["offset_x_mm"] == pytest.approx(-150, abs=5)
+    assert s["result"]["offset_y_mm"] == pytest.approx(40, abs=5)
+
+    assert "saved" in await run("radar cal save")
+    assert crooked.radar_cal is not None and crooked.radar_cal.x_sign == -1
+    # the head now reports body coordinates: the person at (600, 2000) shows up there
+    crooked.person = (600, 2000)
+    await until(lambda: server.state.radar.latest and server.state.radar.latest.calibrated)
+    await asyncio.sleep(0.15)
+    t = server.state.radar.latest.list[0]
+    assert (t.x_mm, t.y_mm) == (pytest.approx(600, abs=6), pytest.approx(2000, abs=6))
+    assert "calibrated" in await run("radar cal")
+
+
+async def test_routine_from_the_body_prompts_and_taps(server, crooked, fake_body):
+    routine = RadarCalRoutine(server, capture_s=0.6)
+    server.on_card_action = routine.on_card_action
+    body = fake_body.fake
+    await until(lambda: server.state.last_state.get("radar_cal") is not None)
+
+    await body.simulate_card_action(START_ACTION, card_id=MENU_CARD_ID)  # the body's own menu
+    await until(lambda: body.card is not None and body.card.get("card") == "prompt")
+    assert body.card["id"] == CARD_ID
+    assert [a["id"] for a in body.card["actions"]] == ["next", "cancel"]
+
+    async def tap(action: str) -> None:
+        before = routine.status()["step"]
+        await body.simulate_card_action(action)
+        await until(lambda: routine.status()["busy"] or routine.status()["step"] != before)
+
+    for spot in ((0, 1500), (1000, 1500)):
+        await measure(routine, crooked, spot, tap)
+    await body.simulate_card_action("skip")  # no room on the left
+    await until(lambda: routine.status()["step"] == "review")
+    await until(lambda: [a["id"] for a in body.card["actions"]] == ["save", "retry", "cancel"])
+    await body.simulate_card_action("save")
+    await until(lambda: routine.status()["step"] == "done")
+    assert crooked.radar_cal is not None
+    assert crooked.radar_cal.aim_deg == pytest.approx(12.0, abs=0.3)
+    await until(lambda: body.card is not None and body.card.get("card") == "text")
+
+
+async def test_routine_refuses_two_people_and_cancel_changes_nothing(server, fake):
+    runner = CommandRunner(server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6))
+    fake.fake.scenario = "walk"
+    fake.fake.presence_hz = (20.0, 20.0)
+    await until(lambda: server.state.last_state.get("radar_cal") is not None)
+    fake.fake.targets = lambda t=None: [  # two people
+        {"id": 0, "x_mm": 0, "y_mm": 1500, "speed_cm_s": 0, "res_mm": 360},
+        {"id": 1, "x_mm": 900, "y_mm": 2500, "speed_cm_s": 0, "res_mm": 360},
+    ]
+    await runner.run(parse_command("radar cal start"))
+    await runner.run(parse_command("radar cal next"))
+    await until(lambda: not runner.radar_cal.status()["busy"])
+    s = runner.radar_cal.status()
+    assert "more than one person" in s["error"]
+    assert [a["id"] for a in s["actions"]] == ["retry", "cancel"]
+    assert "cancelled" in await runner.run(parse_command("radar cal cancel"))
+    assert fake.fake.radar_cal is None
+    assert "no radar calibration running" in await runner.run(parse_command("radar cal next"))
+
+
+def test_console_parsing():
+    assert parse_command("radar cal").args == ("show",)
+    assert parse_command("radar cal start 120").args == ("start", 120.0)
+    assert parse_command("radar cal set sign -1").args == ("set", "sign", -1.0)
+    for bad in (
+        "radar",
+        "radar cal start 20",
+        "radar cal set sign 0",
+        "radar cal set tilt 3",
+        "radar cal next 1",
+    ):
+        with pytest.raises(ValueError):
+            parse_command(bad)
+
+
+async def test_typed_values_and_reset(server, fake):
+    runner = CommandRunner(server, server.latency)
+    assert "saved" in await runner.run(parse_command("radar cal set x -15"))
+    assert fake.fake.radar_cal is not None and fake.fake.radar_cal.offset_x_mm == -150
+    assert "saved" in await runner.run(parse_command("radar cal set sign -1"))
+    assert fake.fake.radar_cal.x_sign == -1 and fake.fake.radar_cal.offset_x_mm == -150
+    assert "reset" in await runner.run(parse_command("radar cal reset"))
+    assert fake.fake.radar_cal is None

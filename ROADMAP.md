@@ -73,7 +73,7 @@ Goal: StackChan appears to watch and follow a person naturally using radar alone
 - Filtering: smoothing, dead zones, velocity estimation, acceleration rejection, short-horizon prediction, servo-friendly output
 - GazeController, natural model: eyes react at 0 ms, the head starts after 100–250 ms and catches up, the eyes recentre
 - Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
-- [ ] **Radar mounting calibration (user, 2026-09-25), next:** a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
+- [ ] **Radar mounting calibration (user, 2026-09-25), next:** *built 2026-09-30* (`radar_cal` saved on the head and applied to every target; guided routine on the Pi with prompts on the body's touchscreen, the control panel and the console; 45 new tests); still to run on the unit. a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
 - `AUTO_TRACK` becomes radar-driven; `state.tracking` becomes meaningful; `presence.provisional` becomes `false`
 - Diagnostics: attention state, active track, score, age, lock, filtered/predicted position, velocity, gaze and head targets
 - Host tests: moving/stationary person, disappearance/reappearance, crossing targets, nearer distractor, jitter, dropouts

@@ -69,9 +69,21 @@
           "res_mm": {
             "type": "integer",
             "minimum": 0
+          },
+          "rx_mm": {
+            "type": "integer",
+            "description": "raw sensor x (for calibrating)"
+          },
+          "ry_mm": {
+            "type": "integer",
+            "description": "raw sensor y"
           }
         }
       }
+    },
+    "calibrated": {
+      "type": "boolean",
+      "description": "true once a radar_cal is saved on the head; x/y are then body coordinates"
     }
   }
 }

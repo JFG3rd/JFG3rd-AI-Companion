@@ -21,6 +21,8 @@ from companion.stackchan.protocol import (
     gesture_fields,
     head_fields,
     look_fields,
+    prompt_card_fields,
+    radar_cal_fields,
 )
 from conftest import EXAMPLE_DIR, SCHEMA_DIR
 
@@ -72,6 +74,16 @@ def test_pi_commands_validate():
         enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-6", **display_text_fields("hi", "Title", 30, "c1")),
         enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-7", **display_text_fields("ä" * 240)),
         enc.encode(MsgType.DISPLAY_CLEAR, request_id="pi-8", id="c1"),
+        enc.encode(
+            MsgType.DISPLAY_SHOW,
+            request_id="pi-14",
+            **prompt_card_fields(
+                "radar-cal", "Stand in front", [("next", "Ready"), ("cancel", "Cancel")], "Radar"
+            ),
+        ),
+        enc.encode(MsgType.RADAR_CAL, request_id="pi-15", **radar_cal_fields(x_sign=-1, aim_deg=12.34)),
+        enc.encode(MsgType.RADAR_CAL, request_id="pi-16", **radar_cal_fields(reset=True)),
+        enc.encode(MsgType.CARD_ACTION, card_id="body-menu", action="radar_cal_start"),
     ):
         validate(json.loads(text))
 

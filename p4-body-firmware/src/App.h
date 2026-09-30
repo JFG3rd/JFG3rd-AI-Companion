@@ -87,6 +87,8 @@ private:
     void handleInbound(const proto::Inbound& in, size_t len, uint32_t now);
     void pollInput(uint32_t now);
     void render(uint32_t now);
+    bool handlePromptTap(int32_t x, int32_t y, uint32_t now);
+    void openMenu(uint32_t now);
     void updateLeds();
     void updateSnapshot(uint32_t now);
     body::LinkState linkState() const;
@@ -152,7 +154,8 @@ private:
     bool _privacy = false;
     proto::DisplayCard _card_content;
     bool _card_dirty = false;                  // card shown or hidden since the last frame
-    bool _card_full  = false;                  // the shown card needed the whole screen
+    bool _card_full  = false;                  // the shown card needed the whole screen (prompts always do)
+    int _pressed_button = -1;                  // prompt button shown as tapped until the next card
     uint32_t _skin   = BodyView::kRobotSkin;   // hands and neck (face_style "face")
     bool _skin_dirty = false;
     BodyLook _look;                            // body_style: figure, outfit, colours

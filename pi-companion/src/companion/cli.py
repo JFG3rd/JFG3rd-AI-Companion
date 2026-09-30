@@ -27,6 +27,11 @@ body figure NAME    neutral masculine feminine   body outfit NAME  pants skirt d
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
+radar cal start [D] guided radar calibration, D = your distance from the face in cm
+                    (default 150); then: radar cal next|skip|retry|save|cancel
+radar cal           the head's radar calibration and the routine's step
+radar cal set sign|aim|x|y|height V   type a value (sign +1/-1, aim in degrees,
+                    x/y/height in cm: the radar seen from the head); radar cal reset
 latency             latency summary (p50/p95) collected so far
 help                this text
 quit                exit
@@ -44,6 +49,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
     BODY_CHOICES,
@@ -76,6 +82,15 @@ _BODY_SUBCOMMANDS = ("show", "clear", "status", "rotate", "figure", "outfit", "t
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
+_RADAR_CAL_ACTIONS = ("next", "skip", "retry", "save", "cancel")
+# radar cal set NAME: the radar_cal field and the console unit (cm -> mm x10)
+_RADAR_CAL_SET = {
+    "sign": ("x_sign", 1),
+    "aim": ("aim_deg", 1),
+    "x": ("offset_x_mm", 10),
+    "y": ("offset_y_mm", 10),
+    "height": ("height_mm", 10),
+}
 
 
 class CommandError(ValueError):
@@ -136,6 +151,8 @@ def parse_command(line: str) -> Command | None:
         return _parse_face(raw_args)
     if name == "body":
         return _parse_body(line, raw_args)
+    if name == "radar":
+        return _parse_radar(raw_args)
     raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
 
 
@@ -223,14 +240,45 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
     return Command("body", (sub,))
 
 
+def _parse_radar(raw_args: list[str]) -> Command:
+    args = [a.lower() for a in raw_args]
+    if not args or args[0] != "cal":
+        raise CommandError("radar: expected 'cal' (radar cal start|next|skip|retry|save|cancel|set|reset)")
+    rest = args[1:]
+    if not rest:
+        return Command("radar", ("show",))
+    sub = rest[0]
+    if sub == "start":
+        if len(rest) > 2:
+            raise CommandError("radar cal start: expected an optional distance in cm")
+        dist = _numbers("radar cal start", rest[1:])
+        if dist and not 50 <= dist[0] <= 300:
+            raise CommandError("radar cal start: the distance must be 50..300 cm")
+        return Command("radar", ("start", *dist))
+    if sub in (*_RADAR_CAL_ACTIONS, "reset", "show"):
+        if len(rest) != 1:
+            raise CommandError(f"radar cal {sub}: expected no arguments")
+        return Command("radar", (sub,))
+    if sub == "set":
+        if len(rest) != 3 or rest[1] not in _RADAR_CAL_SET:
+            raise CommandError(f"radar cal set: one of {' '.join(_RADAR_CAL_SET)} and a value")
+        (value,) = _numbers("radar cal set", rest[2:])
+        if rest[1] == "sign" and value not in (1.0, -1.0):
+            raise CommandError("radar cal set sign: +1 or -1")
+        return Command("radar", ("set", rest[1], value))
+    raise CommandError("radar cal: start|next|skip|retry|save|cancel|set|reset")
+
+
 class CommandRunner:
     def __init__(
         self,
         server: DeviceServer,
         latency: LatencyTracker | None = None,
         body_console_port: int = BODY_CONSOLE_PORT,
+        radar_cal: RadarCalRoutine | None = None,
     ) -> None:
         self._server = server
+        self.radar_cal = radar_cal or RadarCalRoutine(server)
         self._latency = latency
         self._body_console_port = body_console_port
 
@@ -289,6 +337,8 @@ class CommandRunner:
                 return await self._face(cmd.args)
             case "body":
                 return await self._body(cmd.args)
+            case "radar":
+                return await self._radar(cmd.args)
             case "latency":
                 summary = self._latency.summary() if self._latency else {}
                 if not summary:
@@ -333,6 +383,22 @@ class CommandRunner:
         ):
             lines.append("body follows the face")
         return "\n".join(lines) if lines else "head is not connected"
+
+    async def _radar(self, args: tuple[float | str, ...]) -> str:
+        routine = self.radar_cal
+        match args[0]:
+            case "show":
+                return routine.describe()
+            case "start":
+                return await routine.start(float(args[1]) * 10 if len(args) > 1 else None)
+            case "reset":
+                return await routine.reset()
+            case "set":
+                field, scale = _RADAR_CAL_SET[str(args[1])]
+                value = float(args[2]) * scale
+                return await routine.set_values(**{field: int(value) if field == "x_sign" else value})
+            case action:
+                return await routine.action(str(action))
 
     async def _body(self, args: tuple[float | str, ...]) -> str:
         server = self._server

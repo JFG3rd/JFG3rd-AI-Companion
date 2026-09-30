@@ -67,6 +67,19 @@ BodyLayout makeLayout(int32_t width, int32_t height);
 // "fits" cuts text off.
 bool cardFits(const Rect& card, size_t title_bytes, size_t text_bytes);
 
+// Prompt cards (display_show card:"prompt") put up to kMaxPromptButtons big
+// buttons in a row along the bottom of `card`; the card's text sits above them
+// (kPromptButtonsHeight from the bottom). The same rects draw and hit-test.
+constexpr int kMaxPromptButtons      = 3;
+constexpr int32_t kPromptButtonH     = 72;  // a comfortable finger target
+constexpr int32_t kPromptPad         = 20;  // the card's padding
+constexpr int32_t kPromptGap         = 16;
+constexpr int32_t kPromptButtonsHeight = kPromptButtonH + 2 * kPromptPad;
+// Fills out[0..n-1]; returns n clamped to 0..kMaxPromptButtons.
+int promptButtons(const Rect& card, int n, Rect out[kMaxPromptButtons]);
+// Index of the button at (x, y), or -1.
+int promptButtonAt(const Rect& card, int n, int32_t x, int32_t y);
+
 // Where an arm's hand is for a given angle (0 = straight down, 90 = outward).
 // left = the screen-left arm, which swings toward smaller x.
 Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left);

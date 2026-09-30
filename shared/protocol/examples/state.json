@@ -15,5 +15,13 @@
   },
   "wifi_rssi": -54,
   "uptime_ms": 62210,
-  "free_heap": 201344
+  "free_heap": 201344,
+  "radar_cal": {
+    "calibrated": true,
+    "x_sign": -1,
+    "aim_deg": 8.5,
+    "offset_x_mm": -140,
+    "offset_y_mm": 35,
+    "height_mm": 110
+  }
 }

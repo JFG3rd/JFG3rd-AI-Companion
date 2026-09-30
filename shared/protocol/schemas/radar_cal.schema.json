@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:radar_cal",
+  "title": "radar_cal (Pi -> head)",
+  "description": "Where the radar sits relative to the head. The head turns every target into body coordinates (+x = the robot's right, +y = ahead, origin under the head's yaw axis): body = R(aim_deg) * (x_sign * x, y) + (offset_x_mm, offset_y_mm). Every field is optional; only the ones present change; saved across restarts; reset:true goes back to the build defaults (not calibrated). Acked; anything out of range gets invalid_fields and nothing is applied.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "const": "radar_cal"
+    },
+    "x_sign": {
+      "enum": [
+        1,
+        -1
+      ],
+      "description": "-1 when the sensor's x points to the robot's left"
+    },
+    "aim_deg": {
+      "type": "number",
+      "minimum": -45,
+      "maximum": 45,
+      "description": "+ = the radar is turned toward the robot's left"
+    },
+    "offset_x_mm": {
+      "type": "integer",
+      "minimum": -2000,
+      "maximum": 2000,
+      "description": "the radar's position seen from the head: + = the robot's right"
+    },
+    "offset_y_mm": {
+      "type": "integer",
+      "minimum": -2000,
+      "maximum": 2000,
+      "description": "+ = in front of the head"
+    },
+    "height_mm": {
+      "type": "integer",
+      "minimum": -2000,
+      "maximum": 2000,
+      "description": "the radar below the head's eyes (+); for pitch in Milestone 2"
+    },
+    "reset": {
+      "type": "boolean"
+    }
+  }
+}

@@ -36,6 +36,7 @@ const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "ge
 static_assert(static_cast<int>(body::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(Figure::Feminine) == static_cast<int>(proto::Figure::Feminine), "figures");
 static_assert(static_cast<int>(Outfit::Dress) == static_cast<int>(proto::Outfit::Dress), "outfits");
+static_assert(body::kMaxPromptButtons == static_cast<int>(proto::kCardMaxActions), "prompt buttons");
 static_assert(static_cast<int>(body::Region::None) == static_cast<int>(proto::TouchRegion::None), "region order");
 
 const char* moodName(body::Mood m) { return proto::toString(static_cast<proto::Emotion>(m)); }
@@ -474,14 +475,20 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             break;
 
         case InType::DisplayShow: {
-            const proto::CardResult r = proto::parseDisplayCard(_rx, len, _card_content);
+            // Parse into a copy: a refused card must not wipe the one on screen.
+            static proto::DisplayCard incoming;  // ~700 bytes: app task only, kept off its stack
+            const proto::CardResult r = proto::parseDisplayCard(_rx, len, incoming);
             if (r != proto::CardResult::Ok) {
                 ESP_LOGW(TAG, "display_show refused: %s", proto::ackError(r));
                 sendAck(in, false, proto::ackError(r), now);
                 break;
             }
+            _card_content = incoming;
+            _pressed_button = -1;
             _card.show(_card_content.id, _card_content.ttl_s, now);
-            _card_full = !body::cardFits(_layout.card, std::strlen(_card_content.title), std::strlen(_card_content.text));
+            // A prompt takes the whole screen: big buttons, nothing else to tap by mistake.
+            _card_full = _card_content.kind == proto::CardKind::Prompt ||
+                         !body::cardFits(_layout.card, std::strlen(_card_content.title), std::strlen(_card_content.text));
             _card_dirty = true;
             ESP_LOGI(TAG, "card '%s' shown%s (ttl %lu s)", _card_content.id, _card_full ? " full screen" : "",
                      static_cast<unsigned long>(_card_content.ttl_s));
@@ -524,6 +531,13 @@ void App::pollInput(uint32_t now)
             ++_touches;
             const body::Pose& pose = _model.pose();
             const auto gesture     = static_cast<proto::TouchGesture>(ev.a);
+            if (gesture == proto::TouchGesture::Tap && handlePromptTap(ev.x, ev.y, now)) {
+                continue;  // a prompt button: card_action instead of a touch
+            }
+            if (gesture == proto::TouchGesture::LongPress && _layout.status.contains(ev.x, ev.y)) {
+                openMenu(now);  // long press on the status bar: the body's own menu
+                continue;
+            }
             const body::Rect* card = !_card.visible() ? nullptr : _card_full ? &_layout.card_full : &_layout.card;
             const auto region      = static_cast<proto::TouchRegion>(
                 body::hitTest(_layout, ev.x, ev.y, card, pose.arm_left_deg, pose.arm_right_deg));
@@ -557,6 +571,74 @@ void App::pollInput(uint32_t now)
     }
 }
 
+// The body's own menu: a local prompt (no Pi needed to open it). Its actions go
+// to the Pi as card_action with card id "body-menu", except Close.
+namespace {
+constexpr const char* kMenuCardId = "body-menu";
+constexpr uint32_t kMenuTtlS      = 30;
+}  // namespace
+
+void App::openMenu(uint32_t now)
+{
+    proto::DisplayCard m;
+    m.kind = proto::CardKind::Prompt;
+    std::snprintf(m.id, sizeof(m.id), "%s", kMenuCardId);
+    std::snprintf(m.title, sizeof(m.title), "%s", "Menu");
+    int n = 0;
+    if (_session) {
+        std::snprintf(m.text, sizeof(m.text), "%s",
+                      "Radar calibration: you stand at a few spots in front of the robot while it measures. "
+                      "Have a tape measure ready.");
+        std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "radar_cal_start");
+        std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Calibrate radar");
+        ++n;
+    } else {
+        std::snprintf(m.text, sizeof(m.text), "%s",
+                      "Not connected to the Pi. The radar calibration needs the Pi; set its address in the "
+                      "body's web console.");
+    }
+    std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "close");
+    std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Close");
+    m.action_count  = static_cast<uint8_t>(n + 1);
+    m.ttl_s         = kMenuTtlS;
+    _card_content   = m;
+    _pressed_button = -1;
+    _card.show(m.id, m.ttl_s, now);
+    _card_full  = true;
+    _card_dirty = true;
+    ESP_LOGI(TAG, "menu opened");
+}
+
+bool App::handlePromptTap(int32_t x, int32_t y, uint32_t now)
+{
+    if (!_card.visible() || _card_content.kind != proto::CardKind::Prompt) {
+        return false;
+    }
+    const body::Rect& where = _card_full ? _layout.card_full : _layout.card;
+    const int i             = body::promptButtonAt(where, _card_content.action_count, x, y);
+    if (i < 0) {
+        return false;
+    }
+    const char* action = _card_content.actions[i].id;
+    const bool menu    = std::strcmp(_card_content.id, kMenuCardId) == 0;
+    ESP_LOGI(TAG, "prompt '%s': %s", _card_content.id, action);
+    if (menu && std::strcmp(action, "close") == 0) {
+        _card.clear(nullptr);
+        _card_dirty = true;
+        return true;
+    }
+    if (_session) {
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), _card_content.id, action, ++_seq, now));
+    }
+    if (menu) {
+        _card.clear(nullptr);  // the Pi answers with its own prompt
+    } else {
+        _pressed_button = i;   // shown until the Pi's next card replaces this one
+    }
+    _card_dirty = true;
+    return true;
+}
+
 void App::render(uint32_t now)
 {
     if (!_display_ok || !lvgl_port_lock(config::LVGL_LOCK_TIMEOUT_MS)) {
@@ -581,7 +663,11 @@ void App::render(uint32_t now)
         // whole screen and the body comes back when the card goes.
         _body_view.setHidden(_card.visible() && _card_full);
         if (_card.visible()) {
-            _card_view.show(_card_content.title, _card_content.text, _card_full ? _layout.card_full : _layout.card);
+            const char* labels[proto::kCardMaxActions];
+            const int n = _card_content.kind == proto::CardKind::Prompt ? _card_content.action_count : 0;
+            for (int i = 0; i < n; ++i) labels[i] = _card_content.actions[i].label;
+            _card_view.show(_card_content.title, _card_content.text, _card_full ? _layout.card_full : _layout.card,
+                            labels, n, _pressed_button);
         } else {
             _card_view.hide();
         }

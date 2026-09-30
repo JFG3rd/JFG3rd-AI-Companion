@@ -1,0 +1,1 @@
+{"v": 1, "type": "display_show", "seq": 71, "t_ms": 98500, "request_id": "pi-31", "card": "prompt", "id": "radar-cal", "title": "Radar calibration 1/3", "text": "Stand straight in front of the robot's face, 1.5 m away. Then tap Ready.", "actions": [{"id": "next", "label": "Ready"}, {"id": "cancel", "label": "Cancel"}]}

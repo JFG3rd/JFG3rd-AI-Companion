@@ -588,6 +588,97 @@ void test_parse_body_style_and_face_extras()
     TEST_ASSERT_FALSE(parseFaceStyle(nolash, std::strlen(nolash), fs));
 }
 
+void test_parse_radar_cal()
+{
+    const char* m = R"({"v":1,"type":"radar_cal","x_sign":-1,"aim_deg":12.5,"offset_x_mm":-150,"offset_y_mm":40,"height_mm":120,"request_id":"pi-3"})";
+    Inbound in;
+    parseStr(m, in);
+    TEST_ASSERT_EQUAL(InType::RadarCal, in.type);
+    RadarCalUpdate u;
+    TEST_ASSERT_TRUE(parseRadarCal(m, std::strlen(m), u));
+    TEST_ASSERT_TRUE(u.has_x_sign && u.has_aim_deg && u.has_offset_x && u.has_offset_y && u.has_height);
+    TEST_ASSERT_EQUAL_INT(-1, u.x_sign);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 12.5f, u.aim_deg);
+    TEST_ASSERT_EQUAL_INT(-150, u.offset_x_mm);
+    TEST_ASSERT_EQUAL_INT(40, u.offset_y_mm);
+    TEST_ASSERT_EQUAL_INT(120, u.height_mm);
+    TEST_ASSERT_FALSE(u.reset);
+
+    const char* part = R"({"v":1,"type":"radar_cal","aim_deg":-3})";
+    TEST_ASSERT_TRUE(parseRadarCal(part, std::strlen(part), u));
+    TEST_ASSERT_TRUE(u.has_aim_deg && !u.has_x_sign && !u.has_offset_x);
+    const char* reset = R"({"v":1,"type":"radar_cal","reset":true})";
+    TEST_ASSERT_TRUE(parseRadarCal(reset, std::strlen(reset), u));
+    TEST_ASSERT_TRUE(u.reset);
+
+    const char* bad[] = {R"({"v":1,"type":"radar_cal"})", R"({"v":1,"type":"radar_cal","x_sign":0})",
+                         R"({"v":1,"type":"radar_cal","x_sign":2})", R"({"v":1,"type":"radar_cal","aim_deg":60})",
+                         R"({"v":1,"type":"radar_cal","aim_deg":"5"})", R"({"v":1,"type":"radar_cal","offset_x_mm":2500})",
+                         R"({"v":1,"type":"radar_cal","offset_y_mm":1.5})", R"({"v":1,"type":"radar_cal","reset":1})"};
+    for (const char* j : bad) {
+        TEST_ASSERT_FALSE_MESSAGE(parseRadarCal(j, std::strlen(j), u), j);
+    }
+}
+
+void test_parse_prompt_card()
+{
+    const char* m = R"({"type":"display_show","card":"prompt","id":"radar-cal","title":"Radar","text":"Stand in front","actions":[{"id":"next","label":"Ready"},{"id":"cancel"}]})";
+    DisplayCard card;
+    TEST_ASSERT_EQUAL(CardResult::Ok, parseDisplayCard(m, std::strlen(m), card));
+    TEST_ASSERT_EQUAL(static_cast<int>(CardKind::Prompt), static_cast<int>(card.kind));
+    TEST_ASSERT_EQUAL_UINT8(2, card.action_count);
+    TEST_ASSERT_EQUAL_STRING("next", card.actions[0].id);
+    TEST_ASSERT_EQUAL_STRING("Ready", card.actions[0].label);
+    TEST_ASSERT_EQUAL_STRING("cancel", card.actions[1].label);  // the id stands in for a missing label
+
+    auto parseCard = [&card](const char* s) { return parseDisplayCard(s, std::strlen(s), card); };
+    // no id, no actions, too many actions, a bad action id, actions on a text card
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"prompt","text":"x","actions":[{"id":"a"}]})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"prompt","id":"p","text":"x"})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"prompt","id":"p","text":"x","actions":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}]})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"prompt","id":"p","text":"x","actions":[{"id":"Next!"}]})"));
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseCard(R"({"type":"display_show","card":"text","text":"x","actions":[{"id":"a"}]})"));
+
+    char buf[256];
+    TEST_ASSERT_TRUE(encodeCardAction(buf, sizeof(buf), "radar-cal", "next", 4, 100) > 0);
+    JsonDocument doc;
+    TEST_ASSERT_FALSE(deserializeJson(doc, buf));
+    TEST_ASSERT_EQUAL_STRING("card_action", doc["type"]);
+    TEST_ASSERT_EQUAL_STRING("radar-cal", doc["card_id"]);
+    TEST_ASSERT_EQUAL_STRING("next", doc["action"]);
+}
+
+void test_presence_raw_and_state_radar_cal()
+{
+    PresenceReport p;
+    p.count = 3;
+    p.active = 0;
+    p.calibrated = true;
+    for (int i = 0; i < 3; ++i) {
+        p.targets[i] = {true, static_cast<int16_t>(-32000 + i), static_cast<int16_t>(32000 - i), -32000, 65535,
+                        static_cast<int16_t>(-32000 + i), static_cast<int16_t>(32000 - i)};
+    }
+    char buf[kMaxMessage];
+    const size_t n = encodePresence(buf, sizeof(buf), p, UINT32_MAX, UINT32_MAX);
+    TEST_ASSERT_TRUE(n > 0 && n < kMaxMessage);  // worst case still fits one frame
+    JsonDocument doc;
+    TEST_ASSERT_FALSE(deserializeJson(doc, buf));
+    TEST_ASSERT_TRUE(doc["calibrated"].as<bool>());
+    TEST_ASSERT_EQUAL_INT(-32000, doc["list"][0]["rx_mm"].as<int>());
+
+    StateReport st;
+    st.radar_cal = {true, true, -1, 7.25f, -120, 30, 90};
+    TEST_ASSERT_TRUE(encodeState(buf, sizeof(buf), st, 1, 2) > 0);
+    doc.clear();
+    TEST_ASSERT_FALSE(deserializeJson(doc, buf));
+    TEST_ASSERT_EQUAL_INT(-1, doc["radar_cal"]["x_sign"].as<int>());
+    TEST_ASSERT_FLOAT_WITHIN(0.06f, 7.3f, doc["radar_cal"]["aim_deg"].as<float>());
+    TEST_ASSERT_EQUAL_INT(-120, doc["radar_cal"]["offset_x_mm"].as<int>());
+    StateReport none;
+    TEST_ASSERT_TRUE(encodeState(buf, sizeof(buf), none, 1, 2) > 0);
+    TEST_ASSERT_NULL(std::strstr(buf, "radar_cal"));
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -602,6 +693,9 @@ int main(int, char**)
     RUN_TEST(test_parse_face_style);
     RUN_TEST(test_face_style_refuses_bad_input);
     RUN_TEST(test_parse_body_style_and_face_extras);
+    RUN_TEST(test_parse_radar_cal);
+    RUN_TEST(test_parse_prompt_card);
+    RUN_TEST(test_presence_raw_and_state_radar_cal);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);
     RUN_TEST(test_encode_hello);

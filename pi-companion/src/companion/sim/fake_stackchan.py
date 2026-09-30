@@ -19,14 +19,16 @@ import asyncio
 import logging
 import math
 import time
+from dataclasses import replace
 from typing import Any
 
+from companion.radar.calibration import RadarCal
 from companion.sim.fake_device import FakeDevice
 from companion.stackchan.protocol import PROTOCOL_MAX, PROTOCOL_MIN, MsgType
 
 log = logging.getLogger("fake_stackchan")
 
-SCENARIOS = ("walk", "static", "empty")
+SCENARIOS = ("walk", "static", "empty", "person")
 SELFTEST_DURATION_S = 9.0
 
 
@@ -56,6 +58,12 @@ class FakeStackChan(FakeDevice):
         self._selftest_until: float | None = None
         self._owner_before_test = "AUTO_TRACK"
         self._t0 = time.monotonic()
+        # Radar calibration: how the simulated radar is really mounted, the calibration the
+        # "head" stored (radar_cal), and for scenario "person" where the one person stands
+        # (body coordinates, settable by tests).
+        self.mounting = RadarCal()
+        self.radar_cal: RadarCal | None = None
+        self.person: tuple[int, int] | None = (0, 1500)
 
     # ------------------------------------------------------------------ public
     @property
@@ -69,6 +77,10 @@ class FakeStackChan(FakeDevice):
         t = time.monotonic() - self._t0 if t is None else t
         if self.scenario == "empty":
             return []
+        if self.scenario == "person":
+            if self.person is None:
+                return []
+            return [{"id": 0, "x_mm": self.person[0], "y_mm": self.person[1], "speed_cm_s": 0, "res_mm": 360}]
         if self.scenario == "static":
             return [{"id": 0, "x_mm": -420, "y_mm": 1830, "speed_cm_s": 0, "res_mm": 360}]
         people = [
@@ -87,18 +99,21 @@ class FakeStackChan(FakeDevice):
     # ------------------------------------------------------------------ FakeDevice hooks
     def hello_fields(self) -> dict[str, Any]:
         # No "role": the StackChan firmware predates roles; the Pi treats it as the head.
-        return {"device_id": self.device_id, "caps": ["radar_ld2450", "head_scs0009", "status_view", "sim"]}
+        return {
+            "device_id": self.device_id,
+            "caps": ["radar_ld2450", "head_scs0009", "status_view", "radar_cal", "sim"],
+        }
 
     async def _on_session(self) -> None:
         await self._send_state()
         await self._send_diag(None)
 
     async def _telemetry_loop(self) -> None:
-        occupied_hz, empty_hz = self.presence_hz
-        tick = 1.0 / max(occupied_hz, empty_hz, self.telemetry_hz)
         last_presence = last_telemetry = last_ping = 0.0
         ping_counter = 0
         while True:
+            occupied_hz, empty_hz = self.presence_hz  # read each pass: tests change the rate
+            tick = 1.0 / max(occupied_hz, empty_hz, self.telemetry_hz)
             now = time.monotonic()
             people = self.targets()
             presence_period = 1.0 / (occupied_hz if people else empty_hz)
@@ -154,6 +169,8 @@ class FakeStackChan(FakeDevice):
                 await self._ack(msg, True)
             case MsgType.GET_DIAG:
                 await self._send_diag(msg.get("request_id"))
+            case MsgType.RADAR_CAL:
+                await self._radar_cal(msg)
             case MsgType.EMOTION:
                 # The real firmware ignores emotion until the procedural face (M3); the simulator
                 # records it so multi-device broadcasts can be tested.
@@ -163,12 +180,30 @@ class FakeStackChan(FakeDevice):
                 await super()._handle_command(msg)
 
     # ------------------------------------------------------------------ telemetry
+    async def _radar_cal(self, msg: dict[str, Any]) -> None:
+        keys = ("x_sign", "aim_deg", "offset_x_mm", "offset_y_mm", "height_mm")
+        base = RadarCal() if msg.get("reset") or self.radar_cal is None else self.radar_cal
+        changes = {k: msg[k] for k in keys if k in msg}
+        self.radar_cal = replace(base, **changes) if changes else (None if msg.get("reset") else base)
+        await self._ack(msg, True)
+        await self._send_state()
+
     async def _send_presence(self, people: list[dict[str, int]]) -> None:
+        # `people` stand in body coordinates; the radar sees them through its mounting, and the
+        # head reports them through its stored calibration (identity until one is saved).
+        cal = self.radar_cal or RadarCal()
+        seen = []
+        for p in people:
+            rx, ry = self.mounting.sensor_of(p["x_mm"], p["y_mm"])
+            bx, by = cal.apply(rx, ry)
+            seen.append({**p, "x_mm": round(bx), "y_mm": round(by), "rx_mm": round(rx), "ry_mm": round(ry)})
+        people = seen
         active = min(people, key=lambda p: math.hypot(p["x_mm"], p["y_mm"])) if people else None
         fields: dict[str, Any] = {
             "targets": len(people),
             "active_target": active["id"] if active else -1,
             "provisional": True,
+            "calibrated": self.radar_cal is not None,
             "list": people,
         }
         if active:
@@ -188,6 +223,7 @@ class FakeStackChan(FakeDevice):
             wifi_rssi=-55,
             uptime_ms=self._enc.now_ms(),
             free_heap=180000,
+            radar_cal={"calibrated": self.radar_cal is not None, **(self.radar_cal or RadarCal()).fields()},
         )
 
     async def _send_diag(self, request_id: str | None, target_count: int | None = None) -> None:

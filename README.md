@@ -158,6 +158,8 @@ emotion happy 0.8      emotion on every device (head and body); angry >= 0.85 ad
 gesture tantrum [I]    the head shakes, then looks up at the ceiling; the body huffs
 body show Hello!       text card on the body display
 body clear | status    remove the card | body details (screen, privacy, keys)
+face … | body …        face and body looks (help lists them)
+radar cal start 150    guided radar calibration (you stand 1.5 m in front); radar cal shows the values
 ```
 
 ### Web pages

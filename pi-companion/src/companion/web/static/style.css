@@ -57,3 +57,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 #log div { padding: 4px 0; border-bottom: 1px solid var(--grid); }
 #log .err { color: var(--bad); }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
+.cal-inputs { flex-direction: row; flex-wrap: wrap; gap: 12px; }
+.cal-inputs input[type=number] { width: 5em; padding: 4px 6px; border: 1px solid var(--grid); border-radius: 6px;
+  background: none; color: inherit; font: inherit; }
+.cal-text { font-size: 0.95rem; line-height: 1.4; }
