@@ -383,13 +383,20 @@ For the body display, follow its own checklist in `HARDWARE.md` (Body display br
 
 The firmware can point to an old Pi address after a network change. A connected
 Wi-Fi status does not guarantee a connected Pi link; check `PI_HOST` in the
-local, gitignored `secrets.h`.
+local, gitignored `secrets.h`, and the Pi address in the body's console.
+
+Pointing both at the Pi's mDNS name (`<pi-hostname>.local`, e.g. set with
+`sudo hostnamectl set-hostname <name>` plus the `127.0.1.1` line in `/etc/hosts`)
+avoids this: the head and the body resolve `.local` names themselves, so they
+follow the Pi when its address changes, as long as they are on the same network.
 
 ### The Pi has two networks
 
-The Pi may have interfaces on both the StackChan device LAN and the home
-network. The home network should provide the internet default route. Do not
-replace the home default gateway casually.
+The Pi may have addresses on more than one network. Let DHCP supply the default
+route on whichever network it is on; a fixed gateway from another network (for
+example the home router, taken along to another place) leaves the Pi without
+internet. See *No internet on the Pi?* in the first-time setup. Change the route
+only with a way back (a local keyboard, or a timed rollback).
 
 ### Certificate errors usually mean the Pi clock is wrong
 
