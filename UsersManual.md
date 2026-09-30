@@ -168,6 +168,17 @@ ssh -t <pi-user>@<pi-ip> 'cd ~/JFG3rd-AI-Companion && PIP_NO_INDEX=1 PIP_FIND_LI
 
 Use the Pi's Python version (`python3 --version`) for `--python-version` and `--abi`.
 
+**A fixed Pi address per place.** The Pi can keep one fixed address next to the one DHCP gives it; the
+devices and the panel find it by name either way. When the Pi moves to another network, switch the fixed
+address to one in that network's range (outside the router's DHCP pool if you can) so its name no longer
+advertises an address that doesn't work there:
+
+```bash
+sudo nmcli con mod "Wired connection 1" ipv4.addresses <fixed-ip>/24
+sudo nmcli device reapply eth0
+ip -4 addr show eth0    # the fixed address plus the DHCP one
+```
+
 After `tools/deploy_pi.sh`, run `systemctl --user restart companion` on the Pi to pick up the new code.
 
 ### Start the backend by hand
