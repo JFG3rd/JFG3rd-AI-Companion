@@ -1,0 +1,23 @@
+# systemd user unit for the Pi companion. Installed by `tools/pi_setup.sh --service`
+# to ~/.config/systemd/user/companion.service (the repo is expected at ~/JFG3rd-AI-Companion).
+#
+#   systemctl --user status companion
+#   systemctl --user restart companion
+#   tail -f ~/JFG3rd-AI-Companion/pi-companion/logs/companion.log
+#
+# The control-panel password lives in ~/.config/companion.env (mode 600, only on the Pi):
+#   COMPANION_WEB__PASSWORD=...
+[Unit]
+Description=JFG3rd AI Companion (device server and control panel)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/JFG3rd-AI-Companion/pi-companion
+EnvironmentFile=%h/.config/companion.env
+ExecStart=%h/JFG3rd-AI-Companion/pi-companion/.venv/bin/companion --no-cli
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

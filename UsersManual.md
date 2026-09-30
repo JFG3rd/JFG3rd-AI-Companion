@@ -131,9 +131,49 @@ The setup creates `pi-companion/.venv` on the Pi. Do not try to activate the
 Mac path from the Pi, and do not expect the Pi virtual environment to exist on
 the Mac.
 
-### Start the backend
+### Start the backend at boot (recommended)
 
-Keep this SSH session open:
+```bash
+ssh -t <pi-user>@<pi-ip> \
+  'cd ~/JFG3rd-AI-Companion && tools/pi_setup.sh --service'
+```
+
+This installs a systemd user service (`tools/companion.service`) that starts the companion at boot, without
+a login, and restarts it if it stops. The first run creates the control-panel password, prints it once and
+keeps it in `~/.config/companion.env` on the Pi (readable only by you). To change it, edit that file and
+restart the service. Day to day:
+
+```bash
+systemctl --user status companion     # running? (shows the last log lines)
+systemctl --user restart companion    # after a deploy
+tail -f ~/JFG3rd-AI-Companion/pi-companion/logs/companion.log   # the full log
+```
+
+`journalctl --user -u companion` only works where the journal is kept on disk; the log file always does.
+
+**No internet on the Pi?** Check its default route (`ip route`). A fixed gateway from another network wins
+over the one DHCP offers, so the Pi can't get out. Let DHCP supply it:
+`sudo nmcli con mod "Wired connection 1" ipv4.gateway "" ipv4.dns ""` and
+`sudo nmcli device reapply eth0` (check the profile name with `nmcli con show`). To install without internet,
+download the packages on the Mac for the Pi and point pip at them:
+
+```bash
+pi-companion/.venv/bin/python -m pip download -d wheels --only-binary=:all: --python-version 3.13 \
+  --implementation cp --abi cp313 --platform manylinux_2_17_aarch64 --platform manylinux2014_aarch64 \
+  --platform manylinux_2_28_aarch64 --platform any \
+  "websockets>=14,<17" "PyYAML>=6.0" pytest pytest-asyncio jsonschema ruff "setuptools>=77" pip
+rsync -a wheels/ <pi-user>@<pi-ip>:wheels/
+ssh -t <pi-user>@<pi-ip> 'cd ~/JFG3rd-AI-Companion && PIP_NO_INDEX=1 PIP_FIND_LINKS=$HOME/wheels tools/pi_setup.sh'
+```
+
+Use the Pi's Python version (`python3 --version`) for `--python-version` and `--abi`.
+
+After `tools/deploy_pi.sh`, run `systemctl --user restart companion` on the Pi to pick up the new code.
+
+### Start the backend by hand
+
+For a session with the interactive console, stop the service first
+(`systemctl --user stop companion`), then keep this SSH session open:
 
 ```bash
 ssh -t <pi-user>@<pi-ip> \
