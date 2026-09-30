@@ -8,3 +8,17 @@
 #warning "include/secrets.h not found - using secrets.example.h placeholders (Wi-Fi will not connect)"
 #include "secrets.example.h"
 #endif
+
+// Optional settings added later: an older secrets.h without them still builds (DHCP).
+#ifndef WIFI_STATIC_IP
+#define WIFI_STATIC_IP ""
+#endif
+#ifndef WIFI_GATEWAY
+#define WIFI_GATEWAY ""
+#endif
+#ifndef WIFI_NETMASK
+#define WIFI_NETMASK "255.255.255.0"
+#endif
+#ifndef WIFI_DNS
+#define WIFI_DNS ""
+#endif

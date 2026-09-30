@@ -18,6 +18,12 @@
 struct BridgeConfig {
     const char* wifi_ssid     = "";
     const char* wifi_password = "";
+    // Fixed address on that network ("a.b.c.d"); an empty static_ip means DHCP.
+    // dns may be empty (then the gateway is used).
+    const char* static_ip     = "";
+    const char* gateway       = "";
+    const char* netmask       = "255.255.255.0";
+    const char* dns           = "";
     const char* hostname      = "stackchan";
     const char* host          = "";
     uint16_t port             = 8765;
@@ -69,6 +75,7 @@ public:
 private:
     static void taskEntry(void* arg);
     void taskLoop();
+    void applyStaticIp();
     void onWsEvent(int type, uint8_t* payload, size_t length);
     void startOta();
     void drainTx();

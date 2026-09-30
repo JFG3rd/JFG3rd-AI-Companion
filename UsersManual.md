@@ -268,10 +268,20 @@ Edit the gitignored `stackchan-firmware/include/secrets.h` and set:
 ```cpp
 #define WIFI_SSID "your-network"
 #define WIFI_PASSWORD "your-password"
-#define PI_HOST "<pi-ip>"
+#define WIFI_STATIC_IP ""          // optional fixed address, e.g. "<head-ip>"; "" = DHCP
+#define WIFI_GATEWAY   ""          // the router, needed with a fixed address
+#define WIFI_NETMASK   "255.255.255.0"
+#define WIFI_DNS       ""          // "" = the gateway
+#define PI_HOST "<pi-hostname>.local"   // or the Pi's IP address
 #define PI_PORT 8765
 #define OTA_PASSWORD "your-ota-password"
 ```
+
+**Fixed addresses.** Give each device a fixed address outside the router's DHCP pool, so the addresses
+never move. The fixed address belongs to one network: the head's to the network in `WIFI_SSID` (change
+both together), the body's to one saved network in its Wi-Fi setup page (other saved networks keep DHCP),
+the Pi's to its wired profile (see *A fixed Pi address per place*). An invalid fixed address falls back to
+DHCP with a warning in the head's log. An older `secrets.h` without these lines still builds and uses DHCP.
 
 Build and upload over USB:
 

@@ -97,6 +97,10 @@ void App::begin()
     BridgeConfig bc;
     bc.wifi_ssid             = WIFI_SSID;
     bc.wifi_password         = WIFI_PASSWORD;
+    bc.static_ip             = WIFI_STATIC_IP;
+    bc.gateway               = WIFI_GATEWAY;
+    bc.netmask               = WIFI_NETMASK;
+    bc.dns                   = WIFI_DNS;
     bc.hostname              = _device_id;
     bc.host                  = PI_HOST;
     bc.port                  = PI_PORT;

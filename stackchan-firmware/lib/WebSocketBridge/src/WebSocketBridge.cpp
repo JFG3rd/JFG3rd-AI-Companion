@@ -83,12 +83,36 @@ void WebSocketBridge::taskEntry(void* arg)
     static_cast<WebSocketBridge*>(arg)->taskLoop();
 }
 
+void WebSocketBridge::applyStaticIp()
+{
+    if (_cfg.static_ip == nullptr || _cfg.static_ip[0] == '\0') {
+        ESP_LOGI(TAG, "Wi-Fi address: DHCP");
+        return;
+    }
+    IPAddress ip, gateway, netmask, dns;
+    const bool ok = ip.fromString(_cfg.static_ip) && gateway.fromString(_cfg.gateway) &&
+                    netmask.fromString(_cfg.netmask);
+    if (!ok) {
+        ESP_LOGW(TAG, "Wi-Fi fixed address '%s' / gateway '%s' / netmask '%s' invalid: using DHCP",
+                 _cfg.static_ip, _cfg.gateway ? _cfg.gateway : "", _cfg.netmask ? _cfg.netmask : "");
+        return;
+    }
+    if (_cfg.dns == nullptr || !dns.fromString(_cfg.dns)) dns = gateway;
+    if (!WiFi.config(ip, gateway, netmask, dns)) {
+        ESP_LOGW(TAG, "Wi-Fi fixed address %s refused: using DHCP", _cfg.static_ip);
+        return;
+    }
+    ESP_LOGI(TAG, "Wi-Fi fixed address %s (gateway %s, dns %s)", _cfg.static_ip, _cfg.gateway,
+             dns.toString().c_str());
+}
+
 void WebSocketBridge::taskLoop()
 {
     WiFi.setHostname(_cfg.hostname);  // before the STA interface is brought up
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);  // modem sleep adds tens of ms of latency
     WiFi.setAutoReconnect(true);
+    applyStaticIp();
     WiFi.begin(_cfg.wifi_ssid, _cfg.wifi_password);
     ESP_LOGI(TAG, "Wi-Fi connecting to '%s' as %s", _cfg.wifi_ssid, _cfg.hostname);
 
