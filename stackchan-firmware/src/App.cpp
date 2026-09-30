@@ -332,6 +332,11 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             if (u.has_hair) st.hair = static_cast<HairStyle>(u.hair);
             if (u.has_nose) st.nose = static_cast<NoseShape>(u.nose);
             if (u.has_brows) st.brows = u.brows;
+            if (u.has_lashes) st.lashes = u.lashes;
+            if (u.has_lips) {
+                st.lips     = u.lips;
+                st.lips_set = true;
+            }
             _face.setStyle(st);
             saveFaceStyle(st);
             ESP_LOGI(TAG, "face style: shape %d hair %d nose %d brows %d; face #%06lx background #%06lx hair #%06lx",

@@ -64,6 +64,12 @@
     <p class="live" id="headLive"></p>
   </section>
 
+  <section class="card" id="looks">
+    <h2>Looks <small>face and body together, one click</small></h2>
+    <div class="buttons" id="lookButtons"></div>
+    <p class="hint">Each look sets the head's face and the body's figure and clothes. Fine-tune below.</p>
+  </section>
+
   <section class="card" id="face">
     <h2>Face <small>the head's look, saved on the head</small></h2>
     <div class="swatches">
@@ -84,8 +90,10 @@
       <label>Eyes <input type="color" data-face="eyes" value="#ffffff"></label>
       <label>Pupils <input type="color" data-face="pupils" value="#14204a"></label>
       <label>Brows, nose, mouth <input type="color" data-face="features" value="#ffffff"></label>
+      <label>Lips <input type="color" data-face="lips" value="#d0506a"></label>
     </div>
     <label><input type="checkbox" id="faceBrows" checked> Eyebrows</label>
+    <label><input type="checkbox" id="faceLashes"> Eyelashes</label>
     <div class="buttons">
       <button data-preset="classic">Classic</button>
       <button data-preset="peach">Peach, long hair</button>
@@ -106,6 +114,15 @@
       <button id="cardShow">Show card</button>
       <button data-cmd="body clear">Clear card</button>
       <button data-cmd="ping all">Ping all</button>
+    </div>
+    <div class="swatches">
+      <label>Figure <select data-body-choice="figure">
+        <option value="neutral">Neutral</option><option value="feminine">Feminine</option>
+        <option value="masculine">Masculine</option></select></label>
+      <label>Outfit <select data-body-choice="outfit">
+        <option value="pants">Pants</option><option value="skirt">Skirt</option><option value="dress">Dress</option></select></label>
+      <label>Top <input type="color" data-body-color="top" value="#1e88e5"></label>
+      <label>Bottom <input type="color" data-body-color="bottom" value="#283593"></label>
     </div>
     <div class="row orient">
       <label for="rotation">Orientation <small>(saved on the body; it restarts to apply)</small></label>

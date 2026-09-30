@@ -8,18 +8,17 @@
 namespace {
 
 // Bold colours, so the body holds its own next to the white StackChan head.
-constexpr uint32_t kShirt       = 0x1E88E5;  // vivid blue
-constexpr uint32_t kShirtEdge   = 0x0D47A1;
-constexpr uint32_t kPants       = 0x283593;  // navy denim
-constexpr uint32_t kPantsEdge   = 0x121858;
 constexpr uint32_t kBelt        = 0x1A1A1A;
 constexpr uint32_t kBuckle      = 0xFFC928;
 constexpr uint32_t kShoe        = 0xE53935;  // red sneakers
 constexpr uint32_t kSole        = 0xF5F5F5;
 constexpr uint32_t kRobot       = 0xDCE2EA;  // hands and neck: the head's white plastic
 constexpr uint32_t kRobotEdge   = 0x9AA5B4;
-constexpr float kWaist          = 0.72f;  // waist width as a share of the chest
-constexpr float kHipsW          = 0.90f;  // hip width as a share of the chest
+
+uint32_t shade(uint32_t rgb, int pct)  // pct % of each channel: outlines
+{
+    return (((rgb >> 16) & 0xFF) * pct / 100) << 16 | (((rgb >> 8) & 0xFF) * pct / 100) << 8 | (rgb & 0xFF) * pct / 100;
+}
 
 lv_obj_t* makeShape(lv_obj_t* parent, uint32_t color, int32_t radius)
 {
@@ -36,36 +35,60 @@ lv_obj_t* makeShape(lv_obj_t* parent, uint32_t color, int32_t radius)
 
 }  // namespace
 
-void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout)
+lv_obj_t* BodyView::part(lv_obj_t* screen, const body::Rect& r, uint32_t color, int32_t radius, uint32_t edge,
+                          int32_t edge_w)
 {
-    _l = layout;
-
-    // Legs and shoes first: the hips cover the top of the legs.
-    auto part = [&](const body::Rect& r, uint32_t color, int32_t radius, uint32_t edge, int32_t edge_w) {
-        lv_obj_t* o = makeShape(screen, color, radius);
-        lv_obj_set_pos(o, r.x, r.y);
-        lv_obj_set_size(o, r.w, r.h);
-        if (edge_w > 0) {
-            lv_obj_set_style_border_width(o, edge_w, 0);
-            lv_obj_set_style_border_color(o, lv_color_hex(edge), 0);
-        }
+    lv_obj_t* o = makeShape(screen, color, radius);
+    lv_obj_set_pos(o, r.x, r.y);
+    lv_obj_set_size(o, r.w, r.h);
+    if (edge_w > 0) {
+        lv_obj_set_style_border_width(o, edge_w, 0);
+        lv_obj_set_style_border_color(o, lv_color_hex(edge), 0);
+    }
+    if (_part_count < static_cast<int>(sizeof(_parts) / sizeof(_parts[0]))) {
         _parts[_part_count++] = o;
-        return o;
-    };
-    for (const body::Rect* leg : {&_l.leg_left, &_l.leg_right}) {
-        part(*leg, kPants, 6, kPantsEdge, 3);
+    }
+    return o;
+}
+
+void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const BodyLook& look, uint32_t skin)
+{
+    // Fresh state: this may rebuild after a look change (the screen was cleaned).
+    _l          = layout;
+    _look       = look;
+    _part_count = 0;
+    _legs[0] = _legs[1] = nullptr;
+    _torso_w = _heart_d = _glow = -1;
+    _heart_rgb   = 0xFFFFFFFF;
+    _left.last_x = _right.last_x = INT32_MIN;
+    switch (look.figure) {
+        case Figure::Feminine:  _waist = 0.60f; _hips_w = 0.98f; break;  // hourglass
+        case Figure::Masculine: _waist = 0.84f; _hips_w = 0.86f; break;  // straight
+        case Figure::Neutral:
+        default:                _waist = 0.72f; _hips_w = 0.90f; break;
+    }
+    const bool pants      = look.outfit == Outfit::Pants;
+    const uint32_t top    = look.top;
+    const uint32_t bottom = look.outfit == Outfit::Dress ? look.top : look.bottom;
+
+    // Legs and shoes first: the hips or the skirt cover the top of the legs.
+    for (int i = 0; i < 2; ++i) {
+        const body::Rect& leg = i == 0 ? _l.leg_left : _l.leg_right;
+        // Under a skirt or dress the legs show skin (slimmer); pants cover them.
+        const body::Rect r    = pants ? leg : body::Rect{leg.x + leg.w / 6, leg.y, leg.w * 2 / 3, leg.h};
+        _legs[i] = part(screen, r, pants ? bottom : kRobot, 6, pants ? shade(bottom, 55) : kRobotEdge, pants ? 3 : 2);
     }
     for (const body::Rect* shoe : {&_l.shoe_left, &_l.shoe_right}) {
-        part(*shoe, kShoe, shoe->h / 2, 0x8E1B18, 2);
+        part(screen, *shoe, kShoe, shoe->h / 2, 0x8E1B18, 2);
         const body::Rect sole = {shoe->x + 3, shoe->bottom() - 5, shoe->w - 6, 4};
-        part(sole, kSole, 2, 0, 0);
+        part(screen, sole, kSole, 2, 0, 0);
     }
 
-    // Sleeves (arms in the shirt colour) before the shirt, which covers the shoulders.
+    // Sleeves (arms in the top colour) before the shirt, which covers the shoulders.
     for (Arm* arm : {&_left, &_right}) {
         arm->line = lv_line_create(screen);
         lv_obj_set_style_line_width(arm->line, _l.arm_width, 0);
-        lv_obj_set_style_line_color(arm->line, lv_color_hex(kShirt), 0);
+        lv_obj_set_style_line_color(arm->line, lv_color_hex(top), 0);
         lv_obj_set_style_line_rounded(arm->line, true, 0);
         lv_obj_set_clickable(arm->line, false);
         const int32_t hand = _l.arm_width + _l.arm_width / 2;
@@ -75,7 +98,6 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout)
         lv_obj_set_size(arm->hand, hand, hand);
     }
 
-    // Neck: where the StackChan head sits on the body.
     // Neck: where the StackChan head sits, touching the top edge.
     _neck = makeShape(screen, kRobot, 6);
     lv_obj_set_style_border_width(_neck, 2, 0);
@@ -83,30 +105,55 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout)
     lv_obj_set_size(_neck, _l.neck.w, _l.neck.h);
     lv_obj_set_pos(_neck, _l.neck.x, _l.neck.y);
 
-    // Pants from the waist out to the hips, then the shirt tapering down to the
-    // waist over its top edge, then the belt on the seam.
-    {
-        const float w = static_cast<float>(_l.hips.w), h = static_cast<float>(_l.hips.h);
-        const float c = w / 2.0f, ww = w * kWaist / 2.0f, hw = w * kHipsW / 2.0f;
-        const lv_point_precise_t pts[] = {{c - ww, 0}, {c + ww, 0}, {c + hw, h * 0.55f}, {c + hw, h},
-                                          {c - hw, h}, {c - hw, h * 0.55f}};
+    // Below the waist: pants out to the hips, or a skirt flaring to a hem over
+    // the thighs. Then the top tapering down to the waist over its edge.
+    const float c  = _l.torso.x + _l.torso.w / 2.0f;
+    const float ww = _l.torso.w * _waist / 2.0f;
+    const float hw = _l.torso.w * _hips_w / 2.0f;
+    if (pants) {
+        const float y0 = static_cast<float>(_l.hips.y), h = static_cast<float>(_l.hips.h);
+        const float x0 = static_cast<float>(_l.hips.x);
+        const lv_point_precise_t pts[] = {{c - ww - x0, 0}, {c + ww - x0, 0}, {c + hw - x0, h * 0.55f},
+                                          {c + hw - x0, h}, {c - hw - x0, h}, {c - hw - x0, h * 0.55f}};
         _hips.n = 6;
         std::copy(std::begin(pts), std::end(pts), _hips.pts);
-        makePoly(screen, _hips, kPants, kPantsEdge, 4);
-        lv_obj_set_pos(_hips.obj, _l.hips.x, _l.hips.y);
+        makePoly(screen, _hips, bottom, shade(bottom, 55), 4);
+        lv_obj_set_pos(_hips.obj, static_cast<int32_t>(x0), static_cast<int32_t>(y0));
         lv_obj_set_size(_hips.obj, _l.hips.w, _l.hips.h);
+    } else {
+        const float top_y = static_cast<float>(_l.belt.y + _l.belt.h / 2);
+        const float hem_y = _l.leg_left.y + _l.leg_left.h * 0.45f;
+        const float hem   = hw * 1.18f;  // the hem flares past the hips
+        const float x0    = c - hem - 2.0f;
+        const float h     = hem_y - top_y;
+        const lv_point_precise_t pts[] = {{c - ww - x0, 0},  {c + ww - x0, 0},  {c + hw - x0, h * 0.35f},
+                                          {c + hem - x0, h}, {c - hem - x0, h}, {c - hw - x0, h * 0.35f}};
+        _hips.n = 6;
+        std::copy(std::begin(pts), std::end(pts), _hips.pts);
+        makePoly(screen, _hips, bottom, shade(bottom, 55), 4);
+        lv_obj_set_pos(_hips.obj, static_cast<int32_t>(x0), static_cast<int32_t>(top_y));
+        lv_obj_set_size(_hips.obj, static_cast<int32_t>(2.0f * hem + 4.0f), static_cast<int32_t>(h) + 1);
     }
-    makePoly(screen, _shirt, kShirt, kShirtEdge, 4);
+    makePoly(screen, _shirt, top, shade(top, 55), 4);
     setShirt(_l.shirt.w);
-    const int32_t waist = static_cast<int32_t>(_l.torso.w * kWaist);
-    const body::Rect belt = {_l.torso.x + (_l.torso.w - waist) / 2, _l.belt.y, waist, _l.belt.h};
-    part(belt, kBelt, 3, 0, 0);
-    const int32_t bw = std::max<int32_t>(10, _l.belt.h * 2);
-    part({belt.x + (belt.w - bw) / 2, belt.y - 2, bw, belt.h + 4}, kBuckle, 3, 0x9C7A00, 2);
+
+    // At the waist: a belt with a buckle over pants, a thin waistband over a
+    // skirt, a sash in a darker shade on a dress.
+    const int32_t waist   = static_cast<int32_t>(_l.torso.w * _waist);
+    const body::Rect band = {_l.torso.x + (_l.torso.w - waist) / 2, _l.belt.y, waist, _l.belt.h};
+    if (pants) {
+        part(screen, band, kBelt, 3, 0, 0);
+        const int32_t bw = std::max<int32_t>(10, _l.belt.h * 2);
+        part(screen, {band.x + (band.w - bw) / 2, band.y - 2, bw, band.h + 4}, kBuckle, 3, 0x9C7A00, 2);
+    } else {
+        part(screen, band, shade(look.outfit == Outfit::Dress ? top : bottom, 70), 3, 0, 0);
+    }
 
     _heart = makeShape(screen, 0xE6465A, LV_RADIUS_CIRCLE);
     lv_obj_set_style_shadow_spread(_heart, 2, 0);
     lv_obj_set_style_shadow_opa(_heart, LV_OPA_70, 0);
+
+    setSkin(skin);
 }
 
 lv_obj_t* BodyView::makePoly(lv_obj_t* screen, Poly& p, uint32_t fill, uint32_t edge, int32_t edge_w)
@@ -175,7 +222,7 @@ void BodyView::setShirt(int32_t chest_w)
     const float W  = static_cast<float>(chest_w);
     const float H  = static_cast<float>(_l.hips.y - _l.shirt.y + _l.belt.h / 2);  // down to the belt
     const float c  = W / 2.0f;
-    const float ww = _l.torso.w * kWaist / 2.0f;  // the waist does not breathe
+    const float ww = _l.torso.w * _waist / 2.0f;  // the waist does not breathe
     const float r  = W * 0.14f;                   // shoulder rounding
     const lv_point_precise_t pts[] = {
         {r, 0},          {W - r, 0},      {W - r * 0.3f, r * 0.3f}, {W, r},
@@ -196,7 +243,9 @@ void BodyView::setSkin(uint32_t rgb)
         rgb = kRobotSkin;
     }
     const uint32_t edge = (((rgb >> 16) & 0xFF) * 7 / 10) << 16 | (((rgb >> 8) & 0xFF) * 7 / 10) << 8 | (rgb & 0xFF) * 7 / 10;
-    for (lv_obj_t* o : {_neck, _left.hand, _right.hand}) {
+    const bool legs_show = _look.outfit != Outfit::Pants;  // bare legs under a skirt or dress
+    for (lv_obj_t* o : {_neck, _left.hand, _right.hand, legs_show ? _legs[0] : nullptr, legs_show ? _legs[1] : nullptr}) {
+        if (o == nullptr) continue;
         lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0);
         lv_obj_set_style_border_color(o, lv_color_hex(edge), 0);
     }

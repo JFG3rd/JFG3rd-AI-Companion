@@ -55,6 +55,7 @@ class MsgType(StrEnum):
     SELFTEST = "selftest"
     GET_DIAG = "get_diag"
     FACE_STYLE = "face_style"
+    BODY_STYLE = "body_style"
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
@@ -174,13 +175,15 @@ def gesture_fields(name: str, intensity: float = 1.0) -> dict[str, Any]:
 
 # face: the skin (the whole screen with shape "full"; the body's hands and neck follow it);
 # background: around a shaped face; features: brows, nose and mouth.
-FACE_COLORS = ("face", "background", "eyes", "pupils", "features", "hair_color")
+FACE_COLORS = ("face", "background", "eyes", "pupils", "features", "hair_color", "lips")
 FACE_CHOICES = {
     "shape": ("full", "oval", "round", "square"),
     "hair": ("none", "short", "bangs", "long", "bun", "spiky"),
     "nose": ("none", "button", "dot", "triangle", "round"),
 }
-FACE_SWITCHES = ("brows",)
+FACE_SWITCHES = ("brows", "lashes")
+BODY_CHOICES = {"figure": ("neutral", "masculine", "feminine"), "outfit": ("pants", "skirt", "dress")}
+BODY_COLORS = ("top", "bottom")
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -206,6 +209,27 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             fields[key] = value
         else:
             raise ValueError(f"unknown face style field {key!r}")
+    if reset:
+        fields["reset"] = True
+    if not fields:
+        raise ValueError("nothing to change")
+    return fields
+
+
+def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
+    """The body display's figure, outfit and outfit colours ("#RRGGBB")."""
+    fields: dict[str, Any] = {}
+    for key, value in changes.items():
+        if key in BODY_CHOICES:
+            if value not in BODY_CHOICES[key]:
+                raise ValueError(f"{key} must be one of {', '.join(BODY_CHOICES[key])}")
+            fields[key] = value
+        elif key in BODY_COLORS:
+            if not isinstance(value, str) or not _HEX_COLOR.match(value):
+                raise ValueError(f"{key} must be a colour like #1FA59A")
+            fields[key] = value.upper()
+        else:
+            raise ValueError(f"unknown body style field {key!r}")
     if reset:
         fields["reset"] = True
     if not fields:

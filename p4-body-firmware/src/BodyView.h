@@ -1,9 +1,12 @@
 // BodyView: draws body::Pose with LVGL — torso, neck, two arms with hands,
 // and the glowing heart. Every call must hold the LVGL lock.
 //
-// Simple bold shapes, sized by BodyLayout for either orientation: a blue shirt
-// with sleeves, navy pants with legs, a belt, red sneakers, light-grey robot
-// hands and neck (matching the StackChan's white head). Updates are skipped when nothing moved by a whole pixel, so a
+// Simple bold shapes, sized by BodyLayout for either orientation. The look is
+// a BodyLook (set by the Pi's body_style, saved on the body): a figure
+// (neutral, masculine, feminine: the waist and hip widths) and an outfit
+// (pants with a belt; a skirt or a dress with the legs below in the skin
+// colour), in a top and a bottom colour. Hands and neck follow the face's skin
+// colour. Updates are skipped when nothing moved by a whole pixel, so a
 // resting body invalidates little more than the beating heart.
 #pragma once
 
@@ -11,9 +14,21 @@
 #include "BodyModel.h"
 #include "lvgl.h"
 
+// Same order as proto::Figure / proto::Outfit (checked in App.cpp).
+enum class Figure : uint8_t { Neutral, Masculine, Feminine };
+enum class Outfit : uint8_t { Pants, Skirt, Dress };
+
+struct BodyLook {
+    Figure figure   = Figure::Neutral;
+    Outfit outfit   = Outfit::Pants;
+    uint32_t top    = 0x1E88E5;  // shirt, or the whole dress
+    uint32_t bottom = 0x283593;  // pants or skirt
+};
+
 class BodyView {
 public:
-    void create(lv_obj_t* screen, const body::BodyLayout& layout);
+    // (Re)builds the figure on `screen`; call again after a look change.
+    void create(lv_obj_t* screen, const body::BodyLayout& layout, const BodyLook& look, uint32_t skin);
     // Hide the whole figure (a full-screen card is shown).
     void setHidden(bool hidden);
     // Hands and neck in the face's skin colour (0xRRGGBB). A very dark colour
@@ -37,6 +52,8 @@ private:
     static void drawPoly(lv_event_t* e);
     lv_obj_t* makePoly(lv_obj_t* screen, Poly& p, uint32_t fill, uint32_t edge, int32_t edge_w);
     void setShirt(int32_t chest_w);
+    lv_obj_t* part(lv_obj_t* screen, const body::Rect& r, uint32_t color, int32_t radius, uint32_t edge,
+                   int32_t edge_w);
 
     struct Arm {
         lv_obj_t* line = nullptr;
@@ -48,12 +65,16 @@ private:
     void updateArm(Arm& arm, body::Point shoulder, float angle_deg, bool left);
 
     body::BodyLayout _l;
+    BodyLook _look;
+    float _waist = 0.72f;        // waist and hip widths as shares of the chest (from the figure)
+    float _hips_w = 0.90f;
     lv_obj_t* _neck  = nullptr;
     Poly _shirt;                 // breathes: the chest widens
-    Poly _hips;                  // pants from the waist to the hips
+    Poly _hips;                  // pants from the waist to the hips, or the skirt
     lv_obj_t* _heart = nullptr;
-    lv_obj_t* _parts[9] = {};    // legs, shoes, soles, hips, belt, buckle: static, hidden with the rest
+    lv_obj_t* _parts[10] = {};   // legs, shoes, soles, belt/sash, buckle: static, hidden with the rest
     int _part_count = 0;
+    lv_obj_t* _legs[2] = {};     // skin-coloured under a skirt or dress
     Arm _left;
     Arm _right;
     int32_t _torso_w = -1;

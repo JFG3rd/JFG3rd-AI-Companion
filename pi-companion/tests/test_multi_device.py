@@ -364,7 +364,32 @@ def test_face_style_fields_validate():
 
 async def test_face_colour_reaches_the_body_without_the_head(server, fake_body):
     text = await CommandRunner(server).run(parse_command("face color #F2C9A0"))
-    assert "body follows the skin colour" in text
+    assert "body follows the face" in text
     await until(lambda: fake_body.fake.skin == "#F2C9A0")
     # Only the skin matters to the body: a hair change is for the head alone.
     assert await CommandRunner(server).run(parse_command("face hair long")) == "head is not connected"
+
+
+def test_body_look_parsing():
+    from companion.cli import CommandError
+
+    assert parse_command("body figure feminine").args == ("figure", "feminine")
+    assert parse_command("body outfit dress").args == ("outfit", "dress")
+    assert parse_command("body top #1fa59a").args == ("top", "#1FA59A")
+    assert parse_command("body look reset").args == ("look", "reset")
+    assert parse_command("face lashes on").args == ("lashes", True)
+    assert parse_command("face lips #d0506a").args == ("lips", "#D0506A")
+    for bad in ("body figure robot", "body outfit cape", "body top teal", "body look", "face lashes maybe"):
+        with pytest.raises(CommandError):
+            parse_command(bad)
+
+
+async def test_body_look_reaches_the_body(server, fake_body):
+    runner = CommandRunner(server)
+    assert (await runner.run(parse_command("body figure feminine"))).startswith("ok")
+    assert (await runner.run(parse_command("body outfit dress"))).startswith("ok")
+    assert fake_body.fake.look == {"figure": "feminine", "outfit": "dress"}
+    assert (await runner.run(parse_command("body look reset"))).startswith("ok")
+    assert fake_body.fake.look == {}
+    # The face background goes to the body as well.
+    assert "body follows the face" in await runner.run(parse_command("face background #203040"))

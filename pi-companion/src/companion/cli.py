@@ -18,10 +18,13 @@ face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
                     (also: face background|eyes|pupils|features|hair-color #RRGGBB)
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
 face nose NAME      none button dot triangle round (on/off too)
-face brows on|off   eyebrows; face reset = the default look
+face brows on|off   eyebrows (also: face lashes on|off, face lips #RRGGBB)
+face reset          the default face look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
+body figure NAME    neutral masculine feminine   body outfit NAME  pants skirt dress
+body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
 latency             latency summary (p50/p95) collected so far
@@ -43,11 +46,13 @@ from dataclasses import dataclass
 
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
+    BODY_CHOICES,
     EMOTIONS,
     FACE_CHOICES,
     GESTURES,
     MsgType,
     Role,
+    body_style_fields,
     display_text_fields,
     emotion_fields,
     face_style_fields,
@@ -67,7 +72,7 @@ _NUMERIC: dict[str, tuple[int, int]] = {"look": (2, 2), "head": (2, 3)}
 # Commands without arguments.
 _PLAIN = {"status", "devices", "diag", "auto", "selftest", "latency", "help", "quit"}
 _PING_TARGETS = ("head", "body", "all")
-_BODY_SUBCOMMANDS = ("show", "clear", "status", "rotate")
+_BODY_SUBCOMMANDS = ("show", "clear", "status", "rotate", "figure", "outfit", "top", "bottom", "look")
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
@@ -151,13 +156,14 @@ _FACE_COLOR_WORDS = {
     "features": "features",
     "hair-color": "hair_color",
     "hair-colour": "hair_color",
+    "lips": "lips",
 }
 
 
 def _parse_face(raw_args: list[str]) -> Command:
     usage = (
         "face: color|background|eyes|pupils|features|hair-color #RRGGBB, shape|hair|nose NAME, "
-        "brows on|off, or reset"
+        "brows|lashes on|off, lips #RRGGBB, or reset"
     )
     if raw_args == ["reset"]:
         return Command("face", ("reset",))
@@ -170,8 +176,8 @@ def _parse_face(raw_args: list[str]) -> Command:
         except ValueError as exc:
             raise CommandError(f"face {what}: {exc}") from exc
         return Command("face", (_FACE_COLOR_WORDS[what], value.upper()))
-    if what == "brows" and value.lower() in ("on", "off"):
-        return Command("face", ("brows", value.lower() == "on"))
+    if what in ("brows", "lashes") and value.lower() in ("on", "off"):
+        return Command("face", (what, value.lower() == "on"))
     if what == "nose" and value.lower() in ("on", "off"):
         return Command("face", ("nose", "button" if value.lower() == "on" else "none"))
     if what in FACE_CHOICES:
@@ -192,6 +198,22 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if not text:
             raise CommandError("body show: expected some text")
         return Command("body", ("show", text))
+    if sub in ("figure", "outfit"):
+        if len(raw_args) != 2 or raw_args[1].lower() not in BODY_CHOICES[sub]:
+            raise CommandError(f"body {sub}: one of {' '.join(BODY_CHOICES[sub])}")
+        return Command("body", (sub, raw_args[1].lower()))
+    if sub in ("top", "bottom"):
+        if len(raw_args) != 2:
+            raise CommandError(f"body {sub}: expected #RRGGBB")
+        try:
+            body_style_fields(**{sub: raw_args[1]})
+        except ValueError as exc:
+            raise CommandError(f"body {sub}: {exc}") from exc
+        return Command("body", (sub, raw_args[1].upper()))
+    if sub == "look":
+        if raw_args[1:] != ["reset"]:
+            raise CommandError("body look: expected 'reset'")
+        return Command("body", ("look", "reset"))
     if sub == "rotate":
         if len(raw_args) != 2 or raw_args[1] not in {str(r) for r in _ROTATIONS}:
             raise CommandError("body rotate: one of 0 90 180 270 (0/180 landscape, 90/270 portrait)")
@@ -305,10 +327,11 @@ class CommandRunner:
         if server.session(Role.HEAD) is not None:
             reply = await server.request(MsgType.FACE_STYLE, **fields)
             lines.append(_ack_text(reply, "face style saved on the head"))
-        if ("face" in fields or "reset" in fields) and await server.broadcast(
+        # The body follows the skin (hands, neck, legs under a skirt) and the background.
+        if ({"face", "background", "reset"} & fields.keys()) and await server.broadcast(
             MsgType.FACE_STYLE, roles=(Role.BODY,), **fields
         ):
-            lines.append("body follows the skin colour")
+            lines.append("body follows the face")
         return "\n".join(lines) if lines else "head is not connected"
 
     async def _body(self, args: tuple[float | str, ...]) -> str:
@@ -324,6 +347,16 @@ class CommandRunner:
                 return _block("body", server.body.snapshot())
             case "rotate":
                 return await self._body_rotate(int(args[1]))
+            case "figure" | "outfit" | "top" | "bottom":
+                fields = body_style_fields(**{str(args[0]): args[1]})
+                return _ack_text(
+                    await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields), "body look saved"
+                )
+            case "look":
+                reply = await server.request(
+                    MsgType.BODY_STYLE, to=Role.BODY, **body_style_fields(reset=True)
+                )
+                return _ack_text(reply, "body look reset")
         raise CommandError(f"unhandled body command {args[0]}")
 
     async def _body_rotate(self, degrees: int) -> str:

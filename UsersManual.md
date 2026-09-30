@@ -236,9 +236,18 @@ Normal uploads do not erase NVS and preserve the factory servo calibration.
 
 **Its look:** the control panel's *Face* card picks the face shape (full screen, oval, round, square), the
 hairstyle (none, short, bangs, long, buns, spiky), the nose (button, dot, triangle, round, none), the
-colours (skin, background, hair, eyes, pupils, and brows/nose/mouth) and the eyebrows, and has presets. The
-body's hands and neck follow the skin colour. Both devices save the look. In the console: `face shape oval`,
-`face hair long`, `face color #F2C9A0`, `face hair-color #5A3825`, `face nose triangle`, `face reset`.
+colours (skin, background, hair, eyes, pupils, brows/nose/mouth, lips), eyebrows and eyelashes, and has
+presets. The body's hands and neck follow the skin colour and its background follows the face's background.
+Both devices save the look. In the console: `face shape oval`, `face hair long`, `face color #F2C9A0`,
+`face hair-color #5A3825`, `face nose triangle`, `face lashes on`, `face lips #C8506A`, `face reset`.
+
+**The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine), the outfit
+(pants, skirt, dress) and the top and bottom colours; the body saves them. In the console:
+`body figure feminine`, `body outfit dress`, `body top #1FA59A`, `body bottom #1FA59A`, `body look reset`.
+
+**Looks:** the *Looks* card sets face and body together in one click: several feminine looks with light,
+medium, tan, brown and deep skin tones, different hairstyles and hair colours, a teal scrubs outfit, and the
+classic robot (which resets both).
 
 
 The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control

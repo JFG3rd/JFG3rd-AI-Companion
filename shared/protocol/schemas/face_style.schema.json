@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stackchan:protocol:v1:face_style",
   "title": "face_style (Pi -> head, body)",
-  "description": "How the face looks. Every field is optional; only the ones present change and the device keeps the rest (saved across restarts). reset:true goes back to the defaults first. The head draws the face; the body only uses `face` as the skin colour of its hands and neck (a very dark colour keeps its light-grey robot hands). Acked when a request_id is present; anything malformed (a colour that is not #RRGGBB, an unknown shape/hair/nose, a non-boolean brows, nothing to change) is refused with invalid_fields and nothing is applied.",
+  "description": "How the face looks. Every field is optional; only the ones present change and the device keeps the rest (saved across restarts). reset:true goes back to the defaults first. The head draws the face; the body uses `face` as the skin colour of its hands, neck and bare legs (a very dark colour keeps its light-grey robot hands) and `background` as its own screen background. Acked when a request_id is present; anything malformed (a colour that is not #RRGGBB, an unknown shape/hair/nose, a non-boolean brows, nothing to change) is refused with invalid_fields and nothing is applied.",
   "allOf": [
     {
       "$ref": "urn:stackchan:protocol:v1:envelope"
@@ -75,6 +75,13 @@
       "type": "boolean"
     },
     "reset": {
+      "type": "boolean"
+    },
+    "lips": {
+      "$ref": "#/$defs/color",
+      "description": "mouth colour (default: features)"
+    },
+    "lashes": {
       "type": "boolean"
     }
   },

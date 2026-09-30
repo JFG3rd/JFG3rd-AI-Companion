@@ -206,6 +206,84 @@ const FACE_PRESETS = {
              "hair-color": "#7A2040", eyes: "#FFFFFF", pupils: "#3A1020", features: "#7A2040" },
 };
 
+// Face + body together. Named by the look, never by a nationality.
+const LOOKS = [
+  { label: "Classic robot", reset: true, face: {}, body: {} },
+  { reset: true, label: "Light skin, blonde, pink dress",
+    face: { shape: "oval", hair: "long", nose: "dot", color: "#F5D5BE", background: "#1B2433",
+            "hair-color": "#E0B860", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#6A4A3A",
+            lashes: "on", lips: "#D0506A" },
+    body: { figure: "feminine", outfit: "dress", top: "#E05A8A" } },
+  { reset: true, label: "Medium skin, black hair, scrubs",
+    face: { shape: "oval", hair: "bangs", nose: "button", color: "#D9A67A", background: "#16263A",
+            "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#4A2E22",
+            lashes: "on", lips: "#B8485A" },
+    body: { figure: "feminine", outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
+  { reset: true, label: "Tan skin, brown buns, skirt",
+    face: { shape: "round", hair: "bun", nose: "dot", color: "#B97A55", background: "#2A1C2E",
+            "hair-color": "#3A2418", eyes: "#FFFFFF", pupils: "#2A1810", features: "#3E2418",
+            lashes: "on", lips: "#A83E50" },
+    body: { figure: "feminine", outfit: "skirt", top: "#FFFFFF", bottom: "#2F6BD8" } },
+  { reset: true, label: "Deep skin, long black hair, yellow dress",
+    face: { shape: "oval", hair: "long", nose: "button", color: "#7A4A30", background: "#1E1A2E",
+            "hair-color": "#140E0C", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#2A1810",
+            lashes: "on", lips: "#8E2E42" },
+    body: { figure: "feminine", outfit: "dress", top: "#F2B632" } },
+  { reset: true, label: "Light skin, auburn bangs, purple top",
+    face: { shape: "oval", hair: "bangs", nose: "dot", color: "#F2C9A0", background: "#1B2433",
+            "hair-color": "#8A3A1E", eyes: "#FFFFFF", pupils: "#2E5A3A", features: "#5A3A28",
+            lashes: "on", lips: "#C8506A" },
+    body: { figure: "feminine", outfit: "skirt", top: "#7B4FCF", bottom: "#283593" } },
+  { reset: true, label: "Brown skin, short hair, green dress",
+    face: { shape: "round", hair: "short", nose: "triangle", color: "#A0694A", background: "#1A2A24",
+            "hair-color": "#1E1410", eyes: "#FFFFFF", pupils: "#1E1410", features: "#3A2418",
+            lashes: "on", lips: "#9E3A4A" },
+    body: { figure: "feminine", outfit: "dress", top: "#2E9E5E" } },
+  { label: "Nurse scrubs (any figure)",
+    face: {},
+    body: { outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
+];
+
+function applyLook(look) {
+  // A full look starts clean, so lips or lashes from the previous one don't linger.
+  if (look.reset) {
+    send("face reset");
+    send("body look reset");
+    $("faceLashes").checked = false;
+  }
+  for (const [what, value] of Object.entries(look.face)) {
+    send(`face ${what} ${value}`);
+    const input = document.querySelector(`input[data-face="${what}"]`);
+    if (input) input.value = String(value).toLowerCase();
+    const sel = document.querySelector(`select[data-face-choice="${what}"]`);
+    if (sel) sel.value = value;
+    if (what === "lashes") $("faceLashes").checked = value === "on";
+  }
+  for (const [what, value] of Object.entries(look.body)) {
+    send(`body ${what} ${value}`);
+    const input = document.querySelector(`input[data-body-color="${what}"]`);
+    if (input) input.value = String(value).toLowerCase();
+    const sel = document.querySelector(`select[data-body-choice="${what}"]`);
+    if (sel) sel.value = value;
+  }
+}
+
+function setupLooks() {
+  const box = $("lookButtons");
+  for (const look of LOOKS) {
+    const b = document.createElement("button");
+    b.textContent = look.label;
+    b.onclick = () => applyLook(look);
+    box.append(b);
+  }
+  document.querySelectorAll("select[data-body-choice]").forEach((sel) => {
+    sel.onchange = () => send(`body ${sel.dataset.bodyChoice} ${sel.value}`);
+  });
+  document.querySelectorAll("input[data-body-color]").forEach((input) => {
+    input.onchange = () => send(`body ${input.dataset.bodyColor} ${input.value}`);
+  });
+}
+
 function setupFace() {
   document.querySelectorAll("input[data-face]").forEach((input) => {
     input.onchange = () => send(`face ${input.dataset.face} ${input.value}`);
@@ -214,6 +292,7 @@ function setupFace() {
     sel.onchange = () => send(`face ${sel.dataset.faceChoice} ${sel.value}`);
   });
   $("faceBrows").onchange = (e) => send(`face brows ${e.target.checked ? "on" : "off"}`);
+  $("faceLashes").onchange = (e) => send(`face lashes ${e.target.checked ? "on" : "off"}`);
   document.querySelectorAll("button[data-preset]").forEach((b) => {
     b.onclick = () => {
       const preset = FACE_PRESETS[b.dataset.preset];
@@ -258,4 +337,5 @@ setupEmotions();
 setupHead();
 setupGeneric();
 setupFace();
+setupLooks();
 connect();

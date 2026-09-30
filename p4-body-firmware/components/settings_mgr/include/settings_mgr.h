@@ -12,6 +12,7 @@
  * passed through settings_mgr_sanitize() first. */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -44,6 +45,11 @@ esp_err_t settings_mgr_save_privacy(bool on);
 
 /* Skin colour (0xRRGGBB) for the hands and neck, following the head's face
  * colour (face_style). Returns false when none is stored. */
+/* Small extra values under their own keys (look, background): true when a
+ * value of exactly `len` bytes is stored. */
+bool      settings_mgr_load_blob(const char *key, void *buf, size_t len);
+esp_err_t settings_mgr_save_blob(const char *key, const void *buf, size_t len);  /* len 0 forgets it */
+
 bool      settings_mgr_load_skin(uint32_t *rgb);
 esp_err_t settings_mgr_save_skin(bool set, uint32_t rgb);  /* set = false forgets it */
 

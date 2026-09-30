@@ -171,3 +171,32 @@ esp_err_t settings_mgr_save_skin(bool set, uint32_t rgb)
     unlock();
     return err;
 }
+
+bool settings_mgr_load_blob(const char *key, void *buf, size_t len)
+{
+    bool ok = false;
+    lock();
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        size_t n = len;
+        ok = nvs_get_blob(h, key, buf, &n) == ESP_OK && n == len;
+        nvs_close(h);
+    }
+    unlock();
+    return ok;
+}
+
+esp_err_t settings_mgr_save_blob(const char *key, const void *buf, size_t len)
+{
+    lock();
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = len ? nvs_set_blob(h, key, buf, len) : nvs_erase_key(h, key);
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+        if (err == ESP_OK) err = nvs_commit(h);
+        nvs_close(h);
+    }
+    unlock();
+    return err;
+}

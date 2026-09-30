@@ -155,6 +155,12 @@ private:
     bool _card_full  = false;                  // the shown card needed the whole screen
     uint32_t _skin   = BodyView::kRobotSkin;   // hands and neck (face_style "face")
     bool _skin_dirty = false;
+    BodyLook _look;                            // body_style: figure, outfit, colours
+    bool _look_dirty = false;                  // rebuild the figure
+    uint32_t _background = kDefaultBackground; // face_style "background": the screen behind the body
+    bool _background_dirty = false;
+    bool _ui_events_added = false;
+    static constexpr uint32_t kDefaultBackground = 0x0E1216;
     body::LinkState _link_state = body::LinkState::Offline;
     char _net_line[96] = "";
     body::LinkState _led_state  = body::LinkState::Offline;

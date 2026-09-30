@@ -55,6 +55,7 @@ class FakeBody(FakeDevice):
         self.emotion = "neutral"
         self.gestures: list[str] = []  # gestures played, oldest first
         self.skin: str | None = None  # face_style "face": hands and neck
+        self.look: dict[str, str] = {}  # body_style fields received
         self.intensity = 0.5
         self.card: dict[str, Any] | None = None
         self._card_until: float | None = None
@@ -128,6 +129,10 @@ class FakeBody(FakeDevice):
                     self.skin = None
                 if "face" in msg:
                     self.skin = str(msg["face"])
+                await self._ack(msg, True)
+            case MsgType.BODY_STYLE:
+                self.look = {} if msg.get("reset") else self.look
+                self.look.update({k: msg[k] for k in ("figure", "outfit", "top", "bottom") if k in msg})
                 await self._ack(msg, True)
             case MsgType.GESTURE:
                 if msg.get("name") not in GESTURES:

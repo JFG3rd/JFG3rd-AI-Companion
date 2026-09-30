@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:body_style",
+  "title": "body_style (Pi -> body)",
+  "description": "The body display's figure and clothes. Every field is optional; only the ones present change, the body keeps the rest (saved across restarts); reset:true goes back to the defaults first. Acked; anything malformed gets invalid_fields and nothing is applied.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "const": "body_style"
+    },
+    "figure": {
+      "enum": [
+        "neutral",
+        "masculine",
+        "feminine"
+      ]
+    },
+    "outfit": {
+      "enum": [
+        "pants",
+        "skirt",
+        "dress"
+      ]
+    },
+    "top": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "shirt, or the whole dress"
+    },
+    "bottom": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "pants or skirt"
+    },
+    "reset": {
+      "type": "boolean"
+    }
+  }
+}

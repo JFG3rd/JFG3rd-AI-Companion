@@ -18,7 +18,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"look", InType::Look},          {"head", InType::Head},         {"auto", InType::Auto},
     {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
-    {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle},
+    {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},    {"mouth", InType::Reserved},
 };
@@ -142,6 +142,8 @@ const char* toString(InType t)
             return "gesture";
         case InType::FaceStyle:
             return "face_style";
+        case InType::BodyStyle:
+            return "body_style";
         case InType::DisplayShow:
             return "display_show";
         case InType::DisplayClear:
@@ -368,7 +370,8 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
                                  {"eyes", &out.has_eyes, &out.eyes},
                                  {"pupils", &out.has_pupils, &out.pupils},
                                  {"features", &out.has_features, &out.features},
-                                 {"hair_color", &out.has_hair_color, &out.hair_color}};
+                                 {"hair_color", &out.has_hair_color, &out.hair_color},
+                                 {"lips", &out.has_lips, &out.lips}};
     bool any = false;
     for (const ColorField& f : colors) {
         JsonVariantConst v = obj[f.key];
@@ -408,6 +411,66 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
         out.has_brows = true;
         out.brows     = brows.as<bool>();
         any           = true;
+    }
+    JsonVariantConst lashes = obj["lashes"];
+    if (!lashes.isNull()) {
+        if (!lashes.is<bool>()) return false;
+        out.has_lashes = true;
+        out.lashes     = lashes.as<bool>();
+        any            = true;
+    }
+    JsonVariantConst r = obj["reset"];
+    if (!r.isNull()) {
+        if (!r.is<bool>()) return false;
+        out.reset = r.as<bool>();
+        any       = any || out.reset;
+    }
+    return any;
+}
+
+namespace {
+constexpr const char* kFigureNames[] = {"neutral", "masculine", "feminine"};
+constexpr const char* kOutfitNames[] = {"pants", "skirt", "dress"};
+}  // namespace
+
+bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
+{
+    out = BodyStyleUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    if (type == nullptr || std::strcmp(type, "body_style") != 0) {
+        return false;
+    }
+    bool any    = false;
+    uint8_t idx = 0;
+    if (!obj["figure"].isNull()) {
+        if (!nameIndex(obj["figure"], kFigureNames, idx)) return false;
+        out.has_figure = true;
+        out.figure     = static_cast<Figure>(idx);
+        any            = true;
+    }
+    if (!obj["outfit"].isNull()) {
+        if (!nameIndex(obj["outfit"], kOutfitNames, idx)) return false;
+        out.has_outfit = true;
+        out.outfit     = static_cast<Outfit>(idx);
+        any            = true;
+    }
+    struct ColorField {
+        const char* key;
+        bool* has;
+        uint32_t* value;
+    };
+    const ColorField colors[] = {{"top", &out.has_top, &out.top}, {"bottom", &out.has_bottom, &out.bottom}};
+    for (const ColorField& f : colors) {
+        JsonVariantConst v = obj[f.key];
+        if (v.isNull()) continue;
+        if (!v.is<const char*>() || !parseHexColor(v.as<const char*>(), *f.value)) return false;
+        *f.has = true;
+        any    = true;
     }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {

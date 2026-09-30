@@ -31,6 +31,9 @@ struct FaceStyle {
     HairStyle hair      = HairStyle::None;
     NoseShape nose      = NoseShape::Button;
     bool brows          = true;
+    bool lashes         = false;
+    bool lips_set       = false;     // false: the mouth uses `features`
+    uint32_t lips       = 0xFFFFFF;
 };
 
 class FaceEngine {
@@ -60,7 +63,7 @@ private:
     FaceStyle _style;
     // _style in RGB565 for drawing.
     uint16_t _c_face = 0, _c_eyes = 0xFFFF, _c_pupils = 0, _c_features = 0xFFFF;
-    uint16_t _c_background = 0, _c_hair = 0, _c_hair_edge = 0;
+    uint16_t _c_background = 0, _c_hair = 0, _c_hair_edge = 0, _c_lips = 0xFFFF;
     bool _style_changed = true;
     bool _ok = false;
     int32_t _key[16] = {};

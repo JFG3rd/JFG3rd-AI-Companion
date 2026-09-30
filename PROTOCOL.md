@@ -278,18 +278,20 @@ is present: `ok:false, error:"busy"` when the head cannot play it now (self-test
 ## Pi → head
 
 ### `face_style`
-How the face looks. Sent to the head (acked) and, when it carries `face` or `reset`, also to the body, whose
-hands and neck follow the skin colour (a very dark colour keeps its light-grey robot hands). Every field is
+How the face looks. Sent to the head (acked) and, when it carries `face`, `background` or `reset`, also to
+the body: its hands, neck (and legs under a skirt or dress) follow the skin colour (a very dark colour keeps
+its light-grey robot hands), and its screen background follows `background`. Every field is
 optional; only the ones present change, each device keeps the rest and saves it across restarts. `reset: true`
 returns to the default look first. Anything malformed gets `invalid_fields` and nothing is applied.
 - Colours `"#RRGGBB"`: `face` (the skin; the whole screen with shape `full`), `background` (around a shaped
-  face), `eyes`, `pupils`, `features` (brows, nose, mouth), `hair_color`.
+  face), `eyes`, `pupils`, `features` (brows, nose, mouth), `hair_color`, `lips` (the mouth in its own
+  colour, drawn a little fuller).
 - `shape`: `full`, `oval`, `round`, `square`. `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
   `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round` (`true`/`false` = button/none).
-- `brows`: `true`/`false`.
+- `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
 
-Console: `face color|background|eyes|pupils|features|hair-color #RRGGBB`, `face shape|hair|nose NAME`,
-`face brows on|off`, `face reset`. The control panel has pickers and presets; voice will send the same message.
+Console: `face color|background|eyes|pupils|features|hair-color|lips #RRGGBB`, `face shape|hair|nose NAME`,
+`face brows|lashes on|off`, `face reset`. The control panel has pickers and presets; voice will send the same message.
 
 ```json
 {"v":1,"type":"face_style","seq":60,"t_ms":95000,"request_id":"pi-21","face":"#F2C9A0","background":"#1B2433",
@@ -297,6 +299,21 @@ Console: `face color|background|eyes|pupils|features|hair-color #RRGGBB`, `face 
 ```
 
 ## Pi → body
+
+### `body_style`
+The body figure and its clothes. Acked; every field optional, only the ones present change, saved in the
+body's NVS. `reset: true` returns to the default look first. Anything malformed gets `invalid_fields`.
+- `figure`: `neutral`, `masculine` (broad waist, narrow hips), `feminine` (narrow waist, wider hips).
+- `outfit`: `pants`, `skirt` (legs in skin colour below the hem), `dress` (top and skirt in the `top` colour).
+- `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
+
+Console: `body figure|outfit NAME`, `body top|bottom #RRGGBB`, `body look reset`. The control panel has
+selectors and combined face + body looks.
+
+```json
+{"v":1,"type":"body_style","seq":61,"t_ms":95500,"request_id":"pi-22","figure":"feminine","outfit":"skirt",
+ "top":"#FFFFFF","bottom":"#2F6BD8"}
+```
 
 ### `display_show`
 Show an information card; the body returns to its animation when the card is cleared or expires. Acked.

@@ -42,7 +42,8 @@ enum class InType : uint8_t {
     GetDiag,
     Emotion,       // every device
     Gesture,       // every device: an expressive movement (e.g. "tantrum"), played on top of the emotion
-    FaceStyle,     // head: colours and features of the face; read with parseFaceStyle()
+    FaceStyle,     // head (and body: skin colour): the face's look; read with parseFaceStyle()
+    BodyStyle,     // body: figure, outfit and its colours; read with parseBodyStyle()
     DisplayShow,   // body only; the card itself is read with parseDisplayCard()
     DisplayClear,  // body only
 };
@@ -138,12 +139,27 @@ struct FaceStyleUpdate {
     bool has_hair       = false;  HairStyle hair      = HairStyle::None;
     bool has_brows      = false;  bool brows          = true;
     bool has_nose       = false;  NoseShape nose      = NoseShape::Button;
+    bool has_lashes     = false;  bool lashes         = false;
+    bool has_lips       = false;  uint32_t lips       = 0;  // mouth colour
     bool reset          = false;  // back to the defaults first, then apply the rest
 };
 // False (ack "invalid_fields") for anything malformed: a colour that is not
 // "#RRGGBB", an unknown shape/hair/nose name, a non-boolean brows, or no field
 // at all. Nothing is applied then. `nose` also accepts true (button) / false (none).
 bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out);
+// body_style: the body display's figure and clothes. Optional fields as above.
+enum class Figure : uint8_t { Neutral, Masculine, Feminine };
+enum class Outfit : uint8_t { Pants, Skirt, Dress };
+
+struct BodyStyleUpdate {
+    bool has_figure = false;  Figure figure = Figure::Neutral;
+    bool has_outfit = false;  Outfit outfit = Outfit::Pants;
+    bool has_top    = false;  uint32_t top    = 0;  // shirt / top of the dress
+    bool has_bottom = false;  uint32_t bottom = 0;  // pants / skirt (a dress uses `top`)
+    bool reset      = false;
+};
+bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out);
+
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);
 // Ack error string for a failed parseDisplayCard(), or nullptr for Ok.

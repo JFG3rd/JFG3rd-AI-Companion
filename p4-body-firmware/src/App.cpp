@@ -34,6 +34,8 @@ const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "ge
 
 // body::Mood and body::Region mirror the protocol enums (also checked by the native tests).
 static_assert(static_cast<int>(body::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
+static_assert(static_cast<int>(Figure::Feminine) == static_cast<int>(proto::Figure::Feminine), "figures");
+static_assert(static_cast<int>(Outfit::Dress) == static_cast<int>(proto::Outfit::Dress), "outfits");
 static_assert(static_cast<int>(body::Region::None) == static_cast<int>(proto::TouchRegion::None), "region order");
 
 const char* moodName(body::Mood m) { return proto::toString(static_cast<proto::Emotion>(m)); }
@@ -116,8 +118,15 @@ void App::initSettings()
     _privacy = settings_mgr_load_privacy();
     uint32_t skin = 0;
     if (settings_mgr_load_skin(&skin)) {
-        _skin       = skin;
-        _skin_dirty = true;
+        _skin = skin;  // applied when the UI is built
+    }
+    BodyLook look;
+    if (settings_mgr_load_blob("look", &look, sizeof(look))) {
+        _look = look;
+    }
+    uint32_t bg = 0;
+    if (settings_mgr_load_blob("bg", &bg, sizeof(bg))) {
+        _background = bg;
     }
     if (_privacy) {
         ESP_LOGI(TAG, "privacy is ON (restored)");
@@ -162,17 +171,23 @@ void App::buildUi()
     ESP_LOGI(TAG, "layout %ldx%ld (%s)", static_cast<long>(w), static_cast<long>(h),
              _layout.portrait ? "portrait" : "landscape");
 
+    // Also called again to rebuild the figure after a look change.
     lv_obj_t* screen = lv_screen_active();
     lv_obj_clean(screen);
-    lv_obj_set_style_bg_color(screen, lv_color_hex(0x0E1216), 0);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(_background), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);  // swipes are gestures, not scrolls
 
-    _body_view.create(screen, _layout);
+    _body_view.create(screen, _layout, _look, _skin);
     _card_view.create(screen);
     _overlay.create(screen, _layout);
     _body_view.update(_model.pose());
+    _card_dirty = true;  // show a card that was up before the rebuild
 
+    if (_ui_events_added) {
+        return;  // the screen and the display keep their event callbacks
+    }
+    _ui_events_added = true;
     // All touches land on the screen (the body parts are not clickable) and
     // are hit-tested against the layout.
     lv_obj_add_event_cb(screen, onScreenEvent, LV_EVENT_SHORT_CLICKED, this);
@@ -416,6 +431,33 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 settings_mgr_save_skin(u.has_face, u.face);
                 ESP_LOGI(TAG, "skin #%06lx", static_cast<unsigned long>(_skin));
             }
+            // The face's background continues behind the body.
+            if (u.has_background || u.reset) {
+                _background       = u.has_background ? u.background : kDefaultBackground;
+                _background_dirty = true;
+                settings_mgr_save_blob("bg", &_background, u.has_background ? sizeof(_background) : 0);
+                ESP_LOGI(TAG, "background #%06lx", static_cast<unsigned long>(_background));
+            }
+            sendAck(in, true, nullptr, now);
+            break;
+        }
+        case InType::BodyStyle: {
+            proto::BodyStyleUpdate u;
+            if (!proto::parseBodyStyle(_rx, len, u)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            BodyLook look = u.reset ? BodyLook{} : _look;
+            if (u.has_figure) look.figure = static_cast<Figure>(u.figure);
+            if (u.has_outfit) look.outfit = static_cast<Outfit>(u.outfit);
+            if (u.has_top) look.top = u.top;
+            if (u.has_bottom) look.bottom = u.bottom;
+            _look       = look;
+            _look_dirty = true;
+            settings_mgr_save_blob("look", &_look, sizeof(_look));
+            ESP_LOGI(TAG, "look: figure %d outfit %d top #%06lx bottom #%06lx", static_cast<int>(look.figure),
+                     static_cast<int>(look.outfit), static_cast<unsigned long>(look.top),
+                     static_cast<unsigned long>(look.bottom));
             sendAck(in, true, nullptr, now);
             break;
         }
@@ -520,9 +562,17 @@ void App::render(uint32_t now)
     if (!_display_ok || !lvgl_port_lock(config::LVGL_LOCK_TIMEOUT_MS)) {
         return;  // LVGL busy: skip this frame, never wait
     }
+    if (_look_dirty) {
+        _look_dirty = _skin_dirty = false;
+        buildUi();  // a new figure or outfit: rebuild (skin included)
+    }
     if (_skin_dirty) {
         _skin_dirty = false;
         _body_view.setSkin(_skin);
+    }
+    if (_background_dirty) {
+        _background_dirty = false;
+        lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(_background), 0);
     }
     _body_view.update(_model.pose());
     if (_card_dirty) {

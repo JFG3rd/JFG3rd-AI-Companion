@@ -14,6 +14,7 @@ from companion.stackchan.protocol import (
     Encoder,
     MsgType,
     Role,
+    body_style_fields,
     display_text_fields,
     emotion_fields,
     face_style_fields,
@@ -64,6 +65,10 @@ def test_pi_commands_validate():
         enc.encode(MsgType.GESTURE, request_id="pi-9", **gesture_fields("tantrum", 1.0)),
         enc.encode(MsgType.FACE_STYLE, request_id="pi-10", **face_style_fields(face="#F2C9A0", nose="none")),
         enc.encode(MsgType.FACE_STYLE, request_id="pi-11", **face_style_fields(reset=True)),
+        enc.encode(MsgType.FACE_STYLE, request_id="pi-12", **face_style_fields(lashes=True, lips="#D0506A")),
+        enc.encode(
+            MsgType.BODY_STYLE, request_id="pi-13", **body_style_fields(figure="feminine", outfit="skirt")
+        ),
         enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-6", **display_text_fields("hi", "Title", 30, "c1")),
         enc.encode(MsgType.DISPLAY_SHOW, request_id="pi-7", **display_text_fields("ä" * 240)),
         enc.encode(MsgType.DISPLAY_CLEAR, request_id="pi-8", id="c1"),

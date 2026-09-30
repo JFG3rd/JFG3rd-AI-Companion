@@ -81,6 +81,7 @@ void FaceEngine::setStyle(const FaceStyle& st)
     _c_background  = to565(st.background);
     _c_hair        = to565(st.hair_color);
     _c_hair_edge   = to565(darker(st.hair_color));
+    _c_lips        = to565(st.lips_set ? st.lips : st.features);
     _style_changed = true;
 }
 
@@ -181,6 +182,16 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
         const int dr = static_cast<int>(inner_right ? drop_inner : drop_outer);
         _canvas.fillTriangle(xl, top - 2, xr, top - 2, xl, top + dl, _c_face);
         _canvas.fillTriangle(xr, top - 2, xr, top + dr, xl, top + dl, _c_face);
+    }
+
+    // Eyelashes: three short strokes at the upper outer corner.
+    if (_style.lashes) {
+        const float dir = inner_right ? -1.0f : 1.0f;  // outward, away from the nose
+        for (int k = 0; k < 3; ++k) {
+            const float bx = cx + dir * (w / 2.0f - 6.0f - k * 9.0f);
+            const float by = top + (k == 0 ? 7.0f : (k == 1 ? 2.0f : 0.0f));
+            _canvas.drawWideLine(bx, by, bx + dir * (9.0f - k), by - 9.0f + k, 2.5f, _c_features);
+        }
     }
 
     // Lower lid: rises with the squint; near 1 the eye becomes a happy arc.
@@ -288,7 +299,7 @@ void FaceEngine::drawMouth(const face::FaceParams& p)
         const int rx = static_cast<int>(w * 0.30f);
         const int ry = static_cast<int>(4 + p.mouth_open * 18.0f);
         const int oy = kMouthY + 4 + static_cast<int>(s * 4.0f) + ry / 2;
-        _canvas.fillEllipse(kMouthX, oy, rx, ry, _c_features);
+        _canvas.fillEllipse(kMouthX, oy, rx, ry, _c_lips);
         _canvas.fillEllipse(kMouthX, oy, std::max(1, rx - 3), std::max(1, ry - 3), kMouthIn);
     }
     // Lip line: a parabola; smile > 0 lifts the corners, < 0 drops them.
@@ -299,7 +310,7 @@ void FaceEngine::drawMouth(const face::FaceParams& p)
         const float x = kMouthX + u * w / 2.0f;
         const float y = kMouthY + s * 14.0f * (1.0f - u * u) - s * 6.0f;
         if (i > 0) {
-            _canvas.drawWideLine(prev_x, prev_y, x, y, 3.0f, _c_features);
+            _canvas.drawWideLine(prev_x, prev_y, x, y, _style.lips_set ? 4.0f : 3.0f, _c_lips);
         }
         prev_x = x;
         prev_y = y;
