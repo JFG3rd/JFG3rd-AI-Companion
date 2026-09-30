@@ -31,14 +31,49 @@ repository.
 
 | Device | Address | Purpose |
 |---|---|---|
-| StackChan | `<stackchan-ip>` | Firmware, portal, WebSocket client |
-| Raspberry Pi | `<pi-ip>` | Companion WebSocket server |
+| StackChan (head) | `<stackchan-ip>` | Firmware, status portal, WebSocket client |
+| Body display (ESP32-P4X) | `<body-ip>`, or `stackchan-body-xxxx.local` | Firmware, device console, WebSocket client, radar bridge |
+| Raspberry Pi | `<pi-ip>` | Companion: device server (port 8765) and control panel (port 8080) |
 | Pi home network | `<home-network>` | Pi internet access |
 | Pi home gateway | `<home-gateway>` | Internet default route |
 
-The StackChan and Pi must be able to reach each other on the private device
-LAN. The Pi's default route should remain on its normal home network unless the
-network is deliberately reconfigured.
+The head, the body and the Pi must be able to reach each other on the private
+device LAN. The Pi's default route should remain on its normal home network
+unless the network is deliberately reconfigured.
+
+**Where to find the addresses:** the head's status screen (tap its face) and
+the body's status bar show their IPs; the body also answers as
+`stackchan-body-xxxx.local` (the name is in its boot log and on its console
+page). The Pi address is the one you gave it on the device LAN.
+
+**Which companion the devices use:** both connect to
+`ws://<pi-ip>:8765/stackchan`. The head takes the address from `PI_HOST` /
+`PI_PORT` in `stackchan-firmware/include/secrets.h` (reflash to change it);
+the body from its device console (*Pi host*, applied at once). During
+development the companion may run on a laptop instead of the Pi; then that
+laptop's address goes in both places.
+
+## Web Pages and Network Ports
+
+Every page is local-network only; nothing is on the internet.
+
+| Page | Address | Runs on | Login | What it is for |
+|---|---|---|---|---|
+| **Control panel** | `http://<pi-ip>:8080/` | the Pi (companion) | any user name + the panel password (see [Control Panel](#control-panel)) | Emotions, gestures, head (sliders, gaze pad, self-test), face look, body cards and orientation, live state, radar plot, console |
+| **Body device console** | `http://stackchan-body-xxxx.local/` or `http://<body-ip>/` | the body display | none | Status (network, Pi link, emotion, fps, radar bridge, memory), Pi host and port, orientation, brightness, status bar, restart |
+| **Body Wi-Fi setup** | `http://<body-ip>/wifi-setup.html`; in setup mode `http://192.168.4.1/` on the body's own network `StackChan-Body-XXXX` | the body display | setup mode: the Wi-Fi password shown on the body's screen | Join a network (up to 8 remembered), access-point mode, per-network static IP |
+| **Head status portal** | `http://<stackchan-ip>/` | the head | none | Read-only: firmware, Wi-Fi, IP, RSSI, Pi link |
+
+Machine interfaces (for tools and scripts, not browsers):
+
+| Interface | Address | Used by |
+|---|---|---|
+| Device link | `ws://<pi-ip>:8765/stackchan` | Head and body connect here (protocol v1, [PROTOCOL.md](PROTOCOL.md)) |
+| Control panel channel | `ws://<pi-ip>:8080/ws?token=…` | The control panel page (session token from the page) |
+| Body console API | `http://<body-ip>/api/status`, `GET/PUT /api/settings`, `/api/network`, `POST /reboot` | The console page; the companion's `body rotate` |
+| Head status API | `http://<stackchan-ip>/api/status` | The head portal page |
+| Radar link | UDP broadcast to port 8766 (head → body), UDP to port 8767 (body → head) | Radar frames from the body to the head ([PROTOCOL.md](PROTOCOL.md#device-to-device-radar-link-udp-not-the-pi)) |
+| Head OTA | TCP port 3232 on `<stackchan-ip>` | `pio run -e cores3_ota -t upload` (password `OTA_PASSWORD` in `secrets.h`) |
 
 ## First-Time Pi Setup
 

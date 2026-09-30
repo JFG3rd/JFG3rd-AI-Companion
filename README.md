@@ -159,6 +159,15 @@ body show Hello!       text card on the body display
 body clear | status    remove the card | body details (screen, privacy, keys)
 ```
 
+### Web pages
+
+All local-network only; the full list with ports and logins is in
+[UsersManual.md](UsersManual.md#web-pages-and-network-ports):
+- **Control panel** `http://<pi-ip>:8080/` (password protected): drive and style the robot.
+- **Body device console** `http://stackchan-body-xxxx.local/`: the body's status and settings.
+- **Body Wi-Fi setup** `http://192.168.4.1/` on the body's own network during first setup.
+- **Head status portal** `http://<stackchan-ip>/`: read-only.
+
 ### Control panel
 
 With `companion` running, open `http://<pi-ip>:8080/` in a browser (any user name; the password is
