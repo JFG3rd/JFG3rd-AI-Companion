@@ -49,11 +49,24 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_scrollable(_bar, false);
 
     _left = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
-    lv_obj_set_width(_left, l.status.w * 55 / 100);
+    lv_obj_set_width(_left, (l.status.w - body::kMenuButtonW) * 55 / 100);
     lv_label_set_long_mode(_left, LV_LABEL_LONG_DOT);
     lv_obj_align(_left, LV_ALIGN_LEFT_MID, 0, 0);
     _right = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
-    lv_obj_align(_right, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_align(_right, LV_ALIGN_RIGHT_MID, -(body::kMenuButtonW - 4), 0);
+
+    // The Menu button (a tap is hit-tested by the app with body::menuHit()).
+    lv_obj_t* menu = lv_obj_create(screen);
+    lv_obj_remove_style_all(menu);
+    lv_obj_set_pos(menu, l.menu_button.x, l.menu_button.y);
+    lv_obj_set_size(menu, l.menu_button.w, l.menu_button.h);
+    lv_obj_set_style_bg_opa(menu, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(menu, lv_color_hex(0x2B5C99), 0);
+    lv_obj_set_clickable(menu, false);
+    lv_obj_set_scrollable(menu, false);
+    lv_obj_t* menu_label = makeLabel(menu, &lv_font_montserrat_16, 0xFFFFFF);
+    lv_label_set_text(menu_label, LV_SYMBOL_LIST "  Menu");
+    lv_obj_center(menu_label);
 
     // Setup panel: where the card goes, since no card can arrive without the Pi.
     _setup = lv_obj_create(screen);

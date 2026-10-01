@@ -39,6 +39,7 @@ struct BodyLayout {
     int32_t height  = 0;
     bool portrait   = false;
     Rect status;           // bottom bar (StatusOverlay)
+    Rect menu_button;      // "Menu" at the right end of the status bar: opens the body's own menu
     Rect body_area;        // where the figure lives
     Rect neck;             // on top of the torso, touching the top edge: the head sits here
     Rect torso;            // shirt + hips, at rest (no breathing)
@@ -79,6 +80,12 @@ constexpr int32_t kPromptButtonsHeight = kPromptButtonH + 2 * kPromptPad;
 int promptButtons(const Rect& card, int n, Rect out[kMaxPromptButtons]);
 // Index of the button at (x, y), or -1.
 int promptButtonAt(const Rect& card, int n, int32_t x, int32_t y);
+
+// Whether a tap opens the menu: the Menu button, with slack above it (the bar
+// is thin; fingers land a little high).
+constexpr int32_t kMenuButtonW    = 150;
+constexpr int32_t kMenuHitSlackUp = 40;
+bool menuHit(const BodyLayout& l, int32_t x, int32_t y);
 
 // Where an arm's hand is for a given angle (0 = straight down, 90 = outward).
 // left = the screen-left arm, which swings toward smaller x.

@@ -534,8 +534,9 @@ void App::pollInput(uint32_t now)
             if (gesture == proto::TouchGesture::Tap && handlePromptTap(ev.x, ev.y, now)) {
                 continue;  // a prompt button: card_action instead of a touch
             }
-            if (gesture == proto::TouchGesture::LongPress && _layout.status.contains(ev.x, ev.y)) {
-                openMenu(now);  // long press on the status bar: the body's own menu
+            if ((gesture == proto::TouchGesture::Tap && body::menuHit(_layout, ev.x, ev.y)) ||
+                (gesture == proto::TouchGesture::LongPress && _layout.status.contains(ev.x, ev.y))) {
+                openMenu(now);  // the Menu button, or a long press anywhere on the status bar
                 continue;
             }
             const body::Rect* card = !_card.visible() ? nullptr : _card_full ? &_layout.card_full : &_layout.card;

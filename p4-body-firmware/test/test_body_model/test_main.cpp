@@ -445,6 +445,19 @@ void test_prompt_buttons_fill_the_bottom_and_hit_test()
     }
 }
 
+void test_menu_button_sits_in_the_status_bar()
+{
+    for (int32_t w : {1024, 600}) {
+        const body::BodyLayout l = body::makeLayout(w, w == 1024 ? 600 : 1024);
+        const body::Rect& m      = l.menu_button;
+        TEST_ASSERT_TRUE(m.x >= l.status.x && m.right() == l.status.right() && m.y == l.status.y);
+        TEST_ASSERT_TRUE(body::menuHit(l, m.x + m.w / 2, m.y + m.h / 2));
+        TEST_ASSERT_TRUE(body::menuHit(l, m.x + 5, m.y - 20));   // a little high still counts
+        TEST_ASSERT_FALSE(body::menuHit(l, m.x - 5, m.y + 5));   // the rest of the bar does not
+        TEST_ASSERT_FALSE(body::menuHit(l, l.heart_center.x, l.heart_center.y));
+    }
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -478,5 +491,6 @@ int main(int, char**)
     RUN_TEST(test_card_long_id_is_truncated);
     RUN_TEST(test_led_colors);
     RUN_TEST(test_prompt_buttons_fill_the_bottom_and_hit_test);
+    RUN_TEST(test_menu_button_sits_in_the_status_bar);
     return UNITY_END();
 }
