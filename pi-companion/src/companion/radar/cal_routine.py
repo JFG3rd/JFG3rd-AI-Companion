@@ -32,6 +32,7 @@ MENU_CARD_ID = "body-menu"  # the body's own menu (a local prompt)
 START_ACTION = "radar_cal_start"
 DEFAULT_DISTANCE_MM = 1500
 CAPTURE_S = 2.5
+SETTLE_S = 5  # after Ready: time to walk from the body's screen (or the phone) to the spot
 POLL_S = 0.05
 
 _STEPS = ("front", "right", "left")
@@ -64,9 +65,16 @@ class _Run:
 
 
 class RadarCalRoutine:
-    def __init__(self, server: DeviceServer, capture_s: float = CAPTURE_S, poll_s: float = POLL_S) -> None:
+    def __init__(
+        self,
+        server: DeviceServer,
+        capture_s: float = CAPTURE_S,
+        poll_s: float = POLL_S,
+        settle_s: int = SETTLE_S,
+    ) -> None:
         self._server = server
         self._capture_s = capture_s
+        self._settle_s = settle_s
         self._poll_s = poll_s
         self._run: _Run | None = None
         self._task: asyncio.Task[None] | None = None
@@ -175,7 +183,7 @@ class RadarCalRoutine:
                         run.busy = True
                         run.error = None
                         await self._prompt(
-                            f"Measuring {run.step} spot... hold still.", [("cancel", "Cancel")]
+                            self._countdown_text(run.step, self._settle_s), [("cancel", "Cancel")]
                         )
                         self._task = asyncio.create_task(self._measure(run.step))
                         return run.text
@@ -201,9 +209,21 @@ class RadarCalRoutine:
         return "radar calibration saved on the head" if reply.get("ok") else f"refused: {reply.get('error')}"
 
     # ------------------------------------------------------------------ steps
+    @staticmethod
+    def _countdown_text(step: str, seconds: int) -> str:
+        return f"Go to the {step} spot now. Measuring in {seconds} s; then hold still."
+
     async def _measure(self, step: str) -> None:
         run = self._run
         assert run is not None
+        # Count down so the person can walk from the screen to the spot, then measure.
+        for left in range(self._settle_s - 1, -1, -1):
+            await asyncio.sleep(1.0)
+            async with self._lock:
+                text = (
+                    self._countdown_text(step, left) if left else f"Measuring the {step} spot... hold still."
+                )
+                await self._prompt(text, [("cancel", "Cancel")])
         try:
             point = capture_point(await self._collect())
         except CalibrationError as exc:

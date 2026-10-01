@@ -35,7 +35,9 @@ async def measure(routine: RadarCalRoutine, head, spot: tuple[int, int], via) ->
 
 
 async def test_routine_from_the_console_recovers_the_mounting(server, crooked):
-    runner = CommandRunner(server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6))
+    runner = CommandRunner(
+        server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6, settle_s=0)
+    )
     routine = runner.radar_cal
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
 
@@ -65,7 +67,7 @@ async def test_routine_from_the_console_recovers_the_mounting(server, crooked):
 
 
 async def test_routine_from_the_body_prompts_and_taps(server, crooked, fake_body):
-    routine = RadarCalRoutine(server, capture_s=0.6)
+    routine = RadarCalRoutine(server, capture_s=0.6, settle_s=0)
     server.on_card_action = routine.on_card_action
     body = fake_body.fake
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
@@ -93,7 +95,9 @@ async def test_routine_from_the_body_prompts_and_taps(server, crooked, fake_body
 
 
 async def test_routine_refuses_two_people_and_cancel_changes_nothing(server, fake):
-    runner = CommandRunner(server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6))
+    runner = CommandRunner(
+        server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6, settle_s=0)
+    )
     fake.fake.scenario = "walk"
     fake.fake.presence_hz = (20.0, 20.0)
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
@@ -135,3 +139,14 @@ async def test_typed_values_and_reset(server, fake):
     assert fake.fake.radar_cal.x_sign == -1 and fake.fake.radar_cal.offset_x_mm == -150
     assert "reset" in await runner.run(parse_command("radar cal reset"))
     assert fake.fake.radar_cal is None
+
+
+async def test_countdown_before_measuring(server, crooked):
+    routine = RadarCalRoutine(server, capture_s=0.6, settle_s=2)
+    await until(lambda: server.state.last_state.get("radar_cal") is not None)
+    await routine.start(1500)
+    await routine.action("next")
+    s = routine.status()
+    assert s["busy"] and "Measuring in 2 s" in s["text"]
+    await until(lambda: "Measuring in 1 s" in routine.status()["text"])
+    await until(lambda: routine.status()["step"] == "right", timeout=6)
