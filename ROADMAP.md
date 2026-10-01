@@ -19,7 +19,7 @@ on real hardware.
 - [x] Pi backend: WebSocket server, telemetry, CLI (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`)
 - [x] Latency instrumentation (JSONL, p50/p95), link RTT live
 - [x] Simulated StackChan for development without hardware
-- [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit. Steps 1–6, 9 and 14 done; step 8 (PORT.C power) not needed while the radar sits on the body display. Step 10 (radar geometry) done 2026-10-01 by the calibration. Open: 7 ownership and self-test (not yet checked on the unit), 11 three targets, 12 diagnostics under load, 13 link resilience with the head, 15 battery current
+- [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit. Steps 1–6, 9 and 14 done; step 8 (PORT.C power) not needed while the radar sits on the body display. Steps 7, 10, 12 and 13 done 2026-10-01. Open: 11 (2–3 people in front of the robot) and 15 (battery current)
 - [x] Servo safety at boot and head direction signs verified (2026-09-25)
 - [x] Head OTA verified over Wi-Fi
 - [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified (on the real Pi again 2026-09-30, by its mDNS name)
