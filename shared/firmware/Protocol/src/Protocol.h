@@ -286,6 +286,7 @@ struct BodyStateReport {
     int32_t wifi_rssi      = 0;        // sent only with BodyNet::Wifi
     const char* ip         = nullptr;  // nullptr or "" leaves it out
     uint32_t touches       = 0;
+    const char* reset_reason = nullptr;  // why the board last started (nullptr leaves it out)
     LinkDiagReport link;
 };
 

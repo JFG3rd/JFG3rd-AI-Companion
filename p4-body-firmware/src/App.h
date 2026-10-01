@@ -68,6 +68,7 @@ private:
         uint32_t free_heap = 0;
         uint32_t free_psram = 0;
         uint32_t uptime_ms = 0;
+        const char* reset_reason = "unknown";
         PiLinkStatus link;
     };
 
@@ -163,6 +164,7 @@ private:
     uint32_t _background = kDefaultBackground; // face_style "background": the screen behind the body
     bool _background_dirty = false;
     bool _ui_events_added = false;
+    const char* _reset_reason = "unknown";     // why the board last started (body_state, console)
     static constexpr uint32_t kDefaultBackground = 0x0E1216;
     body::LinkState _link_state = body::LinkState::Offline;
     char _net_line[96] = "";

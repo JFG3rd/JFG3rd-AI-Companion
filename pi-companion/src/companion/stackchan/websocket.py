@@ -357,7 +357,16 @@ class DeviceServer:
         body = self.body
         match msg["type"]:
             case MsgType.BODY_STATE:
-                body.last_body_state = msg
+                first = not body.last_body_state or body.last_body_state.get("_session") != body.connections
+                body.last_body_state = {**msg, "_session": body.connections}
+                reason = msg.get("reset_reason")
+                if first and isinstance(reason, str):
+                    level = (
+                        logging.INFO
+                        if reason in ("power_on", "software", "usb", "reset_button")
+                        else logging.WARNING
+                    )
+                    log.log(level, "body started after: %s (up %s ms)", reason, msg.get("uptime_ms"))
                 if isinstance(msg.get("privacy"), bool):
                     body.privacy = msg["privacy"]
             case MsgType.TOUCH:

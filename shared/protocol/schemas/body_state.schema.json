@@ -98,6 +98,10 @@
           "minimum": 0
         }
       }
+    },
+    "reset_reason": {
+      "type": "string",
+      "description": "why the board last started: power_on, software, panic, task_wdt, int_wdt, brownout, usb, other"
     }
   }
 }

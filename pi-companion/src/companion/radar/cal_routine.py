@@ -239,6 +239,7 @@ class RadarCalRoutine:
         try:
             point = capture_point(await self._collect())
         except CalibrationError as exc:
+            log.info("radar calibration: %s spot not measured: %s", step, exc)
             async with self._lock:
                 run.busy = False
                 run.error = str(exc)
@@ -286,6 +287,7 @@ class RadarCalRoutine:
                 run.height_mm,
             )
         except (CalibrationError, KeyError) as exc:
+            log.info("radar calibration: no result: %s", exc)
             run.step = "review"
             run.result = None
             run.error = str(exc)

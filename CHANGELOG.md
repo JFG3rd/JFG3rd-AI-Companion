@@ -29,6 +29,7 @@ Protocol changes are always listed explicitly.
 - Planned audio output: TTS streamed to the body display's 3 W speaker (M4), recorded in ROADMAP, ARCHITECTURE, PROTOCOL and HARDWARE (option D).
 
 ### Fixed
+- Body display: after a restart with the router briefly missing it fell back to its setup AP and stayed there until the next restart (24 min offline during the radar calibration). A missing network now gets the normal retry budget, and the setup-AP fallback retries the known networks every 30 s while nobody is connected to it. The body reports why it started (`reset_reason` in `body_state`, logged by the Pi, and in the console's status).
 - Body display: a refused `display_show` no longer blanks the card already on screen (the card is parsed into a copy first).
 - Head face: the pupils moved the wrong way horizontally (a gaze to the robot's left moved them to the screen's left, which is the robot's right, as the face looks at the viewer), so on the gaze pad the eyes looked opposite to the head.
 - Head face frames took ~57 ms (full-screen PSRAM sprite), blocking the main loop during expression changes; the face now uses a face-area sprite in internal RAM: ≤ 28 ms per frame.

@@ -101,6 +101,24 @@ void App::begin()
 }
 
 namespace {
+// Why the board started, as reported to the Pi (body_state) and the console.
+const char* resetReasonName(esp_reset_reason_t r)
+{
+    switch (r) {
+        case ESP_RST_POWERON:   return "power_on";
+        case ESP_RST_SW:        return "software";      // esp_restart(): Talk key, settings, Wi-Fi setup
+        case ESP_RST_PANIC:     return "panic";         // a crash (exception, abort, assert)
+        case ESP_RST_INT_WDT:   return "int_wdt";
+        case ESP_RST_TASK_WDT:  return "task_wdt";
+        case ESP_RST_WDT:       return "wdt";
+        case ESP_RST_BROWNOUT:  return "brownout";      // the supply dipped
+        case ESP_RST_USB:       return "usb";           // opening the USB serial port, or a flash
+        case ESP_RST_EXT:       return "reset_button";
+        case ESP_RST_DEEPSLEEP: return "deep_sleep";
+        default:                return "other";
+    }
+}
+
 // Survives a software reset (not power-on): consecutive crashes early in boot.
 RTC_NOINIT_ATTR uint32_t s_boot_guard_magic;
 RTC_NOINIT_ATTR uint32_t s_early_crashes;
@@ -141,6 +159,8 @@ void App::initDisplay()
     // Boot-loop guard: a rotation that crashes the board at boot (as portrait
     // did before its buffers moved to PSRAM) would otherwise leave no way back.
     const esp_reset_reason_t why = esp_reset_reason();
+    _reset_reason = resetReasonName(why);
+    ESP_LOGW(TAG, "started after: %s (reset reason %d)", _reset_reason, static_cast<int>(why));
     const bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
                          why == ESP_RST_WDT;
     if (s_boot_guard_magic != kBootGuardMagic || !crashed) {
@@ -715,6 +735,7 @@ void App::updateSnapshot(uint32_t now)
     s.free_heap  = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     s.free_psram = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     s.uptime_ms  = now;
+    s.reset_reason = _reset_reason;
     s.link       = _link.status();
     std::lock_guard<std::mutex> lock(_snap_mutex);
     _snap = s;
@@ -773,6 +794,7 @@ void App::sendBodyState(uint32_t now)
     r.link.rtt_ms      = _rtt_ms;
     r.link.tx_dropped  = ls.tx_dropped;
     r.link.rx_dropped  = ls.rx_dropped;
+    r.reset_reason     = _reset_reason;
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 
@@ -908,6 +930,7 @@ size_t App::webStatus(char* buf, size_t cap)
     doc["free_heap"]    = s.free_heap;
     doc["free_psram"]   = s.free_psram;
     doc["uptime_ms"]    = s.uptime_ms;
+    doc["reset_reason"] = s.reset_reason;
     doc["ws_connects"]  = s.link.connects;
     doc["tx_dropped"]   = s.link.tx_dropped;
     doc["rx_dropped"]   = s.link.rx_dropped;

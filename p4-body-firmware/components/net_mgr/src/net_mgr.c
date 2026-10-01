@@ -55,6 +55,11 @@ static const char *TAG = "net_mgr";
  * a slow DHCP server (a lease normally lands in 1-3 s) while still leaving the
  * board recoverable in well under a minute. */
 #define IP_TIMEOUT_MS      20000
+/* A setup-AP *fallback* (not the deliberate access-point mode) is not a final
+ * state: the known networks may just have been missing for a moment (a router
+ * restarting, a bad scan at boot). Try them again this often, unless someone is
+ * connected to the setup AP (they are probably entering a new network). */
+#define AP_REJOIN_MS       30000
 
 /* Anything earlier than 2021-01-01 means the clock was never set: the board
  * has no RTC, so an unset clock reads 1970 and FAT records the 1980 epoch.
@@ -103,6 +108,8 @@ static bool               s_established;    /* got an IP at least once this boot
 static esp_timer_handle_t s_reconnect_timer;
 static esp_timer_handle_t s_scan_timeout_timer;
 static esp_timer_handle_t s_ip_timeout_timer;
+static esp_timer_handle_t s_ap_rejoin_timer;
+static int                s_ap_clients;     /* stations on our setup AP */
 static char               s_sta_ssid[NET_SSID_MAX];
 static char               s_ip_str[16] = "";
 static esp_netif_t       *s_sta_netif;      /* kept for static-IP and ARP probing */
@@ -405,6 +412,28 @@ static void start_setup_ap(void)
     /* No SNTP: there is no uplink from our own AP, so it would only retry
      * forever. The clock comes from whichever browser opens a page
      * (POST /api/time) instead. */
+
+    if (s_mode != NET_MODE_AP && s_known_count > 0 && s_ap_rejoin_timer) {
+        esp_timer_stop(s_ap_rejoin_timer);
+        esp_timer_start_once(s_ap_rejoin_timer, (uint64_t)AP_REJOIN_MS * 1000);
+    }
+}
+
+static void ap_rejoin_cb(void *arg)
+{
+    (void)arg;
+    if (s_state != NET_AP_UP || s_mode == NET_MODE_AP || s_provisioning || s_known_count <= 0) return;
+    if (s_ap_clients > 0) {
+        /* Someone is on the setup AP: don't pull it away from under them. */
+        esp_timer_start_once(s_ap_rejoin_timer, (uint64_t)AP_REJOIN_MS * 1000);
+        return;
+    }
+    ESP_LOGI(TAG, "setup AP fallback: trying the known networks again");
+    captive_dns_stop();
+    s_ap_clients = 0;  /* the AP goes down while the STA joins */
+    s_join_idx  = 0;
+    s_pass_fail = 0;
+    connect_current_known();   /* failing again ends in start_setup_ap(), which re-arms this */
 }
 
 /* ── reconnect backoff ────────────────────────────────────────── */
@@ -581,6 +610,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
             arm_ip_timeout();
             break;
         }
+        case WIFI_EVENT_AP_STACONNECTED:
+            s_ap_clients++;
+            break;
+        case WIFI_EVENT_AP_STADISCONNECTED:
+            if (s_ap_clients > 0) s_ap_clients--;
+            break;
         case WIFI_EVENT_STA_DISCONNECTED: {
             cancel_ip_timeout();
             /* Paused for provisioning (deliberate disconnect to allow a
@@ -612,9 +647,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
                 /* Provisioning-phase join. A missing AP fails fast, so move
                  * on immediately; other failures get a small retry budget
                  * before advancing to the next known network. */
+                /* "Not found" used to give up at once, but a network can be
+                 * missing from one scan (a busy router, the C6 just up): it
+                 * gets the same small retry budget as any other failure. */
                 s_retry++;
                 bool absent = (reason == WIFI_REASON_NO_AP_FOUND);
-                if (absent || s_retry > STA_PER_NET_RETRY) {
+                if (s_retry > STA_PER_NET_RETRY) {
                     ESP_LOGW(TAG, "giving up on '%s' (%s) — advancing to next known network",
                              s_sta_ssid, absent ? "not found" : "retry budget exhausted");
                     advance_join();
@@ -915,6 +953,11 @@ esp_err_t net_mgr_init(void)
         .callback = scan_timeout_cb, .name = "wifi_scan_to",
     };
     esp_timer_create(&st_args, &s_scan_timeout_timer);
+
+    const esp_timer_create_args_t ar_args = {
+        .callback = ap_rejoin_cb, .name = "wifi_ap_rejoin",
+    };
+    esp_timer_create(&ar_args, &s_ap_rejoin_timer);   /* non-fatal: then the fallback stays until a reboot */
 
     derive_ap_identity();
 

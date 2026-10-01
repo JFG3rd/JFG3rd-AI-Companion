@@ -738,6 +738,9 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
     doc["free_heap"]  = s.free_heap;
     doc["free_psram"] = s.free_psram;
     doc["uptime_ms"]  = s.uptime_ms;
+    if (s.reset_reason != nullptr && s.reset_reason[0] != '\0') {
+        doc["reset_reason"] = s.reset_reason;
+    }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];
         if (s.net == BodyNet::Wifi) {
