@@ -88,6 +88,9 @@ def test_capture_picks_the_person_not_the_ghost() -> None:
     side = [[(0.0, 1000.0), (700.0, 1010.0)] for _ in range(10)]
     p = capture_point(side, expect_range_mm=1220, away_from=front)
     assert p.x_mm == pytest.approx(700)
+    # Still standing at the front spot: say so, not "losing you".
+    with pytest.raises(CalibrationError, match="step further"):
+        capture_point([[(50.0, 1020.0)]] * 10, expect_range_mm=1220, away_from=front)
     # Without a hint, two steady spots stay ambiguous.
     with pytest.raises(CalibrationError, match="more than one"):
         capture_point(side)

@@ -169,11 +169,14 @@ def capture_point(
         raise CalibrationError("nobody seen; stand in front of the radar")
     steady = [c for c in _clusters(samples) if len(c.samples) >= MIN_SINGLE_SHARE * len(samples)]
     if away_from is not None:
-        steady = [
+        moved = [
             c
             for c in steady
             if math.hypot(c.centre[0] - away_from.x_mm, c.centre[1] - away_from.y_mm) >= MIN_STEP_MM / 2
         ]
+        if steady and not moved:
+            raise CalibrationError("you are still close to the front spot; step further to the side")
+        steady = moved
     if not steady:
         raise CalibrationError("the radar kept losing you; stand still and face the robot")
     if len(steady) > 1:
