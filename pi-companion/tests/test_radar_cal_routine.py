@@ -116,6 +116,28 @@ async def test_routine_refuses_two_people_and_cancel_changes_nothing(server, fak
     assert "no radar calibration running" in await runner.run(parse_command("radar cal next"))
 
 
+async def test_body_menu_picks_the_distance(server, crooked, fake_body):
+    routine = RadarCalRoutine(server, capture_s=0.6, settle_s=0)
+    server.on_card_action = routine.on_card_action
+    await until(lambda: server.state.last_state.get("radar_cal") is not None)
+    await fake_body.fake.simulate_card_action(f"{START_ACTION}_100", card_id=MENU_CARD_ID)
+    await until(lambda: routine.status()["step"] == "front")
+    assert routine.status()["distance_mm"] == 1000
+    assert "1.0 m away" in routine.status()["text"]
+    # a 1 m calibration with 70 cm side steps recovers the mounting too
+    for spot in ((0, 1000), (700, 1000), (-700, 1000)):
+        await measure(routine, crooked, spot, routine.action)
+    assert routine.status()["result"]["aim_deg"] == pytest.approx(12.0, abs=0.3)
+
+
+def test_side_step_scales_with_distance():
+    from companion.radar.cal_routine import side_step_mm
+
+    assert side_step_mm(1000) == 700
+    assert side_step_mm(1500) == 1000
+    assert side_step_mm(3000) == 1000
+
+
 def test_console_parsing():
     assert parse_command("radar cal").args == ("show",)
     assert parse_command("radar cal start 120").args == ("start", 120.0)

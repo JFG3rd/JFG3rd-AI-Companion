@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 CARD_ID = "radar-cal"
 MENU_CARD_ID = "body-menu"  # the body's own menu (a local prompt)
 START_ACTION = "radar_cal_start"
-DEFAULT_DISTANCE_MM = 1500
+DEFAULT_DISTANCE_MM = 1000  # fits a small room; the body's menu also offers 1.5 m
 CAPTURE_S = 2.5
 SETTLE_S = 5  # after Ready: time to walk from the body's screen (or the phone) to the spot
 POLL_S = 0.05
@@ -39,15 +39,24 @@ _STEPS = ("front", "right", "left")
 _STEP_TEXT = {
     "front": "Stand straight in front of the robot's face, {d} away (measure from the face to your chest). "
     "Only you in front of the robot. Then tap Ready and hold still.",
-    "right": "Step about 1 m to the robot's right (your left when you face it). Keep the same distance, "
+    "right": "Step about {s} to the robot's right (your left when you face it). Keep the same distance, "
     "{d}. Then tap Ready and hold still.",
-    "left": "Now step to the robot's left (your right), about 1 m from the middle, still {d} away. "
+    "left": "Now step to the robot's left (your right), about {s} from the middle, still {d} away. "
     "Tap Ready, or Skip if there is no room.",
 }
 
 
 def _metres(mm: float) -> str:
     return f"{mm / 1000:.1f} m"
+
+
+def side_step_mm(distance_mm: float) -> float:
+    """How far to step sideways: ~35° off the centre line, well inside the LD2450's ±60°, up to 1 m."""
+    return min(1000.0, round(0.7 * distance_mm / 100) * 100)
+
+
+def _cm(mm: float) -> str:
+    return f"{mm / 1000:.1f} m" if mm >= 1000 else f"{mm / 10:.0f} cm"
 
 
 @dataclass
@@ -193,8 +202,11 @@ class RadarCalRoutine:
 
     def on_card_action(self, card_id: str, action: str) -> None:
         """Called by the device server when the body sends card_action."""
-        if card_id == MENU_CARD_ID and action == START_ACTION:
-            asyncio.get_running_loop().create_task(self.start())
+        if card_id == MENU_CARD_ID and action.startswith(START_ACTION):
+            # "radar_cal_start" or "radar_cal_start_100": the distance in cm chosen on the body
+            suffix = action.removeprefix(START_ACTION).lstrip("_")
+            distance = float(suffix) * 10 if suffix.isdigit() else None
+            asyncio.get_running_loop().create_task(self.start(distance))
         elif card_id == CARD_ID:
             asyncio.get_running_loop().create_task(self.action(action))
 
@@ -318,7 +330,8 @@ class RadarCalRoutine:
         actions = [("next", "Ready"), ("cancel", "Cancel")]
         if run.step == "left":
             actions.insert(1, ("skip", "Skip"))
-        await self._prompt(_STEP_TEXT[run.step].format(d=_metres(run.distance_mm)), actions)
+        text = _STEP_TEXT[run.step].format(d=_metres(run.distance_mm), s=_cm(side_step_mm(run.distance_mm)))
+        await self._prompt(text, actions)
 
     async def _prompt(self, text: str, actions: list[tuple[str, str]]) -> None:
         run = self._run

@@ -28,7 +28,7 @@ body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
 radar cal start [D] guided radar calibration, D = your distance from the face in cm
-                    (default 150); then: radar cal next|skip|retry|save|cancel
+                    (default 100); then: radar cal next|skip|retry|save|cancel
 radar cal           the head's radar calibration and the routine's step
 radar cal set sign|aim|x|y|height V   type a value (sign +1/-1, aim in degrees,
                     x/y/height in cm: the radar seen from the head); radar cal reset

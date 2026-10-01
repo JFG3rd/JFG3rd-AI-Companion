@@ -589,9 +589,14 @@ void App::openMenu(uint32_t now)
     if (_session) {
         std::snprintf(m.text, sizeof(m.text), "%s",
                       "Radar calibration: you stand at a few spots in front of the robot while it measures. "
-                      "Have a tape measure ready.");
-        std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "radar_cal_start");
-        std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Calibrate radar");
+                      "Mark a spot straight in front of the face, 1 m away (1.5 m if the room allows), "
+                      "with room to step to each side.");
+        // The distance travels in the action id (cm), read by the Pi.
+        std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "radar_cal_start_100");
+        std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Calibrate at 1 m");
+        ++n;
+        std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "radar_cal_start_150");
+        std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Calibrate at 1.5 m");
         ++n;
     } else {
         std::snprintf(m.text, sizeof(m.text), "%s",

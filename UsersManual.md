@@ -323,19 +323,22 @@ The head turns the radar's targets into the robot's own directions (+x = its rig
 of the face). For that it needs to know where the radar sits and which way it points. A guided routine
 measures this once, with one person following prompts; the head saves the result.
 
-**You need:** a tape measure, a free spot straight in front of the robot's face (1–2 m away is best), room
-to step about 1 m to each side at the same distance, and only one person in front of the robot.
+**You need:** a tape measure, a free spot straight in front of the robot's face, 1 m away (1.5 m if the room
+allows), room to step about 70 cm (1 m at 1.5 m) to each side at the same distance, and only one person in
+front of the robot.
 
 **Start it** in one of three ways:
-- On the body's touchscreen: **long-press the status bar** at the bottom, then tap **Calibrate radar**.
+- On the body's touchscreen: tap **≡ Menu** at the bottom right, then **Calibrate at 1 m** or
+  **Calibrate at 1.5 m**.
 - In the control panel: the *Radar* card, **Start calibration** (set your distance and, once, how far the
   radar sits below the head's eyes).
-- In the console: `radar cal start 150` (the distance in cm).
+- In the console: `radar cal start 100` (the distance in cm).
 
 **Then follow the prompts** (on the body's screen and in the panel at the same time):
-1. Stand straight in front of the face at the measured distance (measured from the face to your chest).
-   Tap **Ready** and hold still for about 3 seconds.
-2. Step about 1 m to the **robot's right** (your left when you face it), same distance. **Ready**, hold still.
+1. Tap **Ready**, then within 5 seconds stand straight in front of the face at the measured distance
+   (from the face to your chest) and hold still for about 3 seconds.
+2. **Ready**, then step to the **robot's right** (your left when you face it), about 70 cm (1 m at 1.5 m), same
+   distance; hold still.
 3. Step to the robot's left, same distance. **Ready**, or **Skip** if there is no room.
 4. Check the result (left/right, how far the radar is turned, where it sits) and tap **Save**, or **Again**.
 
