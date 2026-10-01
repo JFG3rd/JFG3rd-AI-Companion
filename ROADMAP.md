@@ -19,7 +19,7 @@ on real hardware.
 - [x] Pi backend: WebSocket server, telemetry, CLI (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`)
 - [x] Latency instrumentation (JSONL, p50/p95), link RTT live
 - [x] Simulated StackChan for development without hardware
-- [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit. Steps 1–6, 9 and 14 done; step 8 (PORT.C power) not needed while the radar sits on the body display. Open: 7 ownership and self-test (not yet checked on the unit), 10 radar geometry (done by the calibration routine, Milestone 2), 11 three targets, 12 diagnostics under load, 13 link resilience with the head, 15 battery current
+- [ ] **Hardware bring-up checklist** (HARDWARE.md) completed on the real unit. Steps 1–6, 9 and 14 done; step 8 (PORT.C power) not needed while the radar sits on the body display. Step 10 (radar geometry) done 2026-10-01 by the calibration. Open: 7 ownership and self-test (not yet checked on the unit), 11 three targets, 12 diagnostics under load, 13 link resilience with the head, 15 battery current
 - [x] Servo safety at boot and head direction signs verified (2026-09-25)
 - [x] Head OTA verified over Wi-Fi
 - [x] CoreS3 USB flash, Wi-Fi, device portal, and Pi WebSocket link verified (on the real Pi again 2026-09-30, by its mDNS name)
@@ -73,7 +73,8 @@ Goal: StackChan appears to watch and follow a person naturally using radar alone
 - Filtering: smoothing, dead zones, velocity estimation, acceleration rejection, short-horizon prediction, servo-friendly output
 - GazeController, natural model: eyes react at 0 ms, the head starts after 100–250 ms and catches up, the eyes recentre
 - Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
-- [ ] **Radar mounting calibration (user, 2026-09-25), next:** *built 2026-09-30* (`radar_cal` saved on the head and applied to every target; guided routine on the Pi with prompts on the body's touchscreen, the control panel and the console; 45 new tests); still to run on the unit. a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
+- [x] **Radar mounting calibration (user, 2026-09-25):** `radar_cal` saved on the head and applied to every target; a guided routine on the Pi with prompts on the body's touchscreen (≡ Menu), the control panel and the console; 1 m or 1.5 m. Calibrated on the unit 2026-10-01 (HARDWARE step 10)
+- [ ] **Ghost targets:** the LD2450 reports reflections as extra, often steady targets (one at 2.6 m in the hospital room). `SpatialAttention` must not lock onto them: prefer moving/recently moving tracks, learn static ghost spots a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
 - `AUTO_TRACK` becomes radar-driven; `state.tracking` becomes meaningful; `presence.provisional` becomes `false`
 - Diagnostics: attention state, active track, score, age, lock, filtered/predicted position, velocity, gaze and head targets
 - Host tests: moving/stationary person, disappearance/reappearance, crossing targets, nearer distractor, jitter, dropouts
