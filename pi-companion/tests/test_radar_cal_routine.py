@@ -102,14 +102,14 @@ async def test_routine_refuses_two_people_and_cancel_changes_nothing(server, fak
     fake.fake.presence_hz = (20.0, 20.0)
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
     fake.fake.targets = lambda t=None: [  # two people
-        {"id": 0, "x_mm": 0, "y_mm": 1500, "speed_cm_s": 0, "res_mm": 360},
-        {"id": 1, "x_mm": 900, "y_mm": 2500, "speed_cm_s": 0, "res_mm": 360},
+        {"id": 0, "x_mm": -400, "y_mm": 920, "speed_cm_s": 0, "res_mm": 360},  # both about 1 m away:
+        {"id": 1, "x_mm": 450, "y_mm": 900, "speed_cm_s": 0, "res_mm": 360},  # really ambiguous
     ]
     await runner.run(parse_command("radar cal start"))
     await runner.run(parse_command("radar cal next"))
     await until(lambda: not runner.radar_cal.status()["busy"])
     s = runner.radar_cal.status()
-    assert "more than one person" in s["error"]
+    assert "two people" in s["error"]
     assert [a["id"] for a in s["actions"]] == ["retry", "cancel"]
     assert "cancelled" in await runner.run(parse_command("radar cal cancel"))
     assert fake.fake.radar_cal is None

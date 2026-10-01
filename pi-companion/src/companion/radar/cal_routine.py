@@ -17,11 +17,19 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from companion.radar.calibration import CalibrationError, Point, RadarCal, capture_point, solve
+from companion.radar.calibration import (
+    CalibrationError,
+    Point,
+    RadarCal,
+    capture_point,
+    describe_samples,
+    solve,
+)
 from companion.stackchan.protocol import MsgType, Role, prompt_card_fields, radar_cal_fields
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
 
@@ -236,8 +244,15 @@ class RadarCalRoutine:
                     self._countdown_text(step, left) if left else f"Measuring the {step} spot... hold still."
                 )
                 await self._prompt(text, [("cancel", "Cancel")])
+        samples = await self._collect()
+        log.info("radar calibration: %s spot, radar saw: %s", step, describe_samples(samples))
+        # Where the person should be: about the chosen distance away (further for the
+        # side spots), and for the side spots clearly away from the front spot.
+        side = side_step_mm(run.distance_mm)
+        expect = run.distance_mm if step == "front" else math.hypot(run.distance_mm, side)
+        away = run.points.get("front") if step != "front" else None
         try:
-            point = capture_point(await self._collect())
+            point = capture_point(samples, expect_range_mm=expect, away_from=away)
         except CalibrationError as exc:
             log.info("radar calibration: %s spot not measured: %s", step, exc)
             async with self._lock:

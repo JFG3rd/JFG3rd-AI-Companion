@@ -27,9 +27,11 @@ from typing import Any
 AIM_MAX_DEG = 30.0  # a larger aim means the spots were wrong (the protocol allows 45)
 OFFSET_MAX_MM = 500  # the radar sits on the body, close to the head
 MIN_STEP_MM = 400  # the sideways step must be clearly visible
-MAX_SPREAD_MM = 150  # a person sways; more than this = moving or a second target
+MAX_SPREAD_MM = 200  # a person sways and the LD2450 jitters ~10 cm; more = walking
 MIN_SAMPLES = 5
-MIN_SINGLE_SHARE = 0.7  # at least this share of samples must see exactly one target
+MIN_SINGLE_SHARE = 0.6  # the person must be seen in at least this share of the samples
+CLUSTER_RADIUS_MM = 300  # targets this close belong to the same spot
+AMBIGUOUS_MM = 300  # a second spot this much less plausible is not a contender
 MAX_DEPTH_ERROR_MM = 250  # left/right spots must come out near the front distance
 
 
@@ -110,28 +112,87 @@ class Point:
     samples: int
 
 
-def capture_point(samples: list[list[tuple[float, float]]]) -> Point:
-    """Reduce ~2 s of presence samples (each: the raw targets seen) to one point.
+@dataclass
+class _Cluster:
+    points: list[tuple[float, float]]
+    samples: set[int]
 
-    Needs exactly one person for most of the samples, standing still.
+    @property
+    def centre(self) -> tuple[float, float]:
+        return statistics.median(p[0] for p in self.points), statistics.median(p[1] for p in self.points)
+
+    @property
+    def range_mm(self) -> float:
+        return math.hypot(*self.centre)
+
+
+def _clusters(samples: list[list[tuple[float, float]]]) -> list[_Cluster]:
+    """Group every target of every sample into spots (a person, a ghost, a piece of furniture)."""
+    clusters: list[_Cluster] = []
+    for i, targets in enumerate(samples):
+        for x, y in targets:
+            for c in clusters:
+                cx, cy = c.centre
+                if math.hypot(x - cx, y - cy) <= CLUSTER_RADIUS_MM:
+                    c.points.append((x, y))
+                    c.samples.add(i)
+                    break
+            else:
+                clusters.append(_Cluster([(x, y)], {i}))
+    return clusters
+
+
+def describe_samples(samples: list[list[tuple[float, float]]]) -> str:
+    """What the radar saw during a capture, for the log: each spot, how often, how far."""
+    parts = []
+    for c in sorted(_clusters(samples), key=lambda c: -len(c.samples)):
+        x, y = c.centre
+        parts.append(f"x={x:.0f} y={y:.0f} ({c.range_mm / 1000:.2f} m) in {len(c.samples)}/{len(samples)}")
+    return "; ".join(parts) or "nothing"
+
+
+def capture_point(
+    samples: list[list[tuple[float, float]]],
+    expect_range_mm: float | None = None,
+    away_from: Point | None = None,
+) -> Point:
+    """Reduce ~2.5 s of presence samples (each: the raw targets seen) to where the person stands.
+
+    The LD2450 also reports ghosts (reflections from walls, metal, furniture), so a
+    second target does not mean a second person. The person is the spot seen in most
+    samples that fits: about `expect_range_mm` from the radar and, for the side spots,
+    clearly away from the front spot. Only two equally plausible spots are refused.
     """
     if len(samples) < MIN_SAMPLES:
         raise CalibrationError("the radar sent too few frames; is the head connected and the radar OK?")
-    single = [s[0] for s in samples if len(s) == 1]
-    if len(single) < MIN_SINGLE_SHARE * len(samples):
-        several = sum(1 for s in samples if len(s) > 1)
-        empty = len(samples) - len(single) - several
-        if several and several >= empty:
-            raise CalibrationError("more than one person seen; only one person in front of the robot, please")
-        if not single:
-            raise CalibrationError("nobody seen; stand in front of the radar")
+    if not any(samples):
+        raise CalibrationError("nobody seen; stand in front of the radar")
+    steady = [c for c in _clusters(samples) if len(c.samples) >= MIN_SINGLE_SHARE * len(samples)]
+    if away_from is not None:
+        steady = [
+            c
+            for c in steady
+            if math.hypot(c.centre[0] - away_from.x_mm, c.centre[1] - away_from.y_mm) >= MIN_STEP_MM / 2
+        ]
+    if not steady:
         raise CalibrationError("the radar kept losing you; stand still and face the robot")
-    mx = statistics.median(p[0] for p in single)
-    my = statistics.median(p[1] for p in single)
-    spread = max(math.hypot(p[0] - mx, p[1] - my) for p in single)
+    if len(steady) > 1:
+        if expect_range_mm is None:
+            raise CalibrationError("more than one person seen; only one person in front of the robot, please")
+        steady.sort(key=lambda c: abs(c.range_mm - expect_range_mm))
+        best, second = steady[0], steady[1]
+        if abs(second.range_mm - expect_range_mm) - abs(best.range_mm - expect_range_mm) < AMBIGUOUS_MM:
+            raise CalibrationError(
+                f"two people (or reflections) at {best.range_mm / 1000:.1f} m and "
+                f"{second.range_mm / 1000:.1f} m; only one person in front of the robot, please"
+            )
+    chosen = steady[0]
+    mx, my = chosen.centre
+    dists = sorted(math.hypot(x - mx, y - my) for x, y in chosen.points)
+    spread = dists[min(len(dists) - 1, int(0.8 * len(dists)))]  # one jumpy frame doesn't count
     if spread > MAX_SPREAD_MM:
         raise CalibrationError(f"you moved ({spread / 10:.0f} cm); stand still while it measures")
-    return Point(mx, my, spread, len(single))
+    return Point(mx, my, spread, len(chosen.samples))
 
 
 def solve(

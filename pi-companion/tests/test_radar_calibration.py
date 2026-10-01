@@ -71,8 +71,31 @@ def test_capture_point_median_and_refusals() -> None:
         capture_point([[] for _ in range(10)])
     with pytest.raises(CalibrationError, match="more than one"):
         capture_point([[(0.0, 1000.0), (500.0, 2000.0)]] * 8 + [[(0.0, 1000.0)]] * 2)
+    with pytest.raises(CalibrationError, match="two people"):
+        capture_point([[(-400.0, 920.0), (450.0, 900.0)]] * 10, expect_range_mm=1000)
     with pytest.raises(CalibrationError, match="moved"):
         capture_point([[(i * 100.0, 1500.0)] for i in range(10)])
+
+
+def test_capture_picks_the_person_not_the_ghost() -> None:
+    # The person at ~1 m in every frame; a reflection at ~2.4 m in most; furniture flickering.
+    samples = [[(300.0 + i % 3 * 10, 950.0), (-800.0, 2300.0)] for i in range(10)]
+    samples += [[(305.0, 955.0), (-810.0, 2290.0), (1500.0, 400.0)] for _ in range(3)]
+    p = capture_point(samples, expect_range_mm=1000)
+    assert (p.x_mm, p.y_mm) == (pytest.approx(310, abs=15), pytest.approx(950, abs=10))
+    # A side spot: the front spot is still "seen" (a ghost of where you stood), the person moved.
+    front = Point(0.0, 1000.0, 20.0, 10)
+    side = [[(0.0, 1000.0), (700.0, 1010.0)] for _ in range(10)]
+    p = capture_point(side, expect_range_mm=1220, away_from=front)
+    assert p.x_mm == pytest.approx(700)
+    # Without a hint, two steady spots stay ambiguous.
+    with pytest.raises(CalibrationError, match="more than one"):
+        capture_point(side)
+
+
+def test_capture_ignores_one_jumpy_frame() -> None:
+    samples = [[(0.0, 1000.0 + i * 5)] for i in range(12)] + [[(0.0, 1280.0)]]
+    assert capture_point(samples, expect_range_mm=1000).y_mm == pytest.approx(1030, abs=10)
 
 
 def test_sensor_of_inverts_apply() -> None:
