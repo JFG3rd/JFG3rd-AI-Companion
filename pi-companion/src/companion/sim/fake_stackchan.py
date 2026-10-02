@@ -64,6 +64,8 @@ class FakeStackChan(FakeDevice):
         self.mounting = RadarCal()
         self.radar_cal: RadarCal | None = None
         self.person: tuple[int, int] | None = (0, 1500)
+        self.track_enabled = False
+        self.face_rise_mm = 350
 
     # ------------------------------------------------------------------ public
     @property
@@ -101,7 +103,7 @@ class FakeStackChan(FakeDevice):
         # No "role": the StackChan firmware predates roles; the Pi treats it as the head.
         return {
             "device_id": self.device_id,
-            "caps": ["radar_ld2450", "head_scs0009", "status_view", "radar_cal", "sim"],
+            "caps": ["radar_ld2450", "head_scs0009", "status_view", "radar_cal", "attention", "sim"],
         }
 
     async def _on_session(self) -> None:
@@ -171,6 +173,13 @@ class FakeStackChan(FakeDevice):
                 await self._send_diag(msg.get("request_id"))
             case MsgType.RADAR_CAL:
                 await self._radar_cal(msg)
+            case MsgType.TRACK:
+                if isinstance(msg.get("enabled"), bool):
+                    self.track_enabled = msg["enabled"]
+                if isinstance(msg.get("face_rise_mm"), int):
+                    self.face_rise_mm = msg["face_rise_mm"]
+                await self._ack(msg, True)
+                await self._send_state()
             case MsgType.EMOTION:
                 # The real firmware ignores emotion until the procedural face (M3); the simulator
                 # records it so multi-device broadcasts can be tested.
@@ -180,6 +189,30 @@ class FakeStackChan(FakeDevice):
                 await super()._handle_command(msg)
 
     # ------------------------------------------------------------------ telemetry
+    def _attention(self) -> dict[str, Any]:
+        """The simulated attention: the nearest person, no filtering."""
+        people = self.targets()
+        a: dict[str, Any] = {
+            "enabled": self.track_enabled,
+            "state": "following" if people else "no_target",
+            "tracks": len(people),
+            "ghosts": 0,
+            "face_rise_mm": self.face_rise_mm,
+        }
+        if people:
+            p = min(people, key=lambda q: math.hypot(q["x_mm"], q["y_mm"]))
+            dist = math.hypot(p["x_mm"], p["y_mm"]) or 1.0
+            a.update(
+                track=p["id"] + 1,
+                x_mm=p["x_mm"],
+                y_mm=p["y_mm"],
+                vx_mm_s=0,
+                vy_mm_s=0,
+                yaw_deg=round(math.degrees(math.atan2(p["x_mm"], p["y_mm"])), 1),
+                pitch_deg=round(math.degrees(math.atan2(self.face_rise_mm, dist)), 1),
+            )
+        return a
+
     async def _radar_cal(self, msg: dict[str, Any]) -> None:
         keys = ("x_sign", "aim_deg", "offset_x_mm", "offset_y_mm", "height_mm")
         base = RadarCal() if msg.get("reset") or self.radar_cal is None else self.radar_cal
@@ -224,6 +257,7 @@ class FakeStackChan(FakeDevice):
             uptime_ms=self._enc.now_ms(),
             free_heap=180000,
             radar_cal={"calibrated": self.radar_cal is not None, **(self.radar_cal or RadarCal()).fields()},
+            attention=self._attention(),
         )
 
     async def _send_diag(self, request_id: str | None, target_count: int | None = None) -> None:

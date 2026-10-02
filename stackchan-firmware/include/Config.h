@@ -80,6 +80,17 @@ constexpr float GAZE_FIELD_YAW_DEG   = 60.0f;  // x = +/-1 => +/-60 deg from neu
 constexpr float GAZE_FIELD_PITCH_DEG = 20.0f;  // y = +/-1 => +/-20 deg from neutral
 constexpr float GAZE_SPEED           = 0.5f;
 
+// --- Attention and gaze (Milestone 2; SpatialAttention and GazeController hold the rest) ---
+constexpr int16_t FACE_RISE_DEFAULT_MM   = 350;    // people's faces above the robot's eyes ("somewhat above")
+constexpr float GAZE_EYE_RANGE_YAW_DEG   = 25.0f;  // the eyes cover this much before the head must turn
+constexpr float GAZE_EYE_RANGE_PITCH_DEG = 15.0f;
+constexpr uint32_t GAZE_HEAD_LAG_MS      = 150;    // the head starts this long after the eyes
+constexpr float GAZE_DEADZONE_DEG        = 3.0f;   // smaller changes move only the eyes
+constexpr float GAZE_SPEED_MIN           = 0.15f;
+constexpr float GAZE_SPEED_MAX           = 0.6f;
+constexpr float GAZE_HEAD_RATE_DEG_S     = 150.0f; // estimated head speed at speed 1.0 (tune on the unit)
+constexpr float GAZE_RETURN_SPEED        = 0.2f;   // easing back to neutral when everyone has left
+
 // ------------------------------------------------------------------ networking
 constexpr const char* WS_PATH             = "/stackchan";
 constexpr uint32_t WS_RECONNECT_MIN_MS    = 500;

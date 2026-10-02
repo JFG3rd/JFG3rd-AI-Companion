@@ -14,6 +14,7 @@
 #include "Protocol.h"
 #include "RadarCalibration.h"
 #include "RadarTracker.h"
+#include "SpatialAttention.h"
 #include "RateLimiter.h"
 #include "StackChanHeadActuator.h"
 #include "StatusView.h"
@@ -43,6 +44,11 @@ private:
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     void loadFaceStyle();
     void saveFaceStyle(const FaceStyle& st);
+    void updateAttention(uint32_t now);
+    void updateGaze(uint32_t now);
+    void loadTrackSettings();
+    void saveTrackSettings();
+    proto::AttentionReport attentionReport() const;
     void loadRadarCal();
     void saveRadarCal();
     RadarCalibration radarCalDefaults() const;
@@ -60,6 +66,7 @@ private:
     StatusView _view;
     FaceEngine _face;
     RadarCalibration _radar_cal;  // sensor -> body coordinates (radar_cal from the Pi, saved in NVS)
+    attention::SpatialAttention _attention;  // who to look at (fed once per radar frame)
     face::ExpressionMixer _mixer;
     face::BlinkEngine _blink;
     face::IdleGaze _idle_gaze;
@@ -93,4 +100,12 @@ private:
     bool _status_shown        = false;
     uint32_t _face_frames     = 0;
     uint32_t _face_us_max     = 0;
+    // Following people (the `track` setting, saved in NVS). Off until switched on.
+    bool _track_enabled       = false;
+    int16_t _face_rise_mm     = 0;      // set from Config / NVS in loadTrackSettings()
+    uint32_t _radar_frames_fed = 0;     // radar frames already given to the attention
+    MotionOwner _gaze_owner   = MotionOwner::AutoTrack;  // owner at the last gaze update
+    bool _head_tracked        = false;  // tracking moved the head (ease it back when everyone left)
+    bool _eyes_steered        = false;  // the gaze model drives the eyes (else idle glances)
+    float _eye_x = 0.0f, _eye_y = 0.0f;
 };

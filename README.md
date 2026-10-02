@@ -86,7 +86,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Simulator:** a simulated StackChan for working without hardware.
 - **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure; pants, skirt or dress) that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head.
 
-Not yet implemented: radar calibration and radar-driven tracking (M2), the rest of the procedural face (M3),
+- **Following people (M2):** the radar is calibrated to the robot's own directions with a guided routine, and the head can follow the nearest person (eyes first, then the head), ignoring radar reflections. Switched on with `track on` or in the control panel; built, being verified on the unit.
+
+Not yet implemented: the rest of the procedural face (M3),
 speech (M4–M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -159,7 +161,8 @@ gesture tantrum [I]    the head shakes, then looks up at the ceiling; the body h
 body show Hello!       text card on the body display
 body clear | status    remove the card | body details (screen, privacy, keys)
 face … | body …        face and body looks (help lists them)
-radar cal start 150    guided radar calibration (you stand 1.5 m in front); radar cal shows the values
+radar cal start 100    guided radar calibration (you stand 1 m in front); radar cal shows the values
+track on | off         the head follows the nearest person; track faces above|level|below
 ```
 
 ### Web pages

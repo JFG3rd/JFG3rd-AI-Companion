@@ -317,6 +317,26 @@ panel's gaze pad) with its pupils, and shows emotions (`emotion happy`, or the p
 **Tap the screen** to see the engineering status screen (Wi-Fi, Pi link, radar plot) for 10 s; tap again to
 go back. During an OTA update the status screen stays up.
 
+## Following People
+
+With the radar calibrated, the head can follow people by itself: the eyes go to the person first, the head
+turns after them, and the eyes recentre. It looks at the **nearest person**; someone else takes over only
+when clearly nearer for half a second. People who stand still (the radar loses them for moments) keep the
+head's attention for a few seconds; steady reflections ("ghosts") are learned and ignored. When everyone
+has left, the head waits 10 seconds and eases back to straight ahead.
+
+**It is off until you switch it on**, and the head remembers the setting:
+- Control panel, *Head* card: **Follow people**.
+- Console: `track on`, `track off`; `track` shows what it is doing.
+
+**Where people's faces are** depends on where the robot stands: *above the robot's eyes* (robot on a table,
+people standing or sitting up; the default), *level* or *below* (robot on a shelf). Set it next to the switch
+or with `track faces above|level|below`, or in cm (`track faces 20`, `track faces -15`). The head cannot
+tilt below level; the eyes look down instead.
+
+`look`, `head`, gestures and the self-test still work while it is on; `auto` gives the head back to
+following. After power-on the head stays limp until following is on **and** someone is in view.
+
 ## Calibrating the Radar
 
 The head turns the radar's targets into the robot's own directions (+x = its right, straight ahead = in front

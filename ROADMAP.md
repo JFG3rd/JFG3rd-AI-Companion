@@ -68,16 +68,21 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 
 Goal: StackChan appears to watch and follow a person naturally using radar alone.
 
-- `SpatialAttention` (host-testable): tracks for up to 3 targets, persistence, scoring (nearest plausible, continuity, history; later speaking activity and camera identity), hysteresis, conversational target lock
-- State machine: `NO_TARGET → TARGET_ACQUIRED → FOLLOWING → TEMPORARILY_LOST → REACQUIRING → RELEASED`; no switching on single bad frames
-- Filtering: smoothing, dead zones, velocity estimation, acceleration rejection, short-horizon prediction, servo-friendly output
-- GazeController, natural model: eyes react at 0 ms, the head starts after 100–250 ms and catches up, the eyes recentre
-- Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
+Built 2026-10-03 (head 116 native tests); **still to verify on the unit**.
+
+- [x] `SpatialAttention` (host-tested): up to 4 tracks, association, α-β filtering with velocity and a 100 ms prediction, coasting through dropouts (the LD2450 drops people who stand still), confirmation before a new track counts
+- [x] State machine: `NO_TARGET → ACQUIRED → FOLLOWING → TEMPORARILY_LOST → REACQUIRING → RELEASED`; no switching on single bad frames
+- [x] Selection (user, 2026-10-01): **the nearest person**; a nearer one takes over only when ≥ 20 cm nearer for ≥ 0.5 s, so two people at the same distance don't make the head flick
+- [x] **Ghost targets:** the LD2450 reports reflections as extra, steady targets (one at 2.6 m in the hospital room). A track that never moved for 30 s is static, its spot is remembered, and static tracks are never chosen; the person being followed is exempt (someone sitting still at the desk)
+- [x] GazeController, natural model: the eyes go there at once, the head starts 150 ms later and turns there, the eyes recentre; small changes move only the eyes; what the head cannot reach (beyond its limits, below level) the eyes cover. `look` uses the same model
+- [x] Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
 - [x] **Radar mounting calibration (user, 2026-09-25):** `radar_cal` saved on the head and applied to every target; a guided routine on the Pi with prompts on the body's touchscreen (≡ Menu), the control panel and the console; 1 m or 1.5 m. Calibrated on the unit 2026-10-01 (HARDWARE step 10)
-- [ ] **Ghost targets:** the LD2450 reports reflections as extra, often steady targets (one at 2.6 m in the hospital room). `SpatialAttention` must not lock onto them: prefer moving/recently moving tracks, learn static ghost spots a guided routine, started from a settings screen, the web console, or later by voice, that measures and stores the radar's left/right sign, its offset from the head (e.g. mounted top left on the body display's frame) and its aim, instead of hand-edited constants. Needed before gaze can point at people accurately
-- `AUTO_TRACK` becomes radar-driven; `state.tracking` becomes meaningful; `presence.provisional` becomes `false`
-- Diagnostics: attention state, active track, score, age, lock, filtered/predicted position, velocity, gaze and head targets
-- Host tests: moving/stationary person, disappearance/reappearance, crossing targets, nearer distractor, jitter, dropouts
+- [x] `AUTO_TRACK` is radar-driven when **following is switched on** (`track`, a saved setting, off by default: the head stays still after power-on until then); `state.tracking` and `presence.provisional: false` report it
+- [x] Where people's faces are (above, level, below the robot's eyes, or cm) is a setting too, since the robot's place is not known in advance
+- [x] Diagnostics: `state.attention` (state, track, position, velocity, direction, tracks, ghost spots); the control panel shows it and rings the chosen person on the radar plot
+- [x] Host tests: walking and stationary person, dropouts, disappearance/reappearance, steady ghost, crossing people, nearer person, equal distance, jitter, radar silence
+- [ ] On the unit: follow a walking person, hold still for a still person, ignore the ghost, release and reacquire, two people (also HARDWARE step 11); tune `GAZE_HEAD_RATE_DEG_S`, the dead zone and the face height
+- [ ] Later: speaking activity and camera identity in the selection; a conversational lock (stay with the person being talked to)
 
 ## Milestone 3: Procedural Face and Local Life
 

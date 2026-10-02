@@ -99,6 +99,63 @@
           "type": "integer"
         }
       }
+    },
+    "attention": {
+      "type": "object",
+      "description": "radar attention: who the head attends to",
+      "required": [
+        "enabled",
+        "state"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "the track setting"
+        },
+        "state": {
+          "enum": [
+            "no_target",
+            "acquired",
+            "following",
+            "temporarily_lost",
+            "reacquiring",
+            "released"
+          ]
+        },
+        "tracks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ghosts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "learned ghost spots (steady reflections)"
+        },
+        "face_rise_mm": {
+          "type": "integer"
+        },
+        "track": {
+          "type": "integer"
+        },
+        "x_mm": {
+          "type": "integer"
+        },
+        "y_mm": {
+          "type": "integer"
+        },
+        "vx_mm_s": {
+          "type": "integer"
+        },
+        "vy_mm_s": {
+          "type": "integer"
+        },
+        "yaw_deg": {
+          "type": "number"
+        },
+        "pitch_deg": {
+          "type": "number"
+        }
+      }
     }
   }
 }

@@ -59,6 +59,18 @@
       <button data-cmd="selftest" data-needs-head data-confirm="Run the servo self-test? The head moves left, right and up." disabled>Self-test</button>
       <button data-cmd="diag">Diagnostics</button>
     </div>
+    <label class="interlock">
+      <input type="checkbox" id="trackEnable" disabled>
+      Follow people <small>(the head turns to the nearest person by itself; saved on the head)</small>
+    </label>
+    <div class="row cal-inputs">
+      <label>People's faces are <select id="trackFaces" disabled>
+        <option value="above">above the robot's eyes</option>
+        <option value="level">level with them</option>
+        <option value="below">below them</option>
+        <option value="custom" hidden>custom</option></select></label>
+    </div>
+    <p class="live" id="trackLive"></p>
     <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>).</p>
     <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
     <p class="live" id="headLive"></p>

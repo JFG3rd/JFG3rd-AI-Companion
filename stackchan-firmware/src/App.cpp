@@ -18,7 +18,7 @@ static const char* TAG = "App";
 namespace {
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal", "attention"};
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
@@ -47,6 +47,15 @@ GazeConfig gazeConfig()
     g.field_yaw_deg   = config::GAZE_FIELD_YAW_DEG;
     g.field_pitch_deg = config::GAZE_FIELD_PITCH_DEG;
     g.neutral         = {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG};
+    g.limits          = {config::HEAD_YAW_MIN_DEG, config::HEAD_YAW_MAX_DEG, config::HEAD_PITCH_MIN_DEG,
+                         config::HEAD_PITCH_MAX_DEG};
+    g.eye_range_yaw_deg   = config::GAZE_EYE_RANGE_YAW_DEG;
+    g.eye_range_pitch_deg = config::GAZE_EYE_RANGE_PITCH_DEG;
+    g.head_lag_ms         = config::GAZE_HEAD_LAG_MS;
+    g.deadzone_deg        = config::GAZE_DEADZONE_DEG;
+    g.speed_min           = config::GAZE_SPEED_MIN;
+    g.speed_max           = config::GAZE_SPEED_MAX;
+    g.head_rate_deg_s     = config::GAZE_HEAD_RATE_DEG_S;
     return g;
 }
 
@@ -83,6 +92,7 @@ void App::begin()
     _face.begin(M5.Display);
     loadFaceStyle();
     loadRadarCal();
+    loadTrackSettings();
 
     RadarSerialConfig rc;
     rc.device_id          = _device_id;  // network source: named in the subscribe
@@ -144,12 +154,13 @@ void App::tick()
     }
     if (_rate_radar_process.due(now)) {
         _radar.process(now);
+        updateAttention(now);
     }
 
-    // Gaze -> head. MANUAL_GAZE is the only gaze source in M1; radar-driven
-    // AUTO_TRACK arrives in M2 (until then AUTO_TRACK holds the current pose).
-    if (_rate_gaze.due(now) && _motion.owner() == MotionOwner::ManualGaze) {
-        _motion.submit(MotionOwner::ManualGaze, _gaze.headPoseFor(_gaze.target()), config::GAZE_SPEED);
+    // Gaze -> eyes and head: `look` (MANUAL_GAZE) or the person the attention
+    // chose (AUTO_TRACK, when following is switched on).
+    if (_rate_gaze.due(now)) {
+        updateGaze(now);
     }
     _motion.tick(now);
 
@@ -260,6 +271,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             }
             _gaze.setTarget({in.x, in.y});
             _motion.setOwner(MotionOwner::ManualGaze);
+            _head_tracked = false;
             ESP_LOGI(TAG, "look x=%.2f y=%.2f -> MANUAL_GAZE", in.x, in.y);
             sendAck(in, true, nullptr, now);
             break;
@@ -320,6 +332,22 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 sendAck(in, ok, ok ? nullptr : "busy", now);
             }
             break;
+
+        case InType::Track: {
+            proto::TrackUpdate u;
+            if (!proto::parseTrack(_rx, std::strlen(_rx), u)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            if (u.has_enabled) _track_enabled = u.enabled;
+            if (u.has_face_rise) _face_rise_mm = u.face_rise_mm;
+            saveTrackSettings();
+            ESP_LOGI(TAG, "follow people: %s, faces %+d mm from the eyes", _track_enabled ? "ON" : "off",
+                     _face_rise_mm);
+            sendAck(in, true, nullptr, now);
+            sendState(now);
+            break;
+        }
 
         case InType::RadarCal: {
             proto::RadarCalUpdate u;
@@ -423,7 +451,11 @@ void App::sendPresence(uint32_t now)
     proto::PresenceReport p;
     p.count       = s.count;
     p.active      = static_cast<int8_t>(s.active);
-    p.provisional = true;
+    // While following is on, the active target is the attention's choice.
+    if (_track_enabled) {
+        p.active      = _attention.output().slot;
+        p.provisional = false;
+    }
     p.calibrated  = _radar_cal.calibrated;
     for (int i = 0; i < 3; ++i) {
         const auto& t = s.frame.targets[i];
@@ -439,7 +471,9 @@ void App::sendState(uint32_t now)
     const BridgeStatus bs = _bridge.status();
     proto::StateReport st;
     st.owner           = toString(_motion.owner());
-    st.tracking        = false;  // becomes true when M2 radar tracking drives the head
+    const attention::State as = _attention.output().state;
+    st.tracking        = _track_enabled && _motion.owner() == MotionOwner::AutoTrack &&
+                         as != attention::State::NoTarget && as != attention::State::Released;
     st.speaking        = false;
     st.selftest_active = _motion.selfTestActive();
     st.ota_active      = _ota_active;
@@ -450,6 +484,7 @@ void App::sendState(uint32_t now)
     st.uptime_ms       = now;
     st.free_heap       = ESP.getFreeHeap();
     st.radar_cal       = _radar_cal.report();
+    st.attention       = attentionReport();
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -538,6 +573,126 @@ void App::saveFaceStyle(const FaceStyle& st)
     }
 }
 
+// One radar frame -> the attention, in body coordinates.
+void App::updateAttention(uint32_t now)
+{
+    const RadarSnapshot& s = _radar.snapshot();
+    if (s.stats.valid_frames == _radar_frames_fed || s.status != ld2450::RadarStatus::Ok) {
+        _attention.tick(now);  // no new frame: only the timers run
+        return;
+    }
+    _radar_frames_fed = s.stats.valid_frames;
+    attention::Detection d[3];
+    size_t n = 0;
+    for (int i = 0; i < 3; ++i) {
+        const auto& t = s.frame.targets[i];
+        if (!t.valid) continue;
+        _radar_cal.apply(t.x_mm, t.y_mm, d[n].x_mm, d[n].y_mm);
+        d[n].slot = static_cast<int8_t>(i);
+        ++n;
+    }
+    _attention.update(now, d, n);
+}
+
+// Eyes first, then the head (GazeController). Runs at the gaze rate.
+void App::updateGaze(uint32_t now)
+{
+    const MotionOwner owner = _motion.owner();
+    if (owner != _gaze_owner) {
+        // Someone else moved the head meanwhile: start from where it is now.
+        _gaze.syncHead(_motion.hasCommanded() ? _motion.commanded()
+                                              : HeadPose{config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG});
+        _gaze_owner = owner;
+    }
+    _eyes_steered = false;
+
+    if (owner == MotionOwner::ManualGaze) {
+        const GazeOutput& g = _gaze.update(now);
+        if (g.move) _motion.submit(MotionOwner::ManualGaze, g.pose, g.speed);
+        _eyes_steered = true;
+        _eye_x        = g.eye_x;
+        _eye_y        = g.eye_y;
+        return;
+    }
+    if (owner != MotionOwner::AutoTrack || !_track_enabled || _motion.gestureActive()) {
+        return;  // following is off (or a gesture plays): the head holds, the eyes idle
+    }
+
+    const attention::Output& a = _attention.output();
+    if (a.has_target) {
+        const HeadPose dir = GazeController::directionTo(a.x_mm, a.y_mm, _face_rise_mm);
+        _gaze.setDirection(dir.yaw_deg, dir.pitch_deg);
+        const GazeOutput& g = _gaze.update(now);
+        if (g.move) {
+            _motion.submit(MotionOwner::AutoTrack, g.pose, g.speed);
+            _head_tracked = true;
+        }
+        _eyes_steered = true;
+        _eye_x        = g.eye_x;
+        _eye_y        = g.eye_y;
+    } else if (_head_tracked) {
+        // Everyone has left (released, then no target): ease back to neutral once.
+        _gaze.setDirection(config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG);
+        const GazeOutput& g = _gaze.update(now);
+        if (g.move) _motion.submit(MotionOwner::AutoTrack, g.pose, config::GAZE_RETURN_SPEED);
+        const HeadPose est = _gaze.headEstimate();
+        if (std::fabs(est.yaw_deg - config::HEAD_NEUTRAL_YAW_DEG) < 1.0f &&
+            std::fabs(est.pitch_deg - config::HEAD_NEUTRAL_PITCH_DEG) < 1.0f) {
+            _head_tracked = false;
+        }
+    }
+}
+
+proto::AttentionReport App::attentionReport() const
+{
+    const attention::Output& a = _attention.output();
+    proto::AttentionReport r;
+    r.present      = true;
+    r.enabled      = _track_enabled;
+    r.state        = attention::toString(a.state);
+    r.has_target   = a.has_target;
+    r.track        = a.track_id;
+    r.x_mm         = static_cast<int16_t>(a.x_mm);
+    r.y_mm         = static_cast<int16_t>(a.y_mm);
+    r.vx_mm_s      = static_cast<int16_t>(a.vx_mm_s);
+    r.vy_mm_s      = static_cast<int16_t>(a.vy_mm_s);
+    r.tracks       = a.tracks;
+    r.ghosts       = a.ghosts;
+    r.face_rise_mm = _face_rise_mm;
+    if (a.has_target) {
+        const HeadPose dir = GazeController::directionTo(a.x_mm, a.y_mm, _face_rise_mm);
+        r.yaw_deg          = dir.yaw_deg;
+        r.pitch_deg        = dir.pitch_deg;
+    }
+    return r;
+}
+
+// Following people is a saved setting (NVS, namespace "attention"); off by default,
+// so the head stays limp and still after power-on until someone switches it on.
+void App::loadTrackSettings()
+{
+    _track_enabled = false;
+    _face_rise_mm  = config::FACE_RISE_DEFAULT_MM;
+    Preferences prefs;
+    if (!prefs.begin("attention", true)) {
+        return;
+    }
+    _track_enabled = prefs.getBool("enabled", false);
+    _face_rise_mm  = prefs.getShort("face_rise", config::FACE_RISE_DEFAULT_MM);
+    prefs.end();
+    ESP_LOGI(TAG, "follow people: %s, faces %+d mm from the eyes", _track_enabled ? "ON" : "off", _face_rise_mm);
+}
+
+void App::saveTrackSettings()
+{
+    Preferences prefs;
+    if (prefs.begin("attention", false)) {
+        prefs.putBool("enabled", _track_enabled);
+        prefs.putShort("face_rise", _face_rise_mm);
+        prefs.end();
+    }
+}
+
 // The radar calibration survives restarts (NVS, namespace "radar"). Until one is
 // saved, the build default applies (RADAR_X_SIGN, no aim or offset).
 RadarCalibration App::radarCalDefaults() const
@@ -602,13 +757,12 @@ void App::renderFace(uint32_t now, bool force)
     // Eyes: a gesture's keyframes (e.g. rolled up), else the steered gaze,
     // else idle glances.
     const Keyframe* frame = _motion.gestureFrame();
-    const bool steered    = _motion.owner() == MotionOwner::ManualGaze;
+    const bool steered    = _eyes_steered;  // `look`, or a person being followed (updateGaze)
     _idle_gaze.update(now, !steered && !_motion.gestureActive());
-    const GazeTarget& g = _gaze.target();
     if (_motion.gestureActive()) {
         _mixer.setGaze(0.0f, frame ? frame->eyes_y : 0.0f);
     } else {
-        _mixer.setGaze(steered ? g.x : _idle_gaze.x(), steered ? g.y : _idle_gaze.y());
+        _mixer.setGaze(steered ? _eye_x : _idle_gaze.x(), steered ? _eye_y : _idle_gaze.y());
     }
     _mixer.update(now);
     _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);

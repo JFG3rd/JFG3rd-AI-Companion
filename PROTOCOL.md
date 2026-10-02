@@ -108,7 +108,7 @@ Summarized radar state:
 - Never one message per radar frame.
 - Top-level `x_mm`/`y_mm`/`speed_cm_s` describe the active target. They're omitted when `active_target` is −1.
 - `list` holds every valid target: `id` is the LD2450 slot (0–2) and `res_mm` is the sensor's distance resolution.
-- `provisional: true` means `active_target` comes from the Milestone 1 placeholder policy (nearest target). Milestone 2 replaces it with real selection and hysteresis.
+- `provisional: true` means `active_target` is the placeholder choice (the nearest target in this frame). While following is switched on (`track`), it is `false` and `active_target` is the slot of the person the attention chose (−1 if that person is not in this frame).
 - When the radar is STALE or NO_DATA, presence reports 0 targets.
 - `calibrated: true` once a `radar_cal` is saved on the head; `x_mm`/`y_mm` are then body coordinates.
   Each `list` item also carries `rx_mm`/`ry_mm`, the raw sensor coordinates, which the calibration routine
@@ -133,7 +133,8 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `owner` | Current head owner: `AUTO_TRACK`, `MANUAL_GAZE`, `MANUAL_HEAD`, `GESTURE`, or `CALIBRATION` |
 | `head` | Last commanded pose in the project convention |
 | `torque` | Whether servo torque is on |
-| `tracking` | Stays `false` until radar tracking drives the head (Milestone 2) |
+| `tracking` | `true` while following is on, `AUTO_TRACK` owns the head and the attention has a person |
+| `attention` | The radar attention: `enabled` (the `track` setting), `state` (`no_target`, `acquired`, `following`, `temporarily_lost`, `reacquiring`, `released`), `tracks`, `ghosts` (learned reflection spots), `face_rise_mm`, and while it has a place to look at: `track`, `x_mm`, `y_mm`, `vx_mm_s`, `vy_mm_s`, `yaw_deg`, `pitch_deg` |
 | `speaking` | Stays `false` until Milestone 4 |
 | `radar_cal` | The radar calibration in use: `calibrated`, `x_sign`, `aim_deg`, `offset_x_mm`, `offset_y_mm`, `height_mm` (see `radar_cal`) |
 
@@ -300,6 +301,22 @@ Console: `face color|background|eyes|pupils|features|hair-color|lips #RRGGBB`, `
 ```json
 {"v":1,"type":"face_style","seq":60,"t_ms":95000,"request_id":"pi-21","face":"#F2C9A0","background":"#1B2433",
  "shape":"oval","hair":"long","hair_color":"#3A2A20","nose":"triangle","brows":true}
+```
+
+### `track`
+Whether the head follows people. With `enabled: true` and `AUTO_TRACK` owning the head, the attention picks
+the nearest person from the radar (coasting through dropouts, ignoring steady reflections) and the gaze model
+moves the eyes at once and the head after them. Off by default, so the head stays still after power-on.
+- `enabled`: `true`/`false`.
+- `face_rise_mm`: −1000…1000, how far above the robot's eyes people's faces are (negative = below). The head
+  tilts up accordingly, more for someone close; it cannot tilt below level, so the eyes look down instead.
+
+Acked; both fields optional, saved across restarts. `look`, `head` and gestures still take the head as
+before; `auto` hands it back. The head announces the capability `attention` and reports `state.attention`.
+Console: `track on|off`, `track faces above|level|below|CM`, `track`.
+
+```json
+{"v":1,"type":"track","seq":80,"t_ms":120000,"request_id":"pi-40","enabled":true,"face_rise_mm":350}
 ```
 
 ### `radar_cal`

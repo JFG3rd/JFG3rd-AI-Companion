@@ -172,3 +172,26 @@ async def test_countdown_before_measuring(server, crooked):
     assert s["busy"] and "Measuring in 2 s" in s["text"]
     await until(lambda: "Measuring in 1 s" in routine.status()["text"])
     await until(lambda: routine.status()["step"] == "right", timeout=6)
+
+
+async def test_track_commands(server, fake):
+    runner = CommandRunner(server, server.latency)
+
+    async def run(line: str) -> str:
+        return await runner.run(parse_command(line))
+
+    await until(lambda: server.state.last_state.get("attention") is not None)
+    assert "follow people: off" in await run("track")
+    assert "follow people on" in await run("track on")
+    assert fake.fake.track_enabled is True
+    await until(lambda: server.state.last_state["attention"]["enabled"] is True)
+    assert "follow people: on" in await run("track")
+    assert "faces -35 cm" in await run("track faces below")
+    assert fake.fake.face_rise_mm == -350
+    assert "faces +20 cm" in await run("track faces 20")
+    assert fake.fake.face_rise_mm == 200
+    assert "follow people off" in await run("track off")
+    assert fake.fake.track_enabled is False
+    for bad in ("track maybe", "track faces sideways", "track faces 500", "track on now"):
+        with pytest.raises(ValueError):
+            parse_command(bad)

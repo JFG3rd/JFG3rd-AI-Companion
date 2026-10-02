@@ -187,6 +187,7 @@ class WebPanel:
                 ],
                 "active_id": presence.active_target if presence else -1,
                 "radar_calibrated": bool(presence and presence.calibrated),
+                "attention": head.last_state.get("attention"),
             },
             "radar_cal": self._runner.radar_cal.status(),
             "body": {**body.snapshot(), "detail": body.last_body_state},

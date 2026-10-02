@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:track",
+  "title": "track (Pi -> head)",
+  "description": "Whether the head follows people with the radar (the attention picks the nearest person; AUTO_TRACK then drives the eyes and the head), and how far above the robot's eyes people's faces are. Every field is optional; saved across restarts. Off by default: after power-on the head stays still until it is switched on. Acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "const": "track"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "face_rise_mm": {
+      "type": "integer",
+      "minimum": -1000,
+      "maximum": 1000,
+      "description": "people's faces above the robot's eyes (+) or below (-); the head tilts up accordingly, the eyes cover what the head cannot"
+    }
+  }
+}

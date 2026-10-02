@@ -23,5 +23,19 @@
     "offset_x_mm": -140,
     "offset_y_mm": 35,
     "height_mm": 110
+  },
+  "attention": {
+    "enabled": true,
+    "state": "following",
+    "tracks": 2,
+    "ghosts": 1,
+    "face_rise_mm": 350,
+    "track": 3,
+    "x_mm": -180,
+    "y_mm": 1040,
+    "vx_mm_s": 120,
+    "vy_mm_s": -10,
+    "yaw_deg": -9.8,
+    "pitch_deg": 18.3
   }
 }

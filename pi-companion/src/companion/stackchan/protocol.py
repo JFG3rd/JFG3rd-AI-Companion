@@ -58,6 +58,7 @@ class MsgType(StrEnum):
     FACE_STYLE = "face_style"
     BODY_STYLE = "body_style"
     RADAR_CAL = "radar_cal"
+    TRACK = "track"
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
@@ -294,6 +295,25 @@ def prompt_card_fields(
         "text": _check_bytes(text, CARD_TEXT_MAX_BYTES, "text"),
         "actions": buttons,
     }
+
+
+FACE_RISE_MAX_MM = 1000
+FACE_RISE_PRESETS = {"above": 350, "level": 0, "below": -350}  # people's faces vs the robot's eyes
+
+
+def track_fields(enabled: bool | None = None, face_rise_mm: float | None = None) -> dict[str, Any]:
+    """Follow people on/off, and where their faces are (mm above the robot's eyes; negative = below)."""
+    fields: dict[str, Any] = {}
+    if enabled is not None:
+        fields["enabled"] = bool(enabled)
+    if face_rise_mm is not None:
+        mm = round(float(face_rise_mm))
+        if abs(mm) > FACE_RISE_MAX_MM:
+            raise ValueError(f"faces must be within ±{FACE_RISE_MAX_MM // 10} cm of the eyes")
+        fields["face_rise_mm"] = mm
+    if not fields:
+        raise ValueError("nothing to change")
+    return fields
 
 
 def radar_cal_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:

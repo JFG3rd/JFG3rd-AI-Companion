@@ -36,8 +36,24 @@
             slFetchStatus(showStatus);
         }
 
+        // What the device had when this page loaded it. Saving sends only the
+        // fields changed since then, so a page left open for days cannot put
+        // old values back (it once restored an old Pi address this way).
+        var loaded = null;
+
+        function formSettings() {
+            return {
+                pi_host: document.getElementById("piHost").value.trim(),
+                pi_port: parseInt(document.getElementById("piPort").value, 10),
+                rotation: parseInt(document.getElementById("rotation").value, 10),
+                brightness: parseInt(document.getElementById("brightness").value, 10),
+                show_status: document.getElementById("showStatus").checked
+            };
+        }
+
         function loadSettings() {
             fetch("/api/settings").then(function (r) { return r.json(); }).then(function (s) {
+                loaded = s;
                 document.getElementById("piHost").value = s.pi_host;
                 document.getElementById("piPort").value = s.pi_port;
                 document.getElementById("rotation").value = String(s.rotation);
@@ -48,19 +64,20 @@
         }
 
         function saveSettings() {
-            var body = {
-                pi_host: document.getElementById("piHost").value.trim(),
-                pi_port: parseInt(document.getElementById("piPort").value, 10),
-                rotation: parseInt(document.getElementById("rotation").value, 10),
-                brightness: parseInt(document.getElementById("brightness").value, 10),
-                show_status: document.getElementById("showStatus").checked
-            };
+            var form = formSettings(), body = {}, changed = 0;
+            Object.keys(form).forEach(function (k) {
+                if (!loaded || form[k] !== loaded[k]) { body[k] = form[k]; changed++; }
+            });
+            if (!changed) { slStatus("settingsMsg", "Nothing changed."); return; }
             fetch("/api/settings", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body)
             }).then(function (r) {
-                return r.text().then(function (t) { slStatus("settingsMsg", t, r.ok ? "" : "error"); });
+                return r.text().then(function (t) {
+                    slStatus("settingsMsg", t, r.ok ? "" : "error");
+                    if (r.ok) loadSettings();   // the new baseline
+                });
             }).catch(function (e) { slStatus("settingsMsg", e.message, "error"); });
         }
 

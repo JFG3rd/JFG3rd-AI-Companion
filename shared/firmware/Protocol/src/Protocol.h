@@ -47,6 +47,7 @@ enum class InType : uint8_t {
     DisplayShow,   // body only; the card itself is read with parseDisplayCard()
     DisplayClear,  // body only
     RadarCal,      // head: radar mounting calibration; read with parseRadarCal()
+    Track,         // head: follow people on/off and where their faces are; read with parseTrack()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -192,6 +193,16 @@ struct RadarCalUpdate {
 };
 bool parseRadarCal(const char* json, size_t len, RadarCalUpdate& out);
 
+// track: whether the head follows people (radar attention), and how far above
+// the robot's eyes their faces are (negative = below). Optional fields; saved.
+constexpr int32_t kFaceRiseMaxMm = 1000;
+
+struct TrackUpdate {
+    bool has_enabled   = false;  bool enabled         = false;
+    bool has_face_rise = false;  int16_t face_rise_mm = 0;
+};
+bool parseTrack(const char* json, size_t len, TrackUpdate& out);
+
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);
 // Ack error string for a failed parseDisplayCard(), or nullptr for Ok.
@@ -255,6 +266,23 @@ struct RadarCalReport {
     int16_t height_mm   = 0;
 };
 
+struct AttentionReport {
+    bool present         = false;  // false leaves "attention" out of state
+    bool enabled         = false;  // the `track` setting
+    const char* state    = "no_target";
+    bool has_target      = false;
+    uint8_t track        = 0;
+    int16_t x_mm         = 0;      // where the head attends to (body frame)
+    int16_t y_mm         = 0;
+    int16_t vx_mm_s      = 0;
+    int16_t vy_mm_s      = 0;
+    uint8_t tracks       = 0;
+    uint8_t ghosts       = 0;      // learned ghost spots
+    float yaw_deg        = 0.0f;   // the direction of attention
+    float pitch_deg      = 0.0f;
+    int16_t face_rise_mm = 0;
+};
+
 struct StateReport {
     const char* owner      = "AUTO_TRACK";
     bool tracking          = false;
@@ -268,6 +296,7 @@ struct StateReport {
     uint32_t uptime_ms     = 0;
     uint32_t free_heap     = 0;
     RadarCalReport radar_cal;
+    AttentionReport attention;
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };

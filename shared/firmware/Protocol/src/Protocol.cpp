@@ -19,7 +19,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
-    {"radar_cal", InType::RadarCal},
+    {"radar_cal", InType::RadarCal}, {"track", InType::Track},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},    {"mouth", InType::Reserved},
 };
@@ -151,6 +151,8 @@ const char* toString(InType t)
             return "display_clear";
         case InType::RadarCal:
             return "radar_cal";
+        case InType::Track:
+            return "track";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -565,6 +567,33 @@ bool parseRadarCal(const char* json, size_t len, RadarCalUpdate& out)
     return any;
 }
 
+bool parseTrack(const char* json, size_t len, TrackUpdate& out)
+{
+    out = TrackUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    if (type == nullptr || std::strcmp(type, "track") != 0) {
+        return false;
+    }
+    JsonVariantConst v = obj["enabled"];
+    if (!v.isNull()) {
+        if (!v.is<bool>()) return false;
+        out.has_enabled = true;
+        out.enabled     = v.as<bool>();
+    }
+    v = obj["face_rise_mm"];
+    if (!v.isNull()) {
+        if (!v.is<int32_t>() || v.as<int32_t>() < -kFaceRiseMaxMm || v.as<int32_t>() > kFaceRiseMaxMm) return false;
+        out.has_face_rise = true;
+        out.face_rise_mm  = static_cast<int16_t>(v.as<int32_t>());
+    }
+    return out.has_enabled || out.has_face_rise;
+}
+
 const char* ackError(CardResult r)
 {
     switch (r) {
@@ -653,6 +682,23 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
         rc["offset_x_mm"]  = s.radar_cal.offset_x_mm;
         rc["offset_y_mm"]  = s.radar_cal.offset_y_mm;
         rc["height_mm"]    = s.radar_cal.height_mm;
+    }
+    if (s.attention.present) {
+        JsonObject a      = doc["attention"].to<JsonObject>();
+        a["enabled"]      = s.attention.enabled;
+        a["state"]        = s.attention.state;
+        a["tracks"]       = s.attention.tracks;
+        a["ghosts"]       = s.attention.ghosts;
+        a["face_rise_mm"] = s.attention.face_rise_mm;
+        if (s.attention.has_target) {
+            a["track"]     = s.attention.track;
+            a["x_mm"]      = s.attention.x_mm;
+            a["y_mm"]      = s.attention.y_mm;
+            a["vx_mm_s"]   = s.attention.vx_mm_s;
+            a["vy_mm_s"]   = s.attention.vy_mm_s;
+            a["yaw_deg"]   = round1(s.attention.yaw_deg);
+            a["pitch_deg"] = round1(s.attention.pitch_deg);
+        }
     }
     return finish(doc, buf, cap);
 }

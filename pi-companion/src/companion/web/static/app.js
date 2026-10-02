@@ -91,6 +91,52 @@ function showState(s) {
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
   drawRadar(h);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
+  showAttention(h.attention, s.connected && s.connected.head);
+}
+
+// ------------------------------------------------------------------ follow people
+
+const FACE_PRESETS_MM = { above: 350, level: 0, below: -350 };
+const ATTENTION_TEXT = {
+  no_target: "nobody in view", acquired: "someone new", following: "following",
+  temporarily_lost: "lost for a moment", reacquiring: "found again", released: "they left",
+};
+
+function showAttention(a, headConnected) {
+  const box = $("trackEnable"), faces = $("trackFaces");
+  box.disabled = faces.disabled = !headConnected || !a;
+  if (!a) {
+    $("trackLive").textContent = headConnected ? "This head firmware cannot follow people yet." : "";
+    return;
+  }
+  if (document.activeElement !== box) box.checked = a.enabled;
+  if (document.activeElement !== faces) {
+    const preset = Object.keys(FACE_PRESETS_MM).find((k) => FACE_PRESETS_MM[k] === a.face_rise_mm);
+    const custom = faces.querySelector('option[value="custom"]');
+    custom.hidden = !!preset;
+    custom.textContent = `${a.face_rise_mm > 0 ? "+" : ""}${Math.round(a.face_rise_mm / 10)} cm from the eyes`;
+    faces.value = preset || "custom";
+  }
+  const where = a.x_mm === undefined ? "" :
+    ` at ${(Math.hypot(a.x_mm, a.y_mm) / 1000).toFixed(1)} m, ${Math.abs(a.yaw_deg).toFixed(0)}° to its ${a.yaw_deg >= 0 ? "right" : "left"}`;
+  const ghosts = a.ghosts ? ` · ${a.ghosts} reflection spot${a.ghosts > 1 ? "s" : ""} ignored` : "";
+  $("trackLive").textContent =
+    `${a.enabled ? "On" : "Off"}: ${ATTENTION_TEXT[a.state] || a.state}${where}${ghosts}`;
+}
+
+function setupTracking() {
+  $("trackEnable").onchange = (e) => {
+    if (e.target.checked && !confirm("Follow people? The head will turn by itself whenever someone is in view.")) {
+      e.target.checked = false;
+      return;
+    }
+    send(`track ${e.target.checked ? "on" : "off"}`);
+    e.target.blur();
+  };
+  $("trackFaces").onchange = (e) => {
+    if (e.target.value !== "custom") send(`track faces ${e.target.value}`);
+    e.target.blur();
+  };
 }
 
 // ------------------------------------------------------------------ radar calibration
@@ -171,6 +217,15 @@ function drawRadar(h) {
       g.arc(toX(t.raw[0]), toY(t.raw[1]), 6, 0, 2 * Math.PI);
       g.stroke();
     }
+  }
+  const att = h.attention;
+  if (att && att.x_mm !== undefined) {                          // where the head attends to
+    g.strokeStyle = css.getPropertyValue("--accent");
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(toX(att.x_mm), toY(att.y_mm), 14, 0, 2 * Math.PI);
+    g.stroke();
+    g.lineWidth = 1;
   }
   for (const t of h.target_list || []) {
     const active = t.id === h.active_id;
@@ -394,5 +449,6 @@ setupHead();
 setupGeneric();
 setupFace();
 setupLooks();
+setupTracking();
 $("calHeight").oninput = () => (calHeightTouched = true);
 connect();

@@ -679,6 +679,52 @@ void test_presence_raw_and_state_radar_cal()
     TEST_ASSERT_NULL(std::strstr(buf, "radar_cal"));
 }
 
+void test_parse_track_and_state_attention()
+{
+    const char* m = R"({"v":1,"type":"track","enabled":true,"face_rise_mm":-350,"request_id":"pi-4"})";
+    Inbound in;
+    parseStr(m, in);
+    TEST_ASSERT_EQUAL(InType::Track, in.type);
+    TrackUpdate u;
+    TEST_ASSERT_TRUE(parseTrack(m, std::strlen(m), u));
+    TEST_ASSERT_TRUE(u.has_enabled && u.enabled && u.has_face_rise);
+    TEST_ASSERT_EQUAL_INT(-350, u.face_rise_mm);
+    const char* off = R"({"v":1,"type":"track","enabled":false})";
+    TEST_ASSERT_TRUE(parseTrack(off, std::strlen(off), u));
+    TEST_ASSERT_TRUE(u.has_enabled && !u.enabled && !u.has_face_rise);
+    const char* bad[] = {R"({"v":1,"type":"track"})", R"({"v":1,"type":"track","enabled":"yes"})",
+                         R"({"v":1,"type":"track","face_rise_mm":5000})", R"({"v":1,"type":"track","face_rise_mm":1.5})"};
+    for (const char* j : bad) {
+        TEST_ASSERT_FALSE_MESSAGE(parseTrack(j, std::strlen(j), u), j);
+    }
+
+    // The fullest state message still fits one frame.
+    StateReport st;
+    st.owner       = "MANUAL_GAZE";
+    st.head_yaw_deg = -59.9f;
+    st.head_pitch_deg = 24.9f;
+    st.wifi_rssi   = -100;
+    st.uptime_ms   = UINT32_MAX;
+    st.free_heap   = UINT32_MAX;
+    st.radar_cal   = {true, true, -1, -44.9f, -2000, -2000, -2000};
+    st.attention   = {true, true, "temporarily_lost", true, 255, -32000, 32000, -2000, -2000, 4, 4, -179.9f, -89.9f, -1000};
+    char buf[kMaxMessage];
+    const size_t n = encodeState(buf, sizeof(buf), st, UINT32_MAX, UINT32_MAX);
+    TEST_ASSERT_TRUE(n > 0 && n < kMaxMessage);
+    JsonDocument doc;
+    TEST_ASSERT_FALSE(deserializeJson(doc, buf));
+    TEST_ASSERT_TRUE(doc["attention"]["enabled"].as<bool>());
+    TEST_ASSERT_EQUAL_STRING("temporarily_lost", doc["attention"]["state"]);
+    TEST_ASSERT_EQUAL_INT(-32000, doc["attention"]["x_mm"].as<int>());
+    TEST_ASSERT_EQUAL_INT(-1000, doc["attention"]["face_rise_mm"].as<int>());
+    // No target: the position fields are left out.
+    st.attention.has_target = false;
+    TEST_ASSERT_TRUE(encodeState(buf, sizeof(buf), st, 1, 2) > 0);
+    doc.clear();
+    TEST_ASSERT_FALSE(deserializeJson(doc, buf));
+    TEST_ASSERT_TRUE(doc["attention"]["x_mm"].isNull());
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -696,6 +742,7 @@ int main(int, char**)
     RUN_TEST(test_parse_radar_cal);
     RUN_TEST(test_parse_prompt_card);
     RUN_TEST(test_presence_raw_and_state_radar_cal);
+    RUN_TEST(test_parse_track_and_state_attention);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);
     RUN_TEST(test_encode_hello);

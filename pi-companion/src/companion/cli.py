@@ -27,6 +27,9 @@ body figure NAME    neutral masculine feminine   body outfit NAME  pants skirt d
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
+track on|off        the head follows the nearest person (radar); saved on the head
+track faces WHERE   where people's faces are: above | level | below, or cm above the
+                    robot's eyes (negative = below); track shows the attention state
 radar cal start [D] guided radar calibration, D = your distance from the face in cm
                     (default 100); then: radar cal next|skip|retry|save|cancel
 radar cal           the head's radar calibration and the routine's step
@@ -55,6 +58,8 @@ from companion.stackchan.protocol import (
     BODY_CHOICES,
     EMOTIONS,
     FACE_CHOICES,
+    FACE_RISE_MAX_MM,
+    FACE_RISE_PRESETS,
     GESTURES,
     MsgType,
     Role,
@@ -65,6 +70,7 @@ from companion.stackchan.protocol import (
     gesture_fields,
     head_fields,
     look_fields,
+    track_fields,
 )
 from companion.stackchan.session import role_label
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
@@ -153,6 +159,8 @@ def parse_command(line: str) -> Command | None:
         return _parse_body(line, raw_args)
     if name == "radar":
         return _parse_radar(raw_args)
+    if name == "track":
+        return _parse_track(raw_args)
     raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
 
 
@@ -238,6 +246,22 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
     if len(raw_args) > 1:
         raise CommandError(f"body {sub}: expected no arguments")
     return Command("body", (sub,))
+
+
+def _parse_track(raw_args: list[str]) -> Command:
+    args = [a.lower() for a in raw_args]
+    if not args:
+        return Command("track", ("show",))
+    if args in (["on"], ["off"]):
+        return Command("track", (args[0],))
+    if len(args) == 2 and args[0] == "faces":
+        if args[1] in FACE_RISE_PRESETS:
+            return Command("track", ("faces", float(FACE_RISE_PRESETS[args[1]])))
+        (cm,) = _numbers("track faces", args[1:])
+        if abs(cm) * 10 > FACE_RISE_MAX_MM:
+            raise CommandError(f"track faces: within ±{FACE_RISE_MAX_MM // 10} cm")
+        return Command("track", ("faces", cm * 10))
+    raise CommandError("track: on | off | faces above|level|below|CM")
 
 
 def _parse_radar(raw_args: list[str]) -> Command:
@@ -339,6 +363,8 @@ class CommandRunner:
                 return await self._body(cmd.args)
             case "radar":
                 return await self._radar(cmd.args)
+            case "track":
+                return await self._track(cmd.args)
             case "latency":
                 summary = self._latency.summary() if self._latency else {}
                 if not summary:
@@ -383,6 +409,27 @@ class CommandRunner:
         ):
             lines.append("body follows the face")
         return "\n".join(lines) if lines else "head is not connected"
+
+    async def _track(self, args: tuple[float | str, ...]) -> str:
+        server = self._server
+        match args[0]:
+            case "show":
+                a = server.state.last_state.get("attention")
+                if not isinstance(a, dict):
+                    return "the head reports no attention (not connected, or older firmware)"
+                where = f", looking at x={a['x_mm']} y={a['y_mm']} mm" if "x_mm" in a else ""
+                return (
+                    f"follow people: {'on' if a.get('enabled') else 'off'}; {a.get('state')}{where}; "
+                    f"{a.get('tracks', 0)} track(s), {a.get('ghosts', 0)} ghost spot(s); "
+                    f"faces {a.get('face_rise_mm', 0) / 10:+.0f} cm from the eyes"
+                )
+            case "on" | "off":
+                reply = await server.request(MsgType.TRACK, **track_fields(enabled=args[0] == "on"))
+                return _ack_text(reply, f"follow people {args[0]}")
+            case "faces":
+                reply = await server.request(MsgType.TRACK, **track_fields(face_rise_mm=float(args[1])))
+                return _ack_text(reply, f"faces {float(args[1]) / 10:+.0f} cm from the eyes")
+        raise CommandError("unhandled track command")
 
     async def _radar(self, args: tuple[float | str, ...]) -> str:
         routine = self.radar_cal
