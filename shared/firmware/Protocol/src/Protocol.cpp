@@ -465,7 +465,7 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
 }
 
 namespace {
-constexpr const char* kFigureNames[] = {"neutral", "masculine", "feminine"};
+constexpr const char* kFigureNames[] = {"neutral", "masculine", "feminine", "robot"};
 constexpr const char* kOutfitNames[] = {"pants", "skirt", "dress"};
 }  // namespace
 

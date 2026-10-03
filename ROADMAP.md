@@ -62,7 +62,7 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 - Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)
 - [ ] **Body looks (user, 2026-09-25):** changeable clothes and body type. *First step done 2026-09-30:*
   `body_style` with figure (neutral, masculine, feminine), outfit (pants, skirt, dress) and colours, plus
-  eyelashes and lips on the face and combined looks in the control panel. Still open: more outfits
+  eyelashes and lips on the face and combined looks in the control panel; a robot figure (2026-10-03). Still open: more outfits
   (sleeves, collars, accessories) and choosing the look in the device console and by voice. The body is already drawn from a colour set and a few proportions (waist, hips as shares of the chest), so this becomes an "outfit + body type" setting: outfits (pants, skirt/dress, colours) and silhouettes (feminine, masculine, neutral via shoulder/waist/hip ratios), chosen in the device console, the control panel, or later by voice
 - Later: weather/image/diagram cards, body gestures, P4 camera (shares I2C pads with touch), P4 mic as an audio route. The P4 speaker as the voice output is planned in Milestone 4
 

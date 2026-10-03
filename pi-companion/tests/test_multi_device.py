@@ -379,7 +379,7 @@ def test_body_look_parsing():
     assert parse_command("body look reset").args == ("look", "reset")
     assert parse_command("face lashes on").args == ("lashes", True)
     assert parse_command("face lips #d0506a").args == ("lips", "#D0506A")
-    for bad in ("body figure robot", "body outfit cape", "body top teal", "body look", "face lashes maybe"):
+    for bad in ("body figure alien", "body outfit cape", "body top teal", "body look", "face lashes maybe"):
         with pytest.raises(CommandError):
             parse_command(bad)
 

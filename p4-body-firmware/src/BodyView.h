@@ -6,7 +6,9 @@
 // (neutral, masculine, feminine: the waist and hip widths) and an outfit
 // (pants with a belt; a skirt or a dress with the legs below in the skin
 // colour), in a top and a bottom colour. Hands and neck follow the face's skin
-// colour. Updates are skipped when nothing moved by a whole pixel, so a
+// colour. The robot figure is a machine instead: boxy plating in the top
+// colour, a chest panel with the heart as its glowing core, joints and legs in
+// the bottom colour, grippers, knee joints and block feet; no outfit, no skin. Updates are skipped when nothing moved by a whole pixel, so a
 // resting body invalidates little more than the beating heart.
 #pragma once
 
@@ -15,7 +17,7 @@
 #include "lvgl.h"
 
 // Same order as proto::Figure / proto::Outfit (checked in App.cpp).
-enum class Figure : uint8_t { Neutral, Masculine, Feminine };
+enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };
 
 struct BodyLook {
@@ -69,11 +71,12 @@ private:
     BodyLook _look;
     float _waist = 0.72f;        // waist and hip widths as shares of the chest (from the figure)
     float _hips_w = 0.90f;
+    bool _robot = false;         // the robot figure
     lv_obj_t* _neck  = nullptr;
     Poly _shirt;                 // breathes: the chest widens
     Poly _hips;                  // pants from the waist to the hips, or the skirt
     lv_obj_t* _heart = nullptr;
-    lv_obj_t* _parts[10] = {};   // legs, shoes, soles, belt/sash, buckle: static, hidden with the rest
+    lv_obj_t* _parts[16] = {};   // legs, shoes, soles, belt/sash, buckle, robot panels: static, hidden with the rest
     int _part_count = 0;
     lv_obj_t* _legs[2] = {};     // skin-coloured under a skirt or dress
     Arm _left;

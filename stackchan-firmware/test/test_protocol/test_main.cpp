@@ -574,7 +574,7 @@ void test_parse_body_style_and_face_extras()
     TEST_ASSERT_EQUAL(static_cast<int>(Outfit::Dress), static_cast<int>(u.outfit));
     TEST_ASSERT_TRUE(u.has_top && !u.has_bottom);
     TEST_ASSERT_EQUAL_HEX32(0x1FA59A, u.top);
-    const char* bad[] = {R"({"v":1,"type":"body_style"})", R"({"v":1,"type":"body_style","figure":"robot"})",
+    const char* bad[] = {R"({"v":1,"type":"body_style"})", R"({"v":1,"type":"body_style","figure":"alien"})",
                          R"({"v":1,"type":"body_style","outfit":"cape"})", R"({"v":1,"type":"body_style","top":"teal"})"};
     for (const char* j : bad) {
         TEST_ASSERT_FALSE_MESSAGE(parseBodyStyle(j, std::strlen(j), u), j);
@@ -590,6 +590,9 @@ void test_parse_body_style_and_face_extras()
     TEST_ASSERT_EQUAL_UINT8(90, fs.size_pct);
     const char* tiny = R"({"v":1,"type":"face_style","size":40})";
     TEST_ASSERT_FALSE(parseFaceStyle(tiny, std::strlen(tiny), fs));
+    const char* robot = R"({"v":1,"type":"body_style","figure":"robot"})";
+    TEST_ASSERT_TRUE(parseBodyStyle(robot, std::strlen(robot), u));
+    TEST_ASSERT_EQUAL(static_cast<int>(Figure::Robot), static_cast<int>(u.figure));
     const char* scaled = R"({"v":1,"type":"body_style","scale":105})";
     TEST_ASSERT_TRUE(parseBodyStyle(scaled, std::strlen(scaled), u));
     TEST_ASSERT_TRUE(u.has_scale);

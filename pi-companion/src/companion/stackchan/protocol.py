@@ -190,7 +190,10 @@ FACE_CHOICES = {
     "nose": ("none", "button", "dot", "triangle", "round"),
 }
 FACE_SWITCHES = ("brows", "lashes")
-BODY_CHOICES = {"figure": ("neutral", "masculine", "feminine"), "outfit": ("pants", "skirt", "dress")}
+BODY_CHOICES = {
+    "figure": ("neutral", "masculine", "feminine", "robot"),
+    "outfit": ("pants", "skirt", "dress"),
+}
 BODY_COLORS = ("top", "bottom")
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 

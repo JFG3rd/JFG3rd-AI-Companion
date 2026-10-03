@@ -20,8 +20,10 @@
       "enum": [
         "neutral",
         "masculine",
-        "feminine"
-      ]
+        "feminine",
+        "robot"
+      ],
+      "description": "robot: a machine (plating in the top colour, joints and legs in the bottom colour, a chest panel with the heart as its core); the outfit and the skin colour do not apply"
     },
     "outfit": {
       "enum": [

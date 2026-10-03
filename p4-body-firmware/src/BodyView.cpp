@@ -14,6 +14,11 @@ constexpr uint32_t kShoe        = 0xE53935;  // red sneakers
 constexpr uint32_t kSole        = 0xF5F5F5;
 constexpr uint32_t kRobot       = 0xDCE2EA;  // hands and neck: the head's white plastic
 constexpr uint32_t kRobotEdge   = 0x9AA5B4;
+// The robot figure's details.
+constexpr uint32_t kPanel       = 0x1F2A33;  // the chest panel the heart glows in
+constexpr uint32_t kGripper     = 0x37474F;
+constexpr uint32_t kFoot        = 0x263238;
+constexpr uint32_t kLights[3]   = {0x29B6F6, 0xFFCA28, 0x66BB6A};  // status lights at the waist
 
 uint32_t shade(uint32_t rgb, int pct)  // pct % of each channel: outlines
 {
@@ -61,16 +66,32 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     _torso_w = _heart_d = _glow = -1;
     _heart_rgb   = 0xFFFFFFFF;
     _left.last_x = _right.last_x = INT32_MIN;
+    _robot = look.figure == Figure::Robot;
     switch (look.figure) {
         case Figure::Feminine:  _waist = 0.60f; _hips_w = 0.98f; break;  // hourglass
         case Figure::Masculine: _waist = 0.84f; _hips_w = 0.86f; break;  // straight
+        case Figure::Robot:     _waist = 0.90f; _hips_w = 0.92f; break;  // a box
         case Figure::Neutral:
         default:                _waist = 0.72f; _hips_w = 0.90f; break;
     }
-    const bool pants      = look.outfit == Outfit::Pants;
+    const bool pants      = _robot || look.outfit == Outfit::Pants;  // a robot wears no skirt
     const uint32_t top    = look.top;
-    const uint32_t bottom = look.outfit == Outfit::Dress ? look.top : look.bottom;
+    const uint32_t bottom = !_robot && look.outfit == Outfit::Dress ? look.top : look.bottom;
 
+    if (_robot) {
+        // Straight legs with a knee joint, on block feet.
+        for (int i = 0; i < 2; ++i) {
+            const body::Rect& leg = i == 0 ? _l.leg_left : _l.leg_right;
+            const body::Rect r    = {leg.x + leg.w / 8, leg.y, leg.w * 3 / 4, leg.h};
+            _legs[i]              = part(screen, r, bottom, 3, shade(bottom, 55), 3);
+            const int32_t kd      = r.w + 6;
+            part(screen, {r.x + r.w / 2 - kd / 2, r.y + r.h / 2 - kd / 2, kd, kd}, shade(bottom, 75), LV_RADIUS_CIRCLE,
+                 shade(bottom, 45), 3);
+        }
+        for (const body::Rect* shoe : {&_l.shoe_left, &_l.shoe_right}) {
+            part(screen, {shoe->x, shoe->y - 2, shoe->w, shoe->h + 2}, kFoot, 4, shade(top, 60), 2);
+        }
+    } else
     // Legs and shoes first: the hips or the skirt cover the top of the legs.
     for (int i = 0; i < 2; ++i) {
         const body::Rect& leg = i == 0 ? _l.leg_left : _l.leg_right;
@@ -79,6 +100,7 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
         _legs[i] = part(screen, r, pants ? bottom : kRobot, 6, pants ? shade(bottom, 55) : kRobotEdge, pants ? 3 : 2);
     }
     for (const body::Rect* shoe : {&_l.shoe_left, &_l.shoe_right}) {
+        if (_robot) break;
         part(screen, *shoe, kShoe, shoe->h / 2, 0x8E1B18, 2);
         const body::Rect sole = {shoe->x + 3, shoe->bottom() - 5, shoe->w - 6, 4};
         part(screen, sole, kSole, 2, 0, 0);
@@ -92,7 +114,8 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
         lv_obj_set_style_line_rounded(arm->line, true, 0);
         lv_obj_set_clickable(arm->line, false);
         const int32_t hand = _l.arm_width + _l.arm_width / 2;
-        arm->hand = makeShape(screen, kRobot, LV_RADIUS_CIRCLE);
+        // A robot has square grippers; a person round hands.
+        arm->hand = makeShape(screen, _robot ? kGripper : kRobot, _robot ? 4 : LV_RADIUS_CIRCLE);
         lv_obj_set_style_border_width(arm->hand, 2, 0);
         lv_obj_set_style_border_color(arm->hand, lv_color_hex(kRobotEdge), 0);
         lv_obj_set_size(arm->hand, hand, hand);
@@ -137,11 +160,29 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     makePoly(screen, _shirt, top, shade(top, 55), 4);
     setShirt(_l.shirt.w);
 
+    if (_robot) {
+        // The chest panel the heart glows in, and a vent below it.
+        const int32_t pw = _l.heart_radius * 3, ph = _l.heart_radius * 3;
+        part(screen, {_l.heart_center.x - pw / 2, _l.heart_center.y - ph / 2, pw, ph}, kPanel, 8, shade(top, 50), 3);
+        const int32_t vw = pw * 2 / 3, vy = _l.heart_center.y + ph / 2 + 8;
+        for (int i = 0; i < 3; ++i) {
+            part(screen, {_l.heart_center.x - vw / 2, vy + i * 7, vw, 3}, shade(top, 45), 1, 0, 0);
+        }
+    }
+
     // At the waist: a belt with a buckle over pants, a thin waistband over a
     // skirt, a sash in a darker shade on a dress.
     const int32_t waist   = static_cast<int32_t>(_l.torso.w * _waist);
     const body::Rect band = {_l.torso.x + (_l.torso.w - waist) / 2, _l.belt.y, waist, _l.belt.h};
-    if (pants) {
+    if (_robot) {
+        // A joint band with three status lights.
+        part(screen, band, shade(bottom, 60), 3, shade(bottom, 40), 2);
+        const int32_t ld = std::max<int32_t>(6, band.h - 4);
+        for (int i = 0; i < 3; ++i) {
+            const int32_t lx = band.x + band.w / 2 + (i - 1) * (ld + 6) - ld / 2;
+            part(screen, {lx, band.y + (band.h - ld) / 2, ld, ld}, kLights[i], LV_RADIUS_CIRCLE, 0, 0);
+        }
+    } else if (pants) {
         part(screen, band, kBelt, 3, 0, 0);
         const int32_t bw = std::max<int32_t>(10, _l.belt.h * 2);
         part(screen, {band.x + (band.w - bw) / 2, band.y - 2, bw, band.h + 4}, kBuckle, 3, 0x9C7A00, 2);
@@ -223,7 +264,7 @@ void BodyView::setShirt(int32_t chest_w)
     const float H  = static_cast<float>(_l.hips.y - _l.shirt.y + _l.belt.h / 2);  // down to the belt
     const float c  = W / 2.0f;
     const float ww = _l.torso.w * _waist / 2.0f;  // the waist does not breathe
-    const float r  = W * 0.14f;                   // shoulder rounding
+    const float r  = W * (_robot ? 0.05f : 0.14f);  // shoulder rounding (square on a robot)
     const lv_point_precise_t pts[] = {
         {r, 0},          {W - r, 0},      {W - r * 0.3f, r * 0.3f}, {W, r},
         {W, H * 0.42f},  {c + ww, H},     {c - ww, H},              {0, H * 0.42f},
@@ -238,6 +279,15 @@ void BodyView::setShirt(int32_t chest_w)
 
 void BodyView::setSkin(uint32_t rgb)
 {
+    if (_robot) {
+        // A robot's neck and grippers are metal, whatever the face's skin.
+        lv_obj_set_style_bg_color(_neck, lv_color_hex(_look.top), 0);
+        lv_obj_set_style_border_color(_neck, lv_color_hex(shade(_look.top, 55)), 0);
+        for (lv_obj_t* hand : {_left.hand, _right.hand}) {
+            lv_obj_set_style_border_color(hand, lv_color_hex(shade(_look.top, 70)), 0);
+        }
+        return;
+    }
     const uint32_t r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
     if ((r * 299 + g * 587 + b * 114) / 1000 < 60) {
         rgb = kRobotSkin;

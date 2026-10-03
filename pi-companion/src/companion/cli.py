@@ -24,7 +24,7 @@ face reset          the default face look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
-body figure NAME    neutral masculine feminine   body outfit NAME  pants skirt dress
+body figure NAME    neutral masculine feminine robot   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait

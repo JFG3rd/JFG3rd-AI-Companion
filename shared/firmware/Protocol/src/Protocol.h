@@ -164,7 +164,7 @@ struct FaceStyleUpdate {
 // at all. Nothing is applied then. `nose` also accepts true (button) / false (none).
 bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out);
 // body_style: the body display's figure and clothes. Optional fields as above.
-enum class Figure : uint8_t { Neutral, Masculine, Feminine };
+enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };
 
 struct BodyStyleUpdate {

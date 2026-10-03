@@ -35,7 +35,7 @@ const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "ge
 
 // body::Mood and body::Region mirror the protocol enums (also checked by the native tests).
 static_assert(static_cast<int>(body::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
-static_assert(static_cast<int>(Figure::Feminine) == static_cast<int>(proto::Figure::Feminine), "figures");
+static_assert(static_cast<int>(Figure::Robot) == static_cast<int>(proto::Figure::Robot), "figures");
 static_assert(static_cast<int>(Outfit::Dress) == static_cast<int>(proto::Outfit::Dress), "outfits");
 static_assert(body::kMaxPromptButtons == static_cast<int>(proto::kCardMaxActions), "prompt buttons");
 static_assert(static_cast<int>(body::Region::None) == static_cast<int>(proto::TouchRegion::None), "region order");

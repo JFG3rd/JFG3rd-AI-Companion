@@ -310,13 +310,14 @@ Both devices save the look. In the console: `face shape oval`, `face hair long`,
 face on the head's screen from the chin up; *Body size* (Body display card, 70–110 %) resizes the body figure
 around its neck, which stays under the head. Both default to 95 %. Console: `face size 95`, `body scale 95`.
 
-**The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine), the outfit
+**The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine, or **robot**:
+a machine with metal plating, a chest panel with the glowing heart, grippers, knee joints and block feet), the outfit
 (pants, skirt, dress) and the top and bottom colours; the body saves them. In the console:
 `body figure feminine`, `body outfit dress`, `body top #1FA59A`, `body bottom #1FA59A`, `body look reset`.
 
 **Looks:** the *Looks* card sets face and body together in one click: several feminine looks with light,
 medium, tan, brown and deep skin tones, different hairstyles and hair colours, a teal scrubs outfit, and the
-classic robot (which resets both).
+classic robot and a white robot, which reset the face and give the body the robot figure.
 
 
 The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control

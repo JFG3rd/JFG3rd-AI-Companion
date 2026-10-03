@@ -339,7 +339,12 @@ const FACE_PRESETS = {
 
 // Face + body together. Named by the look, never by a nationality.
 const LOOKS = [
-  { label: "Classic robot", reset: true, face: {}, body: {} },
+  { label: "Classic robot", reset: true, face: {},
+    body: { figure: "robot", top: "#B0BEC5", bottom: "#546E7A" } },
+  { label: "White robot", reset: true,
+    face: { shape: "square", nose: "none", color: "#ECEFF1", background: "#10161C", eyes: "#0D1B2A",
+            pupils: "#4FC3F7", features: "#37474F", brows: "off" },
+    body: { figure: "robot", top: "#ECEFF1", bottom: "#78909C" } },
   { reset: true, label: "Light skin, blonde, pink dress",
     face: { shape: "oval", hair: "long", nose: "dot", color: "#F5D5BE", background: "#1B2433",
             "hair-color": "#E0B860", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#6A4A3A",

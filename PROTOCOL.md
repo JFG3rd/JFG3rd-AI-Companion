@@ -349,7 +349,9 @@ typed values (`radar cal set …`).
 ### `body_style`
 The body figure and its clothes. Acked; every field optional, only the ones present change, saved in the
 body's NVS. `reset: true` returns to the default look first. Anything malformed gets `invalid_fields`.
-- `figure`: `neutral`, `masculine` (broad waist, narrow hips), `feminine` (narrow waist, wider hips).
+- `figure`: `neutral`, `masculine` (broad waist, narrow hips), `feminine` (narrow waist, wider hips), `robot`
+  (a machine: boxy plating in the `top` colour, a chest panel with the heart as its core, joints, legs with
+  knee joints and grippers in the `bottom` colour, block feet; the outfit and the skin colour don't apply).
 - `outfit`: `pants`, `skirt` (legs in skin colour below the hem), `dress` (top and skirt in the `top` colour).
 - `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
 - `scale`: 70…110, the figure's size in % around its neck, which stays under the real head (default 95).
