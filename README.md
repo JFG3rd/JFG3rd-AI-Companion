@@ -5,7 +5,7 @@ body display and a Raspberry Pi running the conversation with Claude.
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/Status-Milestone%202%20starting-blue)](ROADMAP.md)
+[![Status](https://img.shields.io/badge/Status-Milestone%203%20face%20%E2%80%A2%20M4%20next-blue)](ROADMAP.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
 ## Why this project exists
@@ -35,7 +35,7 @@ even while it is thinking.
 - **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
 
-> **Status: Milestone 2 (radar tracking) starting.** Milestone 1 is verified on the physical unit except the radar geometry checks, which the radar calibration routine (next) completes. The body display (Milestone 1.2) runs with the head against the Pi, and a basic face (Milestone 3) is already on the head. Follow the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
+> **Status (2026-10-03):** Milestones 1, 1.2 and 1.3 are done and verified on the robot (only bring-up step 11, several people, and step 15, battery current, are open). Milestone 2 is built: the radar is calibrated on the unit and the head follows the nearest person (tried on the unit; the full on-robot checks are pending). Milestone 3, the living face, is largely done: springs, per-eye blinks and winks, micro-saccades, idle drowsiness and sleep, drawing in its own task, an expression gallery on the Mac. The head and the body each have their own web page, the Pi has the control panel for everything. **Next: Milestone 4, speech.** See [ROADMAP.md](ROADMAP.md), the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
 
 ## Design approach
 
@@ -80,15 +80,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Link to the Pi:** WebSocket client with exponential backoff, and presence telemetry at 5 Hz when occupied and 1 Hz when empty.
 - **Head control:** single-owner motion (`AUTO_TRACK` / `MANUAL_GAZE` / `MANUAL_HEAD` / `CALIBRATION`). Servos stay still at boot, and the self-test runs only on command.
 - **OTA updates:** over Wi-Fi via ArduinoOTA.
-- **Device portal:** a lightweight local status page at `http://<stackchan-ip>/`, styled from the imported web interface. It reports firmware, Wi-Fi, IP, RSSI, and Pi WebSocket state.
-- **Face:** blinking eyes, eyebrows, idle glances and nine emotions, with configurable face shape, hair, nose, colours, eyelashes and lips; `tantrum` and `thinking` gestures move the head.
+- **Head device console:** `http://<stackchan>.local/`, works without the Pi: status, Follow people and the face height, a live radar plot, the radar calibration, head buttons (back to following, look ahead, self-test, fall asleep), links to the body's page and the control panel.
+- **Face:** nine emotions on springs (a surprise pops and settles), per-eye blinks with the odd wink, micro-saccades and glances, a blink rate and gaze pace that follow the mood, drowsy after 5 minutes alone and asleep after 15; looks with face shapes (including a robot helmet), hair, nose, colours, lashes, lips, width and height; `tantrum` and `thinking` gestures move the head. The face draws in its own task. `tools/face_gallery.sh` draws every emotion on the Mac.
+- **Following people:** the calibrated radar, an attention that coasts through dropouts and ignores reflections, and eyes-first gaze (the head follows the eyes); switched on with `track on` or in the panel.
 - **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`), latency logging to JSONL, and a control panel in the browser (`:8080`). Runs as a service that starts at boot.
 - **Simulator:** a simulated StackChan for working without hardware.
-- **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure; pants, skirt or dress) that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head.
+- **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure with pants, skirt or dress; a metal robot; a modern white companion robot on a stand), sized to fit the head and remembered per figure, that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head.
 
-- **Following people (M2):** the radar is calibrated to the robot's own directions with a guided routine, and the head can follow the nearest person (eyes first, then the head), ignoring radar reflections. Switched on with `track on` or in the control panel; built, being verified on the unit.
-
-Not yet implemented: the rest of the procedural face (M3),
+Not yet implemented: a live face simulator window and faster face drawing (M3 leftovers),
 speech (M4–M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start

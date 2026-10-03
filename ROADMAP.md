@@ -1,5 +1,8 @@
 # Roadmap
 
+**Where we are (2026-10-03):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first part (the
+head's own page); M2 built and calibrated on the unit, on-robot checks pending; M3 largely done. **Next: M4.**
+
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
 on real hardware.
@@ -88,11 +91,10 @@ Built 2026-10-03 (head 116 native tests); **still to verify on the unit**.
 
 ## Milestone 3: Procedural Face and Local Life
 
-Started early (2026-09-25) with a **basic face** on the head: ExpressionMixer (eight emotions, intensity,
-eased per parameter), BlinkEngine (irregular, double and sleepy blinks), IdleGaze glances, FaceEngine
-(anti-aliased eyes with pupils and highlights, lid tilt, squint, curved mouth; redraws only on change), the
-`emotion` message handled, pupils following `look`, the status screen on a tap. 13 native tests. Everything
-below is still to do on top of it.
+Started early (2026-09-25) with a basic face; **largely done 2026-10-03**: springs and anticipation, per-eye
+blinks and winks, mood-dependent blink rate and gaze pace, micro-saccades and look-aways, idle drowsiness and
+sleep, drawing in its own task, many looks (shapes including a robot helmet, hair, width and height), and an
+expression gallery on the Mac. Open: a live simulator window and faster drawing.
 
 - [x] FaceEngine (parametric eyes, pupils, lids, brows, mouth) replaces StatusView (the status screen on a tap)
 - [x] Face looks: shapes, hairstyles, noses, colours, eyelashes, lips (`face_style`, saved on the head)

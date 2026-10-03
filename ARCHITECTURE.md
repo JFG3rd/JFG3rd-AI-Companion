@@ -67,19 +67,24 @@ about the head, or the other way round, goes through the Pi.
 | `shared/firmware/RadarLink` | pure C++ | The body → head UDP radar link: frame datagram, subscribe message, sequence tracking, subscription expiry |
 | `lib/RadarTracker` | Arduino | Two sources at once: the PORT.C UART and RadarLink datagrams from the body display, each with its own parser; the one delivering frames is used (the UART wins). Publishes a `RadarSnapshot` |
 | `shared/firmware/Protocol` | pure C++ | Protocol v1 encode/decode (ArduinoJson), with unknown-type tolerance. Shared with the body firmware (`lib_extra_dirs`) |
-| `lib/GazeController` | pure C++ | Gaze target → motion. M1 placeholder: head only. M2: eyes first, head follows |
+| `lib/RadarCalibration` | pure C++ | Sensor → body coordinates from the saved `radar_cal` (sign, aim, offset, height) |
+| `lib/SpatialAttention` | pure C++ | M2: radar tracks (α-β filter, prediction, coasting through dropouts), ghost suppression, the nearest person with a switch margin, attention states |
+| `lib/GazeController` | pure C++ | M2 natural model: the eyes go to the target at once, the head follows after a lag, the eyes recentre; the eyes cover what the head cannot reach |
 | `lib/MotionController` | pure C++ | **Single writer of head targets.** `MotionOwner`, soft limits, dead zone, rate limit, self-test |
 | `shared/firmware/Timing` | pure C++ | `RateLimiter` for independent loop rates (shared) |
 | `lib/WebSocketBridge` | Arduino / FreeRTOS | Wi-Fi, WS client with backoff, ArduinoOTA, in its own task on core 0 |
+| `lib/WebPortal` | Arduino | The head's device console (`/`, `/api/status`, `/api/track`, `/api/head`): status, follow people, radar plot, head buttons; callbacks into `App` |
 | `lib/StatusView` | M5GFX | Engineering status screen; shown for 10 s on a screen tap, and during OTA |
-| `lib/ExpressionMixer` | pure C++ | Basic M3: emotion + intensity → `FaceParams` (eyes: openness, lid tilt, squint, pupil size; mouth: smile, openness, width), each eased with its own time constant; `IdleGaze` glances when nothing steers the eyes |
-| `lib/BlinkEngine` | pure C++ | Basic M3: irregular blinks (deterministic per seed), double blinks, slower when sleepy |
-| `lib/FaceEngine` | M5GFX | Basic M3: draws `FaceParams` (anti-aliased eyes, pupils with highlight, lid cuts, squint, eyebrows, a nose, curved mouth) in a `FaceStyle` palette (set by `face_style`, kept in NVS) into a face-area sprite in internal RAM, pushed only when the frame changed (~33 ms per frame; ~39 ms with a shaped face or hair, whose background layer (face shape and hair, redrawn only on a style change) lives in a PSRAM sprite and is copied into each frame) |
+| `lib/ExpressionMixer` | pure C++ | M3: emotion + intensity → `FaceParams`; eyes, pupils, brows and gaze on damped springs with anticipation, the rest eased; `IdleGaze`: glances, micro-saccades, look-aways, paced by the mood |
+| `lib/BlinkEngine` | pure C++ | M3: irregular, double and sleepy blinks, per eye (one eye trailing, winks), the rate set by the mood |
+| `lib/IdleBehaviour` | pure C++ | M3: awake → drowsy → asleep → waking from the time since the last interaction; face only |
+| `lib/FaceEngine` | M5GFX | M3: draws `FaceParams` into any LovyanGFX target (the display, or an off-screen canvas for the Mac gallery) (anti-aliased eyes, pupils with highlight, lid cuts, squint, eyebrows, a nose, curved mouth) in a `FaceStyle` palette (set by `face_style`, kept in NVS) into a face-area sprite in internal RAM, pushed only when the frame changed (~33 ms per frame; ~39 ms with a shaped face or hair, whose background layer (face shape and hair, redrawn only on a style change) lives in a PSRAM sprite and is copied into each frame) |
 | `lib/GestureEngine` | pure C++ | Keyframe gestures (`tantrum`), played by `MotionController::startGesture()` as the `Gesture` owner with wider pitch limits; returns to the start pose, and a command mid-gesture returns there first |
 | `src/HardwareInit` | app | StackChan-BSP bring-up and motion safety configuration |
 | `src/StackChanHeadActuator` | app | `IHeadActuator` over BSP `Motion`: the only code that touches the servos |
+| `src/ScreenTask` | app / FreeRTOS | The only code that draws: face, status and OTA screens in their own task on core 0; the loop publishes the newest frame |
 | `src/App` | app | Wires the modules together, routes messages, runs the rate-limited loop |
-| `lib/{LipSync,IdleBehaviour}` | placeholders | README only; responsibilities defined, no code yet |
+| `lib/LipSync` | placeholder | README only (M5) |
 
 The pure modules build for the host (`pio test -e native`), so parsing, protocol
 and motion logic are tested without hardware.
@@ -88,7 +93,8 @@ and motion logic are tested without hardware.
 
 | Context | Core | What runs | Why |
 |---|---|---|---|
-| Arduino `loop()` | 1 | Radar drain/process, gaze, motion ticks, telemetry, display | Cooperative and non-blocking. Every activity has its own rate limiter |
+| Arduino `loop()` | 1 | Radar drain/process, attention, gaze, motion ticks, telemetry, face logic, the web portal | Cooperative and non-blocking. Every activity has its own rate limiter; slowest pass ~5-10 ms |
+| `screen` task | 0 | Drawing the face (30-40 ms a frame) and the status screen | Drawing used to stall the loop; the loop now only publishes the newest frame |
 | `net` task | 0 | Wi-Fi, WebSocket client, ArduinoOTA | TCP connect, DNS, or OTA can block for seconds inside the libraries. Isolating them keeps the reflex loop alive |
 | BSP `motion_task` | any | Spring animation of both servos at 50 Hz | Provided by StackChan-BSP; we only set targets |
 
@@ -182,6 +188,9 @@ stopping audio and camera.
 | `stackchan/session.py` | M1.2 | One connected device: socket, sequence numbers, request/ack correlation |
 | `stackchan/state.py` | M1, M1.2 | Per-role state: head (radar, state, diag) and body (screen, card, touches, keys, privacy) |
 | `radar/target_state.py` | M1 | Latest presence with staleness |
+| `radar/calibration.py`, `radar/cal_routine.py` | M2 | Radar mounting calibration: capture (picks the person among ghosts), solve, the guided routine with prompts on the body and the panel |
+| `looks_memory.py` | M1.2 | Face width/height and body size remembered per body figure (`state/looks.json`) |
+| `web/` | M1.3 | The control panel: HTTP + WebSocket, Basic auth, runs console lines |
 | `services/latency.py` | M1 | Named marks → durations → JSONL + p50/p95 |
 | `services/logging.py` | M1 | Console + rotating file logs |
 | `cli.py` | M1 | Development console |
@@ -255,6 +264,10 @@ page and port is listed in [UsersManual.md](UsersManual.md#web-pages-and-network
 and no external fonts or scripts. Both are reachable only on the local network and require a password.
 
 ### StackChan device console (standalone)
+
+**Now (2026-10-03):** the first part is on the head (`lib/WebPortal`, served from the main loop): status,
+follow people and the face height, a live radar plot, the calibration in use, head buttons and links to the
+body's page and the control panel. The rest below is the target.
 
 The StackChan has its own full debug and settings website. It works with **no Pi, no router and no
 internet**: if Wi-Fi fails, it starts its own access point with a captive setup page.

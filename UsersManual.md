@@ -16,14 +16,17 @@ Verified on the working unit:
 - The body display (ESP32-P4X, Milestone 1.2): body, emotions, cards, touch, keys, looks, landscape and
   portrait, and the radar on its J1 header forwarded to the head.
 - The companion as a service on the Raspberry Pi, with both devices connected by the Pi's name.
+- Radar calibration (done at 1 m), ownership and self-test, diagnostics under load and link resilience.
+- Following people (Milestone 2): switched on and tried; the full checks are pending.
+- The living face (Milestone 3): springs, per-eye blinks, idle drowsiness and sleep, drawing in its own task.
+- The head's own web page, the body's, and the control panel, linked to each other.
 
 Not yet completed:
 
-- Radar calibration on the unit (the routine is built; see *Calibrating the Radar*), then the multi-target
-  and diagnostics checks.
-- Ownership and self-test checks on the unit (bring-up step 7).
-- Radar tracking (Milestone 2).
-- Persistent Wi-Fi provisioning from the web portal.
+- Bring-up step 11 (several people) and step 15 (battery current).
+- The full on-robot checks of following people.
+- Wi-Fi setup and settings on the head's own page (Milestone 1.1).
+- Speech (Milestone 4 onwards).
 
 ## Network Layout
 
