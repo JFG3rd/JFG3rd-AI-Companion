@@ -61,6 +61,7 @@ private:
     std::atomic<bool> _net_up{false};
     std::atomic<bool> _privacy{false};
     std::atomic<bool> _connected{false};
+    std::atomic<bool> _dropped{false};  // set by the client task; the link task rebuilds the client
     std::atomic<bool> _capture{false};
     std::atomic<bool> _playing{false};
     std::atomic<uint8_t> _volume{70};

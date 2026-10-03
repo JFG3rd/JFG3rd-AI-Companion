@@ -94,11 +94,15 @@ void AudioLink::playbackLoop()
     }
 }
 
-// Keeps the client pointed at the current target; esp_websocket_client
-// reconnects on its own (every 3 s) while the Pi is away.
+// Keeps the client pointed at the current target. Reconnecting is ours, as in
+// PiLink: the client's own auto-reconnect stopped trying after the Pi restarted
+// (2026-10-03). A dropped or hung client is destroyed and rebuilt after 3 s.
 void AudioLink::linkLoop()
 {
+    constexpr TickType_t kRetry       = pdMS_TO_TICKS(3000);
+    constexpr TickType_t kConnectWait = pdMS_TO_TICKS(10000);
     char uri[96];
+    TickType_t next_try = 0, started = 0;
     for (;;) {
         xSemaphoreTake(_lock, portMAX_DELAY);
         const bool changed = _target_changed;
@@ -108,23 +112,28 @@ void AudioLink::linkLoop()
         xSemaphoreGive(_lock);
 
         const bool want = have_target && _net_up.load();
-        if (_client && (changed || !want)) {
-            esp_websocket_client_stop(_client);
-            esp_websocket_client_destroy(_client);
+        const TickType_t now = xTaskGetTickCount();
+        const bool hung = _client && !_connected.load() && now - started > kConnectWait;
+        if (_client && (changed || !want || _dropped.load() || hung)) {
+            esp_websocket_client_destroy(_client);  // stops it too; never from its own task
             _client = nullptr;
             _connected.store(false);
+            next_try = now + (changed ? 0 : kRetry);
+            if (want) ESP_LOGW(TAG, "%s; retrying in 3 s", hung ? "no connection" : "link dropped");
         }
-        if (!_client && want) {
+        if (!_client && want && static_cast<int32_t>(now - next_try) >= 0) {
             esp_websocket_client_config_t cfg = {};
-            cfg.uri                  = uri;
-            cfg.reconnect_timeout_ms = 3000;
-            cfg.network_timeout_ms   = 5000;
+            cfg.uri                    = uri;
+            cfg.disable_auto_reconnect = true;  // see above
+            cfg.network_timeout_ms     = 5000;
             cfg.buffer_size          = 1024;
             cfg.task_stack           = 4096;
             _client = esp_websocket_client_init(&cfg);
             if (_client) {
+                _dropped.store(false);
+                started = now;
                 esp_websocket_register_events(_client, WEBSOCKET_EVENT_ANY, onEvent, this);
-                esp_websocket_client_start(_client);
+                if (esp_websocket_client_start(_client) != ESP_OK) _dropped.store(true);
                 ESP_LOGI(TAG, "connecting to %s", uri);
             }
         }
@@ -155,8 +164,10 @@ void AudioLink::onEvent(void* arg, esp_event_base_t, int32_t id, void* data)
         }
         case WEBSOCKET_EVENT_DISCONNECTED:
         case WEBSOCKET_EVENT_CLOSED:
+        case WEBSOCKET_EVENT_ERROR:
             if (self->_connected.exchange(false)) ESP_LOGW(TAG, "disconnected");
             self->_capture.store(false);
+            self->_dropped.store(true);
             break;
         case WEBSOCKET_EVENT_DATA:
             if (ev->op_code != 0x2 && ev->op_code != 0x0) break;  // binary (and its continuations) only

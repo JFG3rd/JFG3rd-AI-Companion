@@ -66,6 +66,15 @@ class PiperTts:
             return False
         return self.model_path(lang).exists()
 
+    async def preload(self) -> None:
+        """Load the installed voices ahead of time (each takes ~2 s on the Pi 5)."""
+        for lang in VOICES:
+            if self.available(lang):
+                try:
+                    await asyncio.to_thread(self._voice, lang)
+                except TtsUnavailable as exc:
+                    log.warning("%s", exc)
+
     def _voice(self, lang: str) -> Any:
         if lang not in self._voices:
             try:

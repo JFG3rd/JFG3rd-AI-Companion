@@ -1040,6 +1040,11 @@ esp_err_t net_mgr_init(void)
     }
 
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "esp_wifi_start");
+    /* No modem sleep: with it the radio dozes between beacons, the router holds
+     * our packets meanwhile, and streamed speech (the /audio link) arrived in
+     * clumps with ~0.7 s gaps. The body runs on USB power. */
+    esp_err_t ps = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (ps != ESP_OK) ESP_LOGW(TAG, "esp_wifi_set_ps(NONE): %s", esp_err_to_name(ps));
     return ESP_OK;
 }
 

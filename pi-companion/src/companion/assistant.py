@@ -58,6 +58,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     looks = LooksMemory(cfg.resolve("state/looks.json"))  # face/body sizes per body figure
     server.audio = AudioHub()  # the body's voice link (/audio)
     tts = PiperTts(cfg.resolve("state/voices"))
+    preload = asyncio.create_task(tts.preload())  # so the first sentence is not 2 s late
     runner = CommandRunner(server, latency, radar_cal=radar_cal, looks=looks, tts=tts)
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
@@ -67,6 +68,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         await stop.wait()
     finally:
         log.info("shutting down")
+        preload.cancel()
         if cli_task:
             cli_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

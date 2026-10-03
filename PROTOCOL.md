@@ -498,7 +498,8 @@ and the 1 KB JSON limit stays: `ws://<pi-host>:8765/audio`. The body connects as
 | 8 `volume` | Pi → body | 1 byte, 0–100; the body saves it |
 
 Malformed frames (wrong magic, version or length, an unknown kind, odd-sized PCM) are dropped. The Pi sends
-speech paced to real time plus 1.5 s ahead; the body buffers up to 4 s in PSRAM and starts playing after
+the first 0.3 s at once, then twice real time until it is 1.5 s ahead, then real time (one big burst
+overflowed the body's TCP receive queue); the body buffers up to 4 s in PSRAM and starts playing after
 150 ms of audio (a gap plays as silence and counts as an underrun). Its console status shows `audio`:
 connected, playing, capturing, volume, frames in, underruns.
 

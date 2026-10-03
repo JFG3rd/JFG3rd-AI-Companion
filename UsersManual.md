@@ -382,6 +382,10 @@ Then:
   speaker volume slider (the body remembers it).
 - Console: `say Hello, I am your companion`, `say de Guten Morgen`, `voice stop`, `volume 60`.
 
+**The Pi needs a proper power supply** (the official 27 W, 5 V / 5 A). Speaking keeps all four cores busy;
+with a weaker supply the Pi reports under-voltage (`vcgencmd get_throttled` not `0x0`) and can switch off,
+and files written shortly before are then lost (2026-10-03: the Python environment and the voices).
+
 The body's page shows the audio link under *Status*. If nothing is heard: the *Voice* card says whether the
 body's audio link is connected and whether a voice is missing. Listening (the body's microphone) follows in
 the next step of Milestone 4.

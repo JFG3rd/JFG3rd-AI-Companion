@@ -21,6 +21,9 @@ from companion.audio.frames import FRAME_BYTES, SAMPLE_RATE, Kind, decode, encod
 
 log = logging.getLogger(__name__)
 
+FRAME_S = FRAME_BYTES / 2 / SAMPLE_RATE  # 20 ms
+BURST_S = 0.3  # sent at once at the start; then twice real time up to the lead
+
 
 class AudioNotConnected(RuntimeError):
     pass
@@ -105,6 +108,10 @@ class AudioHub:
                     ahead = sent_s - (time.monotonic() - start)
                     if ahead > self._lead_s:
                         await asyncio.sleep(ahead - self._lead_s)
+                    elif ahead > BURST_S:
+                        # Twice real time: builds the lead without flooding the
+                        # body's small TCP receive queue (a burst stalled it).
+                        await asyncio.sleep(FRAME_S / 2)
                     await self._send(Kind.SPEAKER_PCM, frame)
                     self.frames_out += 1
                     sent_s += FRAME_BYTES / 2 / SAMPLE_RATE
