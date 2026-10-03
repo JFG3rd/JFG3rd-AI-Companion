@@ -68,6 +68,11 @@ private:
     float AX(float x) const { return 116.0f + (x - 116.0f) * _kx; }
     float AY(float y) const { return 236.0f + (y - 236.0f) * _ky; }
     bool scaled() const { return _kx < 0.995f || _ky < 0.995f; }
+    // Eyes, nose and mouth: inside the helmet's visor they are fitted around the
+    // visor's centre (area x 116, y 144) by _fk; elsewhere FX/FY equal AX/AY.
+    float FX(float x) const { return AX(116.0f) + (x - 116.0f) * _kx * _fk; }
+    float FY(float y) const { return AY(144.0f) + (y - 144.0f) * _ky * _fk; }
+    bool helmet() const { return _style.shape == FaceShape::Helmet; }
 
     M5GFX* _display = nullptr;
     M5Canvas _canvas;
@@ -81,6 +86,7 @@ private:
     void drawHelmet(M5Canvas& b);
     float _kx = 0.95f;  // FaceStyle::size_pct / 100 (width)
     float _ky = 0.95f;  // FaceStyle::height_pct / 100
+    float _fk = 1.0f;   // the features' extra scale (0.72 in the helmet's visor)
     bool _style_changed = true;
     bool _ok = false;
     int32_t _key[16] = {};

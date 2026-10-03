@@ -87,6 +87,7 @@ void FaceEngine::setStyle(const FaceStyle& st)
     _c_accent      = to565(st.accent);
     _kx            = std::min(100, std::max(60, static_cast<int>(st.size_pct))) / 100.0f;    // width
     _ky            = std::min(100, std::max(60, static_cast<int>(st.height_pct))) / 100.0f;  // height
+    _fk            = st.shape == FaceShape::Helmet ? 0.72f : 1.0f;  // eyes and mouth fit in the visor
     _style_changed = true;
 }
 
@@ -137,15 +138,23 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
     // The screen's left eye is the robot's right eye: its inner corner is on
     // the right, next to the nose. Everything scales with the face size,
     // anchored at the bottom centre of the screen, where the neck is.
-    const int ly = static_cast<int>(AY(kEyeY));
-    drawEye(static_cast<int>(AX(kEyeLeftX)), ly, p.left, p.gaze_x, p.gaze_y, closure, true);
-    drawEye(static_cast<int>(AX(kEyeRightX)), ly, p.right, p.gaze_x, p.gaze_y, closure, false);
-    if (_style.brows) {
-        drawBrow(static_cast<int>(AX(kEyeLeftX)), p.left, true);
-        drawBrow(static_cast<int>(AX(kEyeRightX)), p.right, false);
+    const int ly = static_cast<int>(FY(kEyeY));
+    if (helmet()) {
+        // Eyes, nose and mouth stay inside the visor, whatever the emotion: cut
+        // at its edge, a little in from the rounded corners' bounding box.
+        const int x0 = static_cast<int>(AX(14)), y0 = static_cast<int>(AY(66));
+        const int x1 = static_cast<int>(AX(218)), y1 = static_cast<int>(AY(222));
+        _canvas.setClipRect(x0, y0, x1 - x0, y1 - y0);
     }
+    drawEye(static_cast<int>(FX(kEyeLeftX)), ly, p.left, p.gaze_x, p.gaze_y, closure, true);
+    drawEye(static_cast<int>(FX(kEyeRightX)), ly, p.right, p.gaze_x, p.gaze_y, closure, false);
     drawNose();
     drawMouth(p);
+    _canvas.clearClipRect();
+    if (_style.brows) {  // on the helmet: on the shell, above the visor
+        drawBrow(static_cast<int>(FX(kEyeLeftX)), p.left, true);
+        drawBrow(static_cast<int>(FX(kEyeRightX)), p.right, false);
+    }
     _canvas.pushSprite(_display, kAreaX, kAreaY);
     _last_frame_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
     return true;
@@ -155,7 +164,7 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
                          bool inner_right)
 {
     // Width scales with kx, height with ky, strokes and round things with the smaller.
-    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
+    const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(kx, ky);
     const float h  = kEyeH * ky * e.open * (1.0f - closure);
     const int w    = static_cast<int>(kEyeW * kx);
     if (h < 7.0f * ky) {
@@ -176,11 +185,16 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
     // screen's right, so the pupils move opposite to the sign on screen.
     const float px   = cx - gx * std::max(0.0f, w / 2.0f - pr - 5.0f * kx);
     const float py   = cy - gy * std::max(0.0f, h / 2.0f - pr - 5.0f * ky);
-    _canvas.setClipRect(cx - w / 2, top, w, ih);
+    // The pupil stays in the eye (and the eye in the visor: the clips intersect).
+    int32_t vx, vy, vw, vh;
+    _canvas.getClipRect(&vx, &vy, &vw, &vh);
+    const int32_t ex0 = std::max<int32_t>(vx, cx - w / 2), ey0 = std::max<int32_t>(vy, top);
+    const int32_t ex1 = std::min<int32_t>(vx + vw, cx + w / 2), ey1 = std::min<int32_t>(vy + vh, top + ih);
+    _canvas.setClipRect(ex0, ey0, std::max<int32_t>(0, ex1 - ex0), std::max<int32_t>(0, ey1 - ey0));
     _canvas.fillSmoothCircle(static_cast<int>(px), static_cast<int>(py), static_cast<int>(pr), _c_pupils);
     _canvas.fillSmoothCircle(static_cast<int>(px - pr * 0.35f), static_cast<int>(py - pr * 0.35f),
                              std::max(2, static_cast<int>(pr * 0.28f)), _c_eyes);
-    _canvas.clearClipRect();
+    _canvas.setClipRect(vx, vy, vw, vh);
 
     // Upper lid: a slanted cut. tilt > 0 drops the inner corner (angry,
     // focused), tilt < 0 the outer corner (sad).
@@ -215,8 +229,11 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
 // drops the inner end (angry), < 0 lifts it (sad, worried).
 void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
 {
-    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
-    const float base   = AY(kEyeY) - (kEyeH / 2.0f + 16.0f + e.brow_raise * 16.0f) * ky;
+    const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(_kx, _ky);
+    // On the helmet the brows sit on the shell just above the visor (whose top
+    // edge is at area y 60); elsewhere above the eye.
+    const float base   = helmet() ? AY(44.0f) - e.brow_raise * 10.0f * _ky
+                                  : FY(kEyeY) - (kEyeH / 2.0f + 16.0f + e.brow_raise * 16.0f) * ky;
     const float half   = kEyeW * 0.45f * kx;
     const float inner  = inner_right ? cx + half : cx - half;
     const float outer  = inner_right ? cx - half : cx + half;
@@ -231,8 +248,8 @@ void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
 // A small, soft nose between the eyes and the mouth.
 void FaceEngine::drawNose()
 {
-    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
-    const int x = static_cast<int>(AX(kNoseX)), y = static_cast<int>(AY(kNoseY));
+    const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(kx, ky);
+    const int x = static_cast<int>(FX(kNoseX)), y = static_cast<int>(FY(kNoseY));
     auto SX     = [kx](float v) { return static_cast<int>(std::lround(v * kx)); };
     auto SY     = [ky](float v) { return static_cast<int>(std::lround(v * ky)); };
     auto S      = [k](float v) { return static_cast<int>(std::lround(v * k)); };
@@ -339,8 +356,8 @@ void FaceEngine::drawHelmet(M5Canvas& b)
 
 void FaceEngine::drawMouth(const face::FaceParams& p)
 {
-    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
-    const float mx = AX(kMouthX), my = AY(kMouthY);
+    const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(kx, ky);
+    const float mx = FX(kMouthX), my = FY(kMouthY);
     const float w  = kMouthW * kx * p.mouth_width;
     const float s  = p.mouth_smile;
     // Open mouth: a dark oval with a white rim, under the lip line.
