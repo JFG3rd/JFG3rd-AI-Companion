@@ -116,23 +116,37 @@ int main()
         {"glance", "glance to its left", Mood::Neutral, -0.8f, 0.0f, 0.0f},
     };
 
+    // Links back to the robot's pages (the gallery itself is a file on the Mac),
+    // small pictures, and a click shows one large.
     std::string html =
         "<!doctype html><meta charset=utf-8><title>Face gallery</title>"
         "<style>body{font:14px system-ui;background:#111;color:#ddd;margin:16px}"
-        "table{border-collapse:collapse}td{padding:6px;text-align:center;vertical-align:top}"
-        "img{width:240px;border-radius:8px;display:block}th{text-align:left;padding:12px 6px 4px}</style>"
-        "<h1>Face gallery</h1><p>The head's FaceEngine on the Mac: every mood at full intensity, settled.</p><table>";
+        "nav a{color:#4fc3f7;margin-right:16px;text-decoration:none}nav a:hover{text-decoration:underline}"
+        "table{border-collapse:collapse}td{padding:4px;text-align:center;vertical-align:top;font-size:12px}"
+        "img{width:144px;border-radius:6px;display:block;cursor:zoom-in}th{text-align:left;padding:10px 4px 2px}"
+        "#big{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;"
+        "justify-content:center;flex-direction:column;cursor:zoom-out}#big img{width:min(640px,90vw);cursor:zoom-out}"
+        "</style>"
+        "<nav><a href='http://jfgpirobot1.local:8080/'>&larr; Control panel</a>"
+        "<a href='http://stackchan-d4d44d.local/'>Head's page</a>"
+        "<a href='http://stackchan-body-6fcb.local/'>Body's page</a></nav>"
+        "<h1>Face gallery</h1><p>The head's FaceEngine on the Mac: every mood at full intensity, settled. "
+        "Click a face to see it large.</p>"
+        "<div id=big onclick=\"this.style.display='none'\"><img id=bigimg><p id=bigcap></p></div>"
+        "<script>function big(i){bigimg.src=i.src;bigcap.textContent=i.alt;"
+        "document.getElementById('big').style.display='flex'}</script><table>";
     int written = 0;
     for (const Look& look : looks()) {
         engine.setStyle(look.style);
-        html += "<tr><th colspan=6>" + std::string(look.name) + "</th></tr><tr>";
+        html += "<tr><th colspan=12>" + std::string(look.name) + "</th></tr><tr>";
         int col = 0;
         auto shot = [&](const std::string& id, const std::string& label, const face::FaceParams& p) {
             engine.render(p, 0.0f, true);
             const std::string file = std::string(look.id) + "_" + id + ".png";
             if (writePng(screen, "out/" + file)) ++written;
-            html += "<td><img src='" + file + "'>" + label + "</td>";
-            if (++col % 6 == 0) html += "</tr><tr>";
+            html += "<td><img src='" + file + "' alt='" + std::string(look.name) + ": " + label +
+                    "' onclick='big(this)'>" + label + "</td>";
+            if (++col % 12 == 0) html += "</tr><tr>";
         };
         for (int m = 0; m < face::kMoodCount; ++m) {
             shot(kMoodNames[m], kMoodNames[m], settled(static_cast<Mood>(m)));
