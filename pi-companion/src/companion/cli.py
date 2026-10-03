@@ -54,6 +54,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
@@ -323,9 +324,12 @@ class CommandRunner:
         latency: LatencyTracker | None = None,
         body_console_port: int = BODY_CONSOLE_PORT,
         radar_cal: RadarCalRoutine | None = None,
+        looks: LooksMemory | None = None,
     ) -> None:
         self._server = server
         self.radar_cal = radar_cal or RadarCalRoutine(server)
+        self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
+        self._figure_set: tuple[str, float] | None = None  # (figure, when) the Pi last set
         self._latency = latency
         self._body_console_port = body_console_port
 
@@ -426,6 +430,18 @@ class CommandRunner:
         if server.session(Role.HEAD) is not None:
             reply = await server.request(MsgType.FACE_STYLE, **fields)
             lines.append(_ack_text(reply, "face style saved on the head"))
+            if fields.get("reset") and reply.get("ok"):
+                # A face reset keeps the face size remembered for this body.
+                figure = self._body_figure()
+                size = self.looks.sizes(figure or "").get("face_size")
+                if size is not None:
+                    await server.request(MsgType.FACE_STYLE, **face_style_fields(size=size))
+                    lines.append(f"face size {size} % kept for the {figure} body")
+            if "size" in fields and reply.get("ok"):
+                figure = self._body_figure()
+                self.looks.remember(figure, "face_size", fields["size"])
+                if figure:
+                    lines.append(f"face size {fields['size']} % remembered for the {figure} body")
         # The body follows the skin (hands, neck, legs under a skirt) and the background.
         if ({"face", "background", "reset"} & fields.keys()) and await server.broadcast(
             MsgType.FACE_STYLE, roles=(Role.BODY,), **fields
@@ -470,6 +486,31 @@ class CommandRunner:
             case action:
                 return await routine.action(str(action))
 
+    def _body_figure(self) -> str | None:
+        """The body's current figure, as it reports it (body_state)."""
+        # The body reports its figure once a second; right after a switch, trust the switch.
+        if self._figure_set and time.monotonic() - self._figure_set[1] < 3.0:
+            return self._figure_set[0]
+        figure = self._server.body.last_body_state.get("figure")
+        return figure if isinstance(figure, str) else None
+
+    async def _apply_sizes(self, figure: str) -> str:
+        """After a figure change: that figure's remembered face and body sizes."""
+        sizes = self.looks.sizes(figure)
+        server = self._server
+        notes = []
+        if "body_scale" in sizes:
+            reply = await server.request(
+                MsgType.BODY_STYLE, to=Role.BODY, **body_style_fields(scale=sizes["body_scale"])
+            )
+            if reply.get("ok"):
+                notes.append(f"body {sizes['body_scale']} %")
+        if "face_size" in sizes and server.session(Role.HEAD) is not None:
+            reply = await server.request(MsgType.FACE_STYLE, **face_style_fields(size=sizes["face_size"]))
+            if reply.get("ok"):
+                notes.append(f"face {sizes['face_size']} %")
+        return f"\nremembered sizes for the {figure} body: {', '.join(notes)}" if notes else ""
+
     async def _body(self, args: tuple[float | str, ...]) -> str:
         server = self._server
         match args[0]:
@@ -485,14 +526,28 @@ class CommandRunner:
                 return await self._body_rotate(int(args[1]))
             case "figure" | "outfit" | "top" | "bottom" | "scale":
                 fields = body_style_fields(**{str(args[0]): args[1]})
-                return _ack_text(
-                    await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields), "body look saved"
-                )
+                reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
+                text = _ack_text(reply, "body look saved")
+                if not reply.get("ok"):
+                    return text
+                if args[0] == "scale":
+                    figure = self._body_figure()
+                    self.looks.remember(figure, "body_scale", fields["scale"])
+                    if figure:
+                        text += f"\nbody size {fields['scale']} % remembered for the {figure} body"
+                elif args[0] == "figure":
+                    self._figure_set = (str(args[1]), time.monotonic())
+                    text += await self._apply_sizes(str(args[1]))
+                return text
             case "look":
                 reply = await server.request(
                     MsgType.BODY_STYLE, to=Role.BODY, **body_style_fields(reset=True)
                 )
-                return _ack_text(reply, "body look reset")
+                text = _ack_text(reply, "body look reset")
+                if reply.get("ok"):  # back to the neutral figure, with its remembered sizes
+                    self._figure_set = ("neutral", time.monotonic())
+                    text += await self._apply_sizes("neutral")
+                return text
         raise CommandError(f"unhandled body command {args[0]}")
 
     async def _body_rotate(self, degrees: int) -> str:

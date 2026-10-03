@@ -137,7 +137,9 @@ class FakeBody(FakeDevice):
                 await self._ack(msg, True)
             case MsgType.BODY_STYLE:
                 self.look = {} if msg.get("reset") else self.look
-                self.look.update({k: msg[k] for k in ("figure", "outfit", "top", "bottom") if k in msg})
+                self.look.update(
+                    {k: msg[k] for k in ("figure", "outfit", "top", "bottom", "scale") if k in msg}
+                )
                 await self._ack(msg, True)
             case MsgType.GESTURE:
                 if msg.get("name") not in GESTURES:
@@ -181,6 +183,8 @@ class FakeBody(FakeDevice):
             wifi_rssi=-50,
             ip="127.0.0.1",
             touches=self.touches,
+            figure=self.look.get("figure", "neutral"),
+            scale=self.look.get("scale", 95),
             link={"ws_connects": 1, "rtt_ms": self.rtt_ms, "tx_dropped": 0, "rx_dropped": 0},
         )
 

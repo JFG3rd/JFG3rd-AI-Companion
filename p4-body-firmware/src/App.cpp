@@ -799,6 +799,8 @@ void App::sendBodyState(uint32_t now)
     r.link.tx_dropped  = ls.tx_dropped;
     r.link.rx_dropped  = ls.rx_dropped;
     r.reset_reason     = _reset_reason;
+    r.figure           = static_cast<int8_t>(_look.figure);  // the Pi remembers sizes per figure
+    r.scale_pct        = _look.scale_pct;
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 

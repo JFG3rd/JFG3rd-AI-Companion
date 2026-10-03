@@ -203,3 +203,34 @@ def test_size_commands_parse():
     for bad in ("face size 40", "face size big", "body scale 150", "body scale"):
         with pytest.raises(ValueError):
             parse_command(bad)
+
+
+async def test_sizes_are_remembered_per_body_figure(server, fake, fake_body, tmp_path):
+    from companion.looks_memory import LooksMemory
+
+    path = tmp_path / "looks.json"
+    runner = CommandRunner(server, server.latency, looks=LooksMemory(path))
+
+    async def run(line: str) -> str:
+        return await runner.run(parse_command(line))
+
+    await until(lambda: server.body.last_body_state.get("figure") is not None)
+    # Robot: a smaller face and body.
+    await run("body figure robot")
+    assert "face size 88 % remembered for the robot body" in await run("face size 88")
+    assert "body size 90 % remembered for the robot body" in await run("body scale 90")
+    # A person: other sizes.
+    await run("body figure feminine")
+    assert "remembered for the feminine body" in await run("face size 97")
+    # Back to the robot: its sizes come back on both devices.
+    text = await run("body figure robot")
+    assert "remembered sizes for the robot body: body 90 %, face 88 %" in text
+    assert fake.fake.last_face_size == 88
+    assert fake_body.fake.look.get("scale") == 90
+    # A face reset keeps the remembered size for the current body.
+    assert "face size 88 % kept for the robot body" in await run("face reset")
+    assert fake.fake.last_face_size == 88
+    # And it survives a restart of the companion.
+    again = LooksMemory(path)
+    assert again.sizes("robot") == {"face_size": 88, "body_scale": 90}
+    assert again.sizes("feminine") == {"face_size": 97}

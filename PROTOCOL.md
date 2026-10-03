@@ -403,6 +403,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `screen` | `body` (animation), `card` (information card) or `setup` (Wi-Fi setup portal) |
 | `emotion` | Emotion currently shown |
 | `card_id` | Id of the card on screen, if it has one |
+| `figure`, `scale` | The body's figure and figure size (`body_style`); the Pi remembers face and body sizes per figure |
 | `privacy` | Privacy mode (Key 2); also reported as an event, see `privacy` |
 | `fps`, `free_heap`, `free_psram`, `uptime_ms` | Rendering and memory health |
 | `net`, `wifi_rssi`, `ip` | `wifi`, `eth` or `ap` (own setup network) |

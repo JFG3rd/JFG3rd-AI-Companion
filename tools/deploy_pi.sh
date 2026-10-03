@@ -15,7 +15,8 @@ if [[ -z "$PI" ]]; then
   exit 2
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-EXCLUDES=(--exclude .venv --exclude logs --exclude __pycache__ --exclude '*.egg-info'
+# state/ holds what the companion remembers (e.g. sizes per body figure): never overwrite it.
+EXCLUDES=(--exclude .venv --exclude logs --exclude state --exclude __pycache__ --exclude '*.egg-info'
           --exclude .pytest_cache --exclude .ruff_cache)
 
 ssh "$PI" "mkdir -p '$DIR'"

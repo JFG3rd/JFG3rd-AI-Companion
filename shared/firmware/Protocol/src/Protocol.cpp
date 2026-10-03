@@ -801,6 +801,10 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
     if (s.reset_reason != nullptr && s.reset_reason[0] != '\0') {
         doc["reset_reason"] = s.reset_reason;
     }
+    if (s.figure >= 0 && static_cast<size_t>(s.figure) < sizeof(kFigureNames) / sizeof(kFigureNames[0])) {
+        doc["figure"] = kFigureNames[s.figure];
+        doc["scale"]  = s.scale_pct;
+    }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];
         if (s.net == BodyNet::Wifi) {

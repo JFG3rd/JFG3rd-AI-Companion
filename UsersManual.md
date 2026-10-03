@@ -309,6 +309,9 @@ Both devices save the look. In the console: `face shape oval`, `face hair long`,
 **Sizes, so head and body match on the real robot:** *Face size* (Face card, 60–100 %) shrinks the drawn
 face on the head's screen towards the bottom edge, where the neck is; *Body size* (Body display card, 70–110 %) resizes the body figure
 around its neck, which stays under the head. Both default to 95 %. Console: `face size 95`, `body scale 95`.
+**Each body type remembers its own sizes:** set them once with the robot body, once with each person figure;
+switching the figure (menu, Looks, console) brings that figure's sizes back, and a face reset keeps them.
+The Pi keeps them in `pi-companion/state/looks.json` (never overwritten by a deploy).
 
 **The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine, or **robot**:
 a machine with metal plating, a chest panel with the glowing heart, grippers, knee joints and block feet), the outfit

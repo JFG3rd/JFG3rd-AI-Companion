@@ -102,6 +102,21 @@
     "reset_reason": {
       "type": "string",
       "description": "why the board last started: power_on, software, panic, task_wdt, int_wdt, brownout, usb, other"
+    },
+    "figure": {
+      "enum": [
+        "neutral",
+        "masculine",
+        "feminine",
+        "robot"
+      ],
+      "description": "the body's figure (body_style)"
+    },
+    "scale": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 110,
+      "description": "the figure's size in % (body_style scale)"
     }
   }
 }
