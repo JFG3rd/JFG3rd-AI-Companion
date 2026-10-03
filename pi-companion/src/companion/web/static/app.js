@@ -426,45 +426,67 @@ const FACE_PRESETS = {
 
 // Face + body together. Named by the look, never by a nationality.
 const LOOKS = [
-  { label: "Classic robot", reset: true, face: {},
+  { label: "Classic robot", voice: { en: ["john", 0, -10, 95], de: ["thorsten", 0, -10, 95] }, reset: true, face: {},
     body: { figure: "robot", top: "#B0BEC5", bottom: "#546E7A" } },
-  { label: "White robot (modern)", reset: true,
+  { label: "White robot (modern)", voice: { en: ["kristin", 0, 12, 105], de: ["kerstin", 0, 10, 105] }, reset: true,
     // Between Eilik and "Robots": a white helmet with a teal stripe and ear bolts, a black visor in
     // which the cyan eyes and mouth glow, navy brows on the shell.
     face: { shape: "helmet", nose: "none", color: "#05080B", background: "#000000", eyes: "#4FE3F0",
             pupils: "#4FE3F0", features: "#22346B", lips: "#4FE3F0", shell: "#F2F4F5", accent: "#5FD3CC",
             brows: "on" },
     body: { figure: "modern", top: "#F4F6F7", bottom: "#6FD6CF" } },
-  { reset: true, label: "Light skin, blonde, pink dress",
+  { reset: true, label: "Light skin, blonde, pink dress", voice: { en: ["amy", 0, 0, 100], de: ["kerstin", 0, 0, 100] },
     face: { shape: "oval", hair: "long", nose: "dot", color: "#F5D5BE", background: "#1B2433",
             "hair-color": "#E0B860", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#6A4A3A",
             lashes: "on", lips: "#D0506A" },
     body: { figure: "feminine", outfit: "dress", top: "#E05A8A" } },
-  { reset: true, label: "Medium skin, black hair, scrubs",
+  { reset: true, label: "Medium skin, black hair, scrubs", voice: { en: ["lessac", 0, 0, 100], de: ["ramona", 0, 0, 100] },
     face: { shape: "oval", hair: "bangs", nose: "button", color: "#D9A67A", background: "#16263A",
             "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#4A2E22",
             lashes: "on", lips: "#B8485A" },
     body: { figure: "feminine", outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
-  { reset: true, label: "Tan skin, brown buns, skirt",
+  { reset: true, label: "Tan skin, brown buns, skirt", voice: { en: ["kristin", 0, 0, 100], de: ["kerstin", 0, 5, 100] },
     face: { shape: "round", hair: "bun", nose: "dot", color: "#B97A55", background: "#2A1C2E",
             "hair-color": "#3A2418", eyes: "#FFFFFF", pupils: "#2A1810", features: "#3E2418",
             lashes: "on", lips: "#A83E50" },
     body: { figure: "feminine", outfit: "skirt", top: "#FFFFFF", bottom: "#2F6BD8" } },
-  { reset: true, label: "Deep skin, long black hair, yellow dress",
+  { reset: true, label: "Deep skin, long black hair, yellow dress", voice: { en: ["ljspeech", 0, -3, 100], de: ["ramona", 0, -3, 100] },
     face: { shape: "oval", hair: "long", nose: "button", color: "#7A4A30", background: "#1E1A2E",
             "hair-color": "#140E0C", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#2A1810",
             lashes: "on", lips: "#8E2E42" },
     body: { figure: "feminine", outfit: "dress", top: "#F2B632" } },
-  { reset: true, label: "Light skin, auburn bangs, purple top",
+  { reset: true, label: "Light skin, auburn bangs, purple top", voice: { en: ["alba", 0, 0, 100], de: ["eva_k", 0, 0, 100] },
     face: { shape: "oval", hair: "bangs", nose: "dot", color: "#F2C9A0", background: "#1B2433",
             "hair-color": "#8A3A1E", eyes: "#FFFFFF", pupils: "#2E5A3A", features: "#5A3A28",
             lashes: "on", lips: "#C8506A" },
     body: { figure: "feminine", outfit: "skirt", top: "#7B4FCF", bottom: "#283593" } },
-  { reset: true, label: "Brown skin, short hair, green dress",
+  { reset: true, label: "Brown skin, short hair, green dress", voice: { en: ["cori", 0, 0, 100], de: ["ramona", 0, 4, 100] },
     face: { shape: "round", hair: "short", nose: "triangle", color: "#A0694A", background: "#1A2A24",
             "hair-color": "#1E1410", eyes: "#FFFFFF", pupils: "#1E1410", features: "#3A2418",
             lashes: "on", lips: "#9E3A4A" },
     body: { figure: "feminine", outfit: "dress", top: "#2E9E5E" } },
+  // Men: the masculine figure, no lashes or lips, men's voices.
+  { reset: true, label: "Light skin, short brown hair, blue shirt", voice: { en: ["ryan", 0, 0, 100], de: ["thorsten", 0, 0, 100] },
+    face: { shape: "square", hair: "short", nose: "button", color: "#F0C8A8", background: "#1B2433",
+            "hair-color": "#5A3825", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#5A3A28" },
+    body: { figure: "masculine", outfit: "pants", top: "#2F6BD8", bottom: "#2B2F3A" } },
+  { reset: true, label: "Medium skin, black spiky hair, scrubs", voice: { en: ["joe", 0, 0, 100], de: ["karlsson", 0, 0, 100] },
+    face: { shape: "full", hair: "spiky", nose: "triangle", color: "#D9A67A", background: "#16263A",
+            "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#3A2418" },
+    body: { figure: "masculine", outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
+  { reset: true, label: "Deep skin, short black hair, grey suit", voice: { en: ["norman", 0, 0, 100], de: ["pavoque", 0, 0, 100] },
+    face: { shape: "square", hair: "short", nose: "round", color: "#6E4028", background: "#1E1A2E",
+            "hair-color": "#120C0A", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#24140C" },
+    body: { figure: "masculine", outfit: "pants", top: "#6B7280", bottom: "#374151" } },
+  { reset: true, label: "Tan skin, bald, orange shirt (British)", voice: { en: ["alan", 0, 0, 100], de: ["thorsten", 0, -6, 100] },
+    face: { shape: "round", hair: "none", nose: "triangle", color: "#B97A55", background: "#2A1C2E",
+            eyes: "#FFFFFF", pupils: "#2A1810", features: "#3E2418" },
+    body: { figure: "masculine", outfit: "pants", top: "#E07B2E", bottom: "#3A3A3A" } },
+  { reset: true, label: "Light skin, red bangs, green shirt (Northern English)",
+    voice: { en: ["northern_english_male", 0, 0, 100], de: ["karlsson", 0, 4, 100] },
+    face: { shape: "full", hair: "bangs", nose: "dot", color: "#F5D5BE", background: "#1A2A24",
+            "hair-color": "#A0461E", eyes: "#FFFFFF", pupils: "#2E5A3A", features: "#6A3A22" },
+    body: { figure: "masculine", outfit: "pants", top: "#2E9E5E", bottom: "#283593" } },
   { label: "Nurse scrubs (any figure)",
     face: {},
     body: { outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
@@ -485,6 +507,12 @@ function applyLook(look) {
     if (sel) sel.value = value;
     if (what === "lashes") $("faceLashes").checked = value === "on";
   }
+  // The look's voice in each language: [name, speaker, pitch %, speed %].
+  for (const [lang, [name, speaker, pitch, speed]] of Object.entries(look.voice || {})) {
+    send(`voice use ${lang} ${name}${speaker ? " " + speaker : ""}`);
+    send(`voice pitch ${lang} ${pitch}`);
+    send(`voice speed ${lang} ${speed}`);
+  }
   for (const [what, value] of Object.entries(look.body)) {
     send(`body ${what} ${value}`);
     const input = document.querySelector(`input[data-body-color="${what}"]`);
@@ -499,6 +527,7 @@ function setupLooks() {
   for (const look of LOOKS) {
     const b = document.createElement("button");
     b.textContent = look.label;
+    if (look.voice) b.title = `Voice: ${look.voice.en[0]} (English), ${look.voice.de[0]} (German)`;
     b.onclick = () => applyLook(look);
     box.append(b);
   }

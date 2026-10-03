@@ -261,3 +261,19 @@ def test_previews_never_unload_the_languages_voices(tmp_path, monkeypatch):
     assert len(kept) == PiperTts.MAX_LOADED
     assert {"en_US-lessac-medium", "de_DE-thorsten-medium"} <= set(kept)
     assert kept[-1] == "en_US-amy-medium"
+
+
+def test_every_look_names_real_voices():
+    """The panel's looks (static/app.js) give each look a voice per language."""
+    import re
+    from pathlib import Path
+
+    from companion.audio.voices import find
+
+    js = (Path(__file__).parents[1] / "src/companion/web/static/app.js").read_text()
+    named = re.findall(r'(en|de): \["([a-z_]+)", (\d+), (-?\d+), (\d+)\]', js)
+    assert len(named) >= 26
+    for lang, name, speaker, pitch, speed in named:
+        voice = find(lang, name)
+        assert voice is not None, f"{lang} {name}"
+        assert int(speaker) < voice.speakers and -25 <= int(pitch) <= 25 and 70 <= int(speed) <= 140
