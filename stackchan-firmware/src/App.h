@@ -42,6 +42,7 @@ private:
     void logRadar(uint32_t now);
     void renderStatus();
     void renderFace(uint32_t now, bool force);
+    void applySpeech(face::FaceParams& p, uint32_t now);
     void applyMoodToLife();
     void updateIdle(uint32_t now);
     void pollTouch(uint32_t now);
@@ -83,6 +84,11 @@ private:
     face::IdleBehaviour _idle;           // drowsy / asleep / waking when nobody interacts
     face::Mood _pi_mood   = face::Mood::Neutral;  // the mood the Pi last set (restored after waking)
     float _pi_intensity   = 0.7f;
+    // Lip-sync (`mouth` from the Pi): the last level, when it came, the smoothed mouth.
+    float _mouth_target       = 0.0f;
+    uint32_t _mouth_at        = 0;
+    float _mouth              = 0.0f;
+    uint32_t _mouth_render_ms = 0;
     attention::State _idle_seen = attention::State::NoTarget;  // attention state at the last idle update
     Keyframe _gesture_frames[gestures::kMaxFrames];
 

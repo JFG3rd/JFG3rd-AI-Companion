@@ -96,6 +96,20 @@ void test_reserved_types()
     TEST_ASSERT_EQUAL(InType::Reserved, in.type);
 }
 
+void test_parse_mouth()
+{
+    Inbound in;
+    parseStr(R"({"v":1,"type":"mouth","open":0.62})", in);
+    TEST_ASSERT_EQUAL(InType::Mouth, in.type);
+    TEST_ASSERT_TRUE(in.valid);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.62f, in.mouth_open);
+    parseStr(R"({"v":1,"type":"mouth","open":3})", in);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, in.mouth_open);  // clamped
+    parseStr(R"({"v":1,"type":"mouth"})", in);
+    TEST_ASSERT_FALSE(in.valid);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, in.mouth_open);
+}
+
 void test_parse_gesture()
 {
     Inbound in;
@@ -765,6 +779,7 @@ int main(int, char**)
     RUN_TEST(test_unknown_fields_ignored);
     RUN_TEST(test_unknown_type_is_not_an_error);
     RUN_TEST(test_reserved_types);
+    RUN_TEST(test_parse_mouth);
     RUN_TEST(test_parse_gesture);
     RUN_TEST(test_parse_face_style);
     RUN_TEST(test_face_style_refuses_bad_input);

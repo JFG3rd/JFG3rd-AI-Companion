@@ -57,7 +57,7 @@ Every message carries:
    - With no common version: `hello_ack.accepted = false`, `error: "protocol_mismatch"`, then close code 1002.
    - With an unknown `role`: `hello_ack.accepted = false`, `error: "unknown_role"`, then close code 1008.
 4. A **breaking change** (renaming or removing a field, changing semantics or units) requires a new protocol version, a schema update, a PROTOCOL.md update, and a CHANGELOG entry.
-5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `gesture`, `speech`, `mouth` and `audio_*` for now; it shows `emotion` on its basic face (since 2026-09-25). Audio does not use this link (see *Audio link*).
+5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `speech` and `audio_*` for now; it shows `emotion` on its basic face (since 2026-09-25). Audio does not use this link (see *Audio link*).
 6. A message type sent by the wrong role (for example `presence` from the body) is ignored by the Pi and logged once.
 
 ## Session sequence
@@ -350,6 +350,17 @@ typed values (`radar cal set …`).
  "offset_x_mm":-140,"offset_y_mm":35,"height_mm":110}
 ```
 
+### `mouth`
+Lip-sync while the robot speaks (Milestone 4, level 1 of M5's lip-sync). How far the head's mouth is
+open, `open` 0..1, from the loudness of the speech the body plays at that moment. The Pi sends about 25 a
+second, each timed to the body's playback, only when the level changes, and `0` when the speech ends or
+is stopped. Not acked. The head opens the mouth fast, closes it a little slower, rounds it and relaxes
+the smile while it is open, and closes it by itself 200 ms after the last one.
+
+```json
+{"v":1,"type":"mouth","seq":81,"t_ms":120040,"open":0.62}
+```
+
 ## Pi → body
 
 ### `body_style`
@@ -513,7 +524,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | `gesture` names | Pi → head, body | 7 | More than `tantrum`: nods, tilts, arm gestures on the body (small ones as offsets over the base pose) |
 | `display_show` cards | Pi → body | 6 / 11 | `weather`, `image` (by URL from the Pi), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
-| `mouth` | Pi → SC | 5 | Mouth amplitude / viseme stream for lip-sync |
+| `mouth` visemes | Pi → SC | 5 | Mouth shapes per sound (level 2), on top of today's `mouth` level |
 | raw radar mode | SC → Pi | later | Optional per-frame radar dump for diagnostics |
 
 ## Changing the protocol

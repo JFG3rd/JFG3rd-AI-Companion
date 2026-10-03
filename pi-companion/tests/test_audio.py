@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import math
 import struct
+import time
 
 import pytest
 from websockets.asyncio.client import connect
@@ -277,3 +278,54 @@ def test_every_look_names_real_voices():
         voice = find(lang, name)
         assert voice is not None, f"{lang} {name}"
         assert int(speaker) < voice.speakers and -25 <= int(pitch) <= 25 and 70 <= int(speed) <= 140
+
+
+def test_frame_level_follows_loudness():
+    pytest.importorskip("numpy")
+    from companion.audio.lipsync import frame_level
+
+    def tone(amp):
+        return struct.pack("<320h", *(int(amp * math.sin(i / 3)) for i in range(320)))
+
+    assert frame_level(b"\x00\x00" * 320) == 0.0
+    assert frame_level(tone(200)) == 0.0  # -47 dB: closed
+    assert 0.2 < frame_level(tone(2000)) < 0.6  # -27 dB: part open
+    assert frame_level(tone(20000)) == 1.0  # loud: wide open
+    assert frame_level(b"") == 0.0
+
+
+async def test_mouth_track_sends_on_time_and_closes():
+    pytest.importorskip("numpy")
+    from companion.audio.lipsync import MouthTrack
+
+    sent: list[tuple[float, float]] = []
+    t0 = time.monotonic()
+
+    async def send(level):
+        sent.append((time.monotonic() - t0, level))
+
+    track = MouthTrack(send)
+    loud = struct.pack("<320h", *(int(20000 * math.sin(i / 3)) for i in range(320)))
+    for i in range(10):  # 200 ms of loud speech, played from 100 ms on
+        track.add(loud, t0 + 0.1 + i * 0.02)
+    await track.finish()
+    assert sent[0][1] == 1.0 and sent[0][0] >= 0.09  # not before the body plays it
+    assert sent[-1][1] == 0.0  # closed at the end
+    assert len(sent) == 2  # the level does not change in between: sent once
+
+
+async def test_say_moves_the_heads_mouth(server, fake, body_audio):
+    pytest.importorskip("numpy")
+    tts = FakeTts()
+
+    async def loud_then_quiet(text, lang, choice=None):
+        yield struct.pack("<8000h", *(int(15000 * math.sin(i / 3)) for i in range(8000)))
+        yield b"\x00\x00" * 8000
+
+    tts.speak = loud_then_quiet
+    runner = CommandRunner(server, server.latency, tts=tts)
+    await runner.run(parse_command("say Hello"))
+    await asyncio.sleep(1.6)
+    levels = [m["open"] for m in fake.fake.received if m.get("type") == "mouth"]
+    assert levels and max(levels) > 0.8
+    assert levels[-1] == 0.0

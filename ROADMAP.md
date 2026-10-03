@@ -129,6 +129,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [x] A. The body speaks (built 2026-10-03): `/audio` link, ES8311 playback with a jitter buffer, Piper en/de on the Pi, `say`/`volume`/`voice stop`, panel *Voice* card. Tests: body 34, Pi 174
 - [x] Verified on the unit (2026-10-03): English and German from the body's speaker, no gaps (0 underruns over 7.5 s), first sound 130–320 ms after the command, also the first sentence after a restart
 - [ ] B. The body listens: mic capture behind the privacy key, VAD, faster-whisper (en/de), the Talk key
+- [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
 - [ ] C. `speech_state` on the face and the body; echo and canned-reply modes
 - [ ] D. Panel (transcripts, latency) and docs
 

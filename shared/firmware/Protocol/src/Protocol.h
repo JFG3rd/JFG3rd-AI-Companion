@@ -31,7 +31,7 @@ constexpr float kDefaultIntensity = 0.7f;  // emotion without "intensity"
 
 enum class InType : uint8_t {
     Unknown,
-    Reserved,  // defined for a later milestone (speech, mouth, audio_*)
+    Reserved,  // defined for a later milestone (speech)
     HelloAck,
     Ping,
     Pong,
@@ -48,6 +48,7 @@ enum class InType : uint8_t {
     DisplayClear,  // body only
     RadarCal,      // head: radar mounting calibration; read with parseRadarCal()
     Track,         // head: follow people on/off and where their faces are; read with parseTrack()
+    Mouth,         // head: how far the mouth is open while the robot speaks (lip-sync), ~25 per second
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -89,6 +90,8 @@ struct Inbound {
     float valence     = 0.0f;  // -1..1
     bool has_arousal  = false;
     float arousal     = 0.0f;  // 0..1
+    // mouth: 0 closed .. 1 wide open (valid only with a number)
+    float mouth_open = 0.0f;
     // display_show / display_clear: optional card id (empty = none; display_clear then clears any card)
     char card_id[kCardIdLen] = "";
 

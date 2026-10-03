@@ -275,6 +275,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
     switch (in.type) {
         case InType::Emotion: case InType::Gesture: case InType::Look: case InType::Head:
         case InType::Auto: case InType::SelfTest: case InType::FaceStyle: case InType::Track:
+        case InType::Mouth:
             _idle.interact(now);
             break;
         default:
@@ -360,6 +361,11 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 playGesture(gestures::Gesture::Thinking, in.intensity, now);  // the head follows the eyes
             }
             sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::Mouth:  // lip-sync: no ack, ~25 a second
+            _mouth_target = in.valid ? in.mouth_open : 0.0f;
+            _mouth_at     = now;
             break;
 
         case InType::Gesture:
@@ -977,6 +983,24 @@ void App::applyMoodToLife()
     _idle_gaze.setPace(pace);
 }
 
+// Lip-sync: the Pi sends how far the mouth should be open while the body
+// speaks. It opens fast and closes a little slower (as lips do), and closes by
+// itself when the messages stop. Open, the mouth gets rounder and the smile
+// relaxes, so a happy face still talks.
+void App::applySpeech(face::FaceParams& p, uint32_t now)
+{
+    const float dt     = _mouth_render_ms ? std::min<uint32_t>(now - _mouth_render_ms, 100) / 1000.0f : 0.0f;
+    _mouth_render_ms   = now;
+    const bool fresh   = now - _mouth_at < config::MOUTH_HOLD_MS;
+    const float target = fresh ? _mouth_target : 0.0f;
+    const float tau    = target > _mouth ? config::MOUTH_OPEN_S : config::MOUTH_CLOSE_S;
+    _mouth += (target - _mouth) * (dt > 0.0f ? std::min(1.0f, dt / tau) : 0.0f);
+    if (_mouth < 0.01f) return;
+    p.mouth_open  = std::max(p.mouth_open, _mouth * config::MOUTH_MAX_OPEN);
+    p.mouth_width = p.mouth_width * (1.0f - 0.25f * _mouth);
+    p.mouth_smile = p.mouth_smile * (1.0f - 0.5f * _mouth);
+}
+
 void App::renderFace(uint32_t now, bool force)
 {
     // Eyes: a gesture's keyframes (e.g. rolled up), else the steered gaze,
@@ -998,6 +1022,7 @@ void App::renderFace(uint32_t now, bool force)
     _blink.update(now);
     (void)force;  // the screen task knows when it comes back from the status screen
     face::FaceParams p = _mixer.params();
+    applySpeech(p, now);
     p.left.closure     = std::max(_blink.left(), _idle.sleepClosure());   // asleep: the lids breathe
     p.right.closure    = std::max(_blink.right(), _idle.sleepClosure());
     _screen.showFace(p, 0.0f);

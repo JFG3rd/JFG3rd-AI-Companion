@@ -388,6 +388,11 @@ Then:
 with a weaker supply the Pi reports under-voltage (`vcgencmd get_throttled` not `0x0`) and can switch off,
 and files written shortly before are then lost (2026-10-03: the Python environment and the voices).
 
+**The mouth moves with the voice**: while the body speaks, the head's mouth opens with the loudness of
+the speech (louder = wider) and closes between words. It works with every face and look. If the mouth
+seems early or late against the sound, the delay is `PLAYBACK_DELAY_S` in
+`pi-companion/src/companion/audio/lipsync.py` (0.2 s).
+
 **Choosing the voice.** Each language has its own voice, chosen on the *Voice* card: pick the language,
 then a voice from the list (women's voices, men's voices, voices with many speakers, others), **Preview**
 to hear it without switching, **Use this voice** to keep it. Then shape it with **Pitch** (−25 % deeper to

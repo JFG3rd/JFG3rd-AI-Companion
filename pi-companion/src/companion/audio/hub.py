@@ -18,6 +18,7 @@ from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
 from companion.audio.frames import FRAME_BYTES, SAMPLE_RATE, Kind, decode, encode
+from companion.audio.lipsync import PLAYBACK_DELAY_S
 
 log = logging.getLogger(__name__)
 
@@ -91,12 +92,15 @@ class AudioHub:
             self._seq = (self._seq + 1) & 0xFFFF
             await conn.send(encode(kind, self._seq, payload))
 
-    async def play(self, pcm_chunks: AsyncIterator[bytes]) -> float:
+    async def play(
+        self, pcm_chunks: AsyncIterator[bytes], on_frame: Callable[[bytes, float], None] | None = None
+    ) -> float:
         """Stream 16 kHz mono PCM to the speaker; returns the seconds played.
 
         Paced to real time plus `lead_s`. Cancelling it stops the speaker at once.
         """
         sent_s = 0.0
+        first_sent: float | None = None
         start = time.monotonic()
         pending = b""
         self.playing = True
@@ -114,6 +118,11 @@ class AudioHub:
                         await asyncio.sleep(FRAME_S / 2)
                     await self._send(Kind.SPEAKER_PCM, frame)
                     self.frames_out += 1
+                    if on_frame is not None:
+                        if first_sent is None:
+                            first_sent = time.monotonic()
+                        # When the body plays it (lip-sync): its prefill, then real time.
+                        on_frame(frame, first_sent + PLAYBACK_DELAY_S + sent_s)
                     sent_s += FRAME_BYTES / 2 / SAMPLE_RATE
             if pending:
                 await self._send(Kind.SPEAKER_PCM, pending if len(pending) % 2 == 0 else pending[:-1])

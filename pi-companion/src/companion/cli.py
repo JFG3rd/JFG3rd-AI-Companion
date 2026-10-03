@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from companion.audio.hub import AudioHub
+from companion.audio.lipsync import MouthTrack
 from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
 from companion.audio.voices import BY_ID as VOICE_BY_ID
 from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, VoiceChoice
@@ -642,7 +643,16 @@ class CommandRunner:
                             log.info("say: first audio after %.0f ms", (time.monotonic() - started) * 1000)
                         yield pcm
 
-                seconds = await hub.play(chunks())
+                # The head's mouth moves with the speech (when the head is there).
+                mouth = MouthTrack(self._send_mouth) if self._server.session(Role.HEAD) else None
+                try:
+                    seconds = await hub.play(chunks(), on_frame=mouth.add if mouth else None)
+                except BaseException:
+                    if mouth:
+                        await mouth.stop()
+                    raise
+                if mouth:
+                    await mouth.finish()
                 log.info("say (%s): %.1f s of speech: %s", lang, seconds, text[:60])
             except TtsUnavailable as exc:
                 log.warning("say: %s", exc)
@@ -651,6 +661,9 @@ class CommandRunner:
             return f"voice for '{lang}' is not installed (pip install '.[voice]' and tools/get_voices.sh)"
         self._speaking = asyncio.get_running_loop().create_task(run())
         return f"speaking ({lang}): {text}"
+
+    async def _send_mouth(self, level: float) -> None:
+        await self._server.send(MsgType.MOUTH, to=Role.HEAD, open=level)
 
     def _body_figure(self) -> str | None:
         """The body's current figure, as it reports it (body_state)."""

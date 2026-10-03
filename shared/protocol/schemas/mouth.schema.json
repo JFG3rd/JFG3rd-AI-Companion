@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:mouth",
+  "title": "mouth (Pi -> head)",
+  "description": "Lip-sync while the robot speaks: how far the mouth is open, from the loudness of the speech the body plays at that moment. About 25 per second, timed by the Pi to the body's playback; 0 when the speech ends. Not acked. The head closes the mouth by itself when they stop.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "open"
+  ],
+  "properties": {
+    "type": {
+      "const": "mouth"
+    },
+    "open": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "0 closed .. 1 wide open"
+    }
+  }
+}

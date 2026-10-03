@@ -67,6 +67,11 @@ constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
 constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
 constexpr float HEAD_GESTURE_PITCH_MAX_DEG = 45.0f;  // gestures only (tantrum): 45 = looking at the ceiling
 constexpr float ANGRY_TANTRUM_INTENSITY    = 0.85f;  // "angry" at or above this also plays the tantrum
+// Lip-sync (`mouth` from the Pi while the body speaks)
+constexpr uint32_t MOUTH_HOLD_MS  = 200;    // no level for this long: the mouth closes
+constexpr float MOUTH_OPEN_S      = 0.035f; // time constant opening
+constexpr float MOUTH_CLOSE_S     = 0.08f;  // and closing (a little slower, as lips are)
+constexpr float MOUTH_MAX_OPEN    = 0.75f;  // level 1 opens this far (1 = the surprised "O")
 constexpr float HEAD_PITCH_MAX_DEG   = 25.0f;  // 2026-09-25: 45 pointed the face at the ceiling (pitch reads ~2x on this unit)
 constexpr float HEAD_NEUTRAL_YAW_DEG   = 0.0f;
 constexpr float HEAD_NEUTRAL_PITCH_DEG = 0.0f;   // 2026-09-25: 10 looked tilted up; 0 = factory zero (fine-tune later)

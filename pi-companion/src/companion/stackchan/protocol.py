@@ -59,6 +59,7 @@ class MsgType(StrEnum):
     BODY_STYLE = "body_style"
     RADAR_CAL = "radar_cal"
     TRACK = "track"
+    MOUTH = "mouth"
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
@@ -70,7 +71,6 @@ class MsgType(StrEnum):
     PONG = "pong"
     # reserved for later milestones (documented, not sent yet)
     SPEECH = "speech"
-    MOUTH = "mouth"
 
 
 EMOTIONS = ("neutral", "happy", "sad", "surprised", "curious", "thinking", "sleepy", "excited", "angry")

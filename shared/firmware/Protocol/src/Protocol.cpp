@@ -19,9 +19,9 @@ constexpr TypeEntry kInboundTypes[] = {
     {"selftest", InType::SelfTest},  {"get_diag", InType::GetDiag},  {"emotion", InType::Emotion},
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
-    {"radar_cal", InType::RadarCal}, {"track", InType::Track},
+    {"radar_cal", InType::RadarCal}, {"track", InType::Track},       {"mouth", InType::Mouth},
     // Reserved for later milestones: accepted and ignored by current firmware.
-    {"speech", InType::Reserved},    {"mouth", InType::Reserved},
+    {"speech", InType::Reserved},
 };
 
 // Indexed by the enum value; order must match Protocol.h.
@@ -153,6 +153,8 @@ const char* toString(InType t)
             return "radar_cal";
         case InType::Track:
             return "track";
+        case InType::Mouth:
+            return "mouth";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -265,6 +267,12 @@ ParseResult parse(const char* json, size_t len, Inbound& out)
             if (readFiniteFloat(obj["intensity"], f)) {
                 out.intensity = clampf(f, 0.0f, 1.0f);
             }
+            break;
+        }
+        case InType::Mouth: {
+            float f   = 0.0f;
+            out.valid = readFiniteFloat(obj["open"], f);
+            out.mouth_open = out.valid ? clampf(f, 0.0f, 1.0f) : 0.0f;
             break;
         }
         case InType::DisplayShow:
