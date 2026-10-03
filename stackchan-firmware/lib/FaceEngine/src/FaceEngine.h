@@ -45,7 +45,9 @@ struct FaceStyle {
 
 class FaceEngine {
 public:
-    bool begin(M5GFX& display);
+    // `display`: the screen (M5GFX), or any LovyanGFX target such as an
+    // off-screen canvas (the expression gallery on the Mac draws into one).
+    bool begin(lgfx::LovyanGFX& display);
     // Takes effect on the next frame (redrawn in full).
     void setStyle(const FaceStyle& s);
     const FaceStyle& style() const { return _style; }
@@ -74,7 +76,7 @@ private:
     float FY(float y) const { return AY(144.0f) + (y - 144.0f) * _ky * _fk; }
     bool helmet() const { return _style.shape == FaceShape::Helmet; }
 
-    M5GFX* _display = nullptr;
+    lgfx::LovyanGFX* _display = nullptr;
     M5Canvas _canvas;
     M5Canvas _base;          // full screen, PSRAM: background + face shape + hair
     bool _base_ok = false;

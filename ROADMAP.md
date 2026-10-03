@@ -96,20 +96,21 @@ below is still to do on top of it.
 
 - [x] FaceEngine (parametric eyes, pupils, lids, brows, mouth) replaces StatusView (the status screen on a tap)
 - [x] Face looks: shapes, hairstyles, noses, colours, eyelashes, lips (`face_style`, saved on the head)
-- [ ] BlinkEngine: normal, double and sleepy blinks done; asymmetric blinks open
-- [ ] Gaze on the face: glances done (IdleGaze); micro-saccades, thinking gaze, look-away and return open
+- [x] BlinkEngine: normal, double and sleepy blinks; per eye: one eye trailing now and then, occasional winks (happy, curious); the rate follows the mood (2026-10-03)
+- [x] Gaze on the face: glances, micro-saccades, the thinking gaze, look-away and return during a long steady look; the pace follows the mood (2026-10-03)
 - [x] ExpressionMixer with continuous emotion parameters and per-parameter transition times
-- [ ] IdleBehaviour: subtle life, sleepy state, wake-up on approach; no obvious loops
+- [x] IdleBehaviour: drowsy after 5 min without interaction, asleep after 15 (the lids breathe), waking on a message, a tap or someone arriving (a blink, a brief surprise, then the previous mood); eyes only (2026-10-03)
 - [x] Protocol: `emotion` message (nine emotions, with `angry`)
 - **Expressiveness goal:** clearly more expressive eyes than existing StackChan faces (not two static circles):
   - each eye has its own shape: upper and lower lids as curves, lid tilt (angry, sad, sceptical), squint, and happy "^ ^" arcs
   - pupils: size (interest, surprise), specular highlights, independent convergence
-  - animation principles: anticipation, overshoot and settle (spring dynamics), squash and stretch on blinks and surprise
+  - [x] animation principles: anticipation, overshoot and settle (spring dynamics), squash and stretch on blinks and surprise (2026-10-03)
   - eyes counter-rotate briefly while the head turns, then recentre (ties into the M2 gaze/head model)
-  - emotion changes blink rate, saccade frequency and lid tension, not just a pose swap
+  - [x] emotion changes blink rate, saccade frequency and lid tension, not just a pose swap (2026-10-03)
   - optional brows or upper-lid shapes for fine emotions
-- [ ] Rendering: double-buffered sprites at ≥ 30 fps on the CoreS3, with anti-aliased shapes. Next step (2026-09-25): move face drawing into its own task off the main loop; a frame takes 33-39 ms with brows, nose, shape and hair
-- [ ] Desktop face simulator: build FaceEngine for the Mac (M5GFX/LovyanGFX SDL panel) so expressions can be tuned without flashing, plus an expression gallery for review
+- [x] Rendering: the face draws in its own task on the other core (ScreenTask); the main loop's slowest pass went from ~37 ms to ~5-10 ms (2026-10-03). A frame still takes 30-40 ms with shape and hair; faster drawing (partial updates) later
+- [x] Expression gallery on the Mac (`tools/face_gallery.sh`): the real FaceEngine draws every mood on three looks plus blink, wink and glance frames into PNGs and an HTML page (2026-10-03)
+- [ ] Live desktop simulator window (SDL) with sliders, later
 - Acceptance: with no Pi conversation active, StackChan still looks awake and attentive
 
 ## Milestone 4: Raspberry Pi Speech Foundation

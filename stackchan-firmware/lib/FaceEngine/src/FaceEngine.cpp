@@ -46,7 +46,7 @@ int q(float v, float step) { return static_cast<int>(std::lround(v / step)); }
 
 }  // namespace
 
-bool FaceEngine::begin(M5GFX& display)
+bool FaceEngine::begin(lgfx::LovyanGFX& display)
 {
     _display = &display;
     setStyle(_style);  // the default palette until the app loads the saved one
@@ -235,8 +235,13 @@ void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
     const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(_kx, _ky);
     // On the helmet the brows sit on the shell just above the visor (whose top
     // edge is at area y 60); elsewhere above the eye.
-    const float base   = helmet() ? AY(44.0f) - e.brow_raise * 10.0f * _ky
+    float base         = helmet() ? AY(52.0f) - e.brow_raise * 8.0f * _ky
                                   : FY(kEyeY) - (kEyeH / 2.0f + 16.0f + e.brow_raise * 16.0f) * ky;
+    if (!helmet() && _style.hair != HairStyle::None) {
+        // Below the hair line (the cap ends ~50 px down, the bangs' tips ~60), never under the hair.
+        const float hairline = _style.hair == HairStyle::Bangs ? 62.0f : 52.0f;  // screen y at 100 %
+        base = std::max(base, 240.0f + (hairline - 240.0f) * _ky - 4.0f + 3.0f);
+    }
     const float half   = kEyeW * 0.45f * kx;
     const float inner  = inner_right ? cx + half : cx - half;
     const float outer  = inner_right ? cx - half : cx + half;
@@ -353,7 +358,7 @@ void FaceEngine::drawHelmet(M5Canvas& b)
         b.fillEllipse(X(x), Y(132), SX(10), SY(26), _c_accent);
     }
     b.fillSmoothRoundRect(X(26), Y(8), SX(268), SY(250), S(118), _c_shell);  // the shell, round on top
-    b.fillSmoothRoundRect(X(116), Y(4), SX(88), SY(40), S(20), _c_accent);   // the stripe on top
+    b.fillSmoothRoundRect(X(122), Y(6), SX(76), SY(30), S(15), _c_accent);   // the stripe on top
     b.fillSmoothRoundRect(X(52), Y(64), SX(216), SY(168), S(72), _c_face);   // the visor
 }
 

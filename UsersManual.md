@@ -328,6 +328,17 @@ cyan eyes, the white egg body with teal accents).
 
 The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control
 panel's gaze pad) with its pupils, and shows emotions (`emotion happy`, or the panel's buttons).
+
+**How the face lives:** the eyes move on springs (a surprise pops open and settles), make tiny
+micro-movements, now and then blink one eye a little after the other or wink (happy, curious), and blink
+faster when excited, slower when thinking, hardly at all when surprised. Looking at someone for a while, it
+glances away briefly and comes back. **Left alone** it gets drowsy after 5 minutes and falls asleep after
+15 (eyes nearly shut, the lids slowly breathing); a message from the Pi, a tap on the head or someone
+arriving wakes it with a blink and a surprised look. The head's own page has **Fall asleep now** to see it
+at once. Only the eyes do this; the head never moves for it.
+
+**Seeing faces without the robot:** `tools/face_gallery.sh` draws every emotion on three looks with the
+real face code on the Mac and opens a page of pictures (`tools/face_gallery/out/index.html`).
 **Tap the screen** to see the engineering status screen (Wi-Fi, Pi link, radar plot) for 10 s; tap again to
 go back. During an OTA update the status screen stays up.
 

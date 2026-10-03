@@ -136,6 +136,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `tracking` | `true` while following is on, `AUTO_TRACK` owns the head and the attention has a person |
 | `attention` | The radar attention: `enabled` (the `track` setting), `state` (`no_target`, `acquired`, `following`, `temporarily_lost`, `reacquiring`, `released`), `tracks`, `ghosts` (learned reflection spots), `face_rise_mm`, and while it has a place to look at: `track`, `x_mm`, `y_mm`, `vx_mm_s`, `vy_mm_s`, `yaw_deg`, `pitch_deg` |
 | `speaking` | Stays `false` until Milestone 4 |
+| `idle` | The face's idle state: `awake`, `drowsy` (no interaction for 5 min), `asleep` (15 min), `waking` |
 | `radar_cal` | The radar calibration in use: `calibrated`, `x_sign`, `aim_deg`, `offset_x_mm`, `offset_y_mm`, `height_mm` (see `radar_cal`) |
 
 ```json
