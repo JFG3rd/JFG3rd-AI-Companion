@@ -197,7 +197,8 @@ stopping audio and camera.
 | `cli.py` | M1 | Development console |
 | `sim/fake_stackchan.py`, `sim/fake_body.py` | M1, M1.2 | Protocol-faithful simulators of the head and the body display (shared base `sim/fake_device.py`) |
 | `audio/frames.py`, `audio/hub.py` | M4 | The body's `/audio` link: binary framing; one body connection, paced playback, stop, volume, capture on/off |
-| `audio/tts.py` | M4 | Piper voices (en, de) sentence by sentence in a worker thread, resampled to 16 kHz |
+| `audio/tts.py` | M4 | Piper sentence by sentence in a worker thread, resampled to 16 kHz; pitch by resampling with the pace kept |
+| `audio/voices.py` | M4 | The voice catalogue (en, de), the choice per language (`state/voice.json`), downloads |
 | `audio/` (more) | M4–5 | VAD, STT (next) |
 | `llm/` | M6 | Claude streaming client, prompts, emotion parser |
 | `conversation/` | M6–8 | Turn manager, state, memory |

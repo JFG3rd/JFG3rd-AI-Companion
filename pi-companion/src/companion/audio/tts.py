@@ -1,6 +1,7 @@
 """Text-to-speech with Piper, on the Pi (nothing leaves the room).
 
-Voices: English and German (user decision 2026-10-03), downloaded once into
+Voices: English and German (user decision 2026-10-03), a choice of voices per
+language with pitch and speed (audio/voices.py), downloaded once into
 state/voices/ (tools/get_voices.sh). Piper speaks at the voice's own rate
 (22.05 kHz); the audio link runs at 16 kHz, so the output is low-pass
 filtered and resampled. Synthesis runs in a worker thread, sentence by
@@ -12,15 +13,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 from companion.audio.frames import SAMPLE_RATE
+from companion.audio.voices import LANGS, VoiceChoice, VoiceSettings
 
 log = logging.getLogger(__name__)
 
-VOICES = {"en": "en_US-lessac-medium", "de": "de_DE-thorsten-medium"}
+VOICES = LANGS  # the languages the robot speaks
 _SENTENCES = re.compile(r"(?<=[.!?;:])\s+")
 
 
@@ -28,7 +32,7 @@ class TtsUnavailable(RuntimeError):
     pass
 
 
-def resample(pcm: bytes, rate_in: int, rate_out: int = SAMPLE_RATE) -> bytes:
+def resample(pcm: bytes, rate_in: float, rate_out: int = SAMPLE_RATE) -> bytes:
     """16-bit mono PCM from rate_in to rate_out (a short low-pass first when going down)."""
     import numpy as np
 
@@ -50,54 +54,84 @@ def resample(pcm: bytes, rate_in: int, rate_out: int = SAMPLE_RATE) -> bytes:
 
 
 class PiperTts:
-    def __init__(self, voices_dir: Path) -> None:
-        self._dir = voices_dir
-        self._voices: dict[str, Any] = {}
+    """Piper voices chosen per language (VoiceSettings); up to MAX_LOADED kept in memory."""
 
-    def model_path(self, lang: str) -> Path:
-        if lang not in VOICES:
-            raise ValueError(f"language must be one of {', '.join(VOICES)}")
-        return self._dir / f"{VOICES[lang]}.onnx"
+    MAX_LOADED = 4  # ~100-150 MB each
+
+    def __init__(self, voices_dir: Path, settings: VoiceSettings | None = None) -> None:
+        self._dir = voices_dir
+        self.settings = settings or VoiceSettings()
+        self._voices: OrderedDict[str, Any] = OrderedDict()
+        self._load_lock = threading.Lock()
+
+    def model_path(self, voice_id: str) -> Path:
+        return self._dir / f"{voice_id}.onnx"
+
+    def installed(self, voice_id: str) -> bool:
+        return self.model_path(voice_id).exists() and self.model_path(voice_id).stat().st_size > 0
 
     def available(self, lang: str = "en") -> bool:
+        if lang not in LANGS:
+            return False
         try:
             import piper  # noqa: F401
         except ImportError:
             return False
-        return self.model_path(lang).exists()
+        return self.installed(self.settings.choice[lang].voice)
 
     async def preload(self) -> None:
-        """Load the installed voices ahead of time (each takes ~2 s on the Pi 5)."""
-        for lang in VOICES:
+        """Load each language's voice ahead of time (each takes ~2 s on the Pi 5)."""
+        for lang in LANGS:
             if self.available(lang):
                 try:
-                    await asyncio.to_thread(self._voice, lang)
+                    await asyncio.to_thread(self._voice, self.settings.choice[lang].voice)
                 except TtsUnavailable as exc:
                     log.warning("%s", exc)
 
-    def _voice(self, lang: str) -> Any:
-        if lang not in self._voices:
+    def _voice(self, voice_id: str) -> Any:
+        with self._load_lock:
+            if voice_id in self._voices:
+                self._voices.move_to_end(voice_id)
+                return self._voices[voice_id]
             try:
                 from piper import PiperVoice
             except ImportError as exc:
                 raise TtsUnavailable("piper-tts is not installed (pip install '.[voice]')") from exc
-            path = self.model_path(lang)
-            if not path.exists():
-                raise TtsUnavailable(f"voice {path.name} is missing (tools/get_voices.sh)")
-            self._voices[lang] = PiperVoice.load(str(path))
-            log.info("voice %s loaded", path.name)
-        return self._voices[lang]
+            if not self.installed(voice_id):
+                raise TtsUnavailable(f"voice {voice_id} is not installed (tools/get_voices.sh)")
+            self._voices[voice_id] = PiperVoice.load(str(self.model_path(voice_id)))
+            # Too many: drop the least recently used, but never a language's own
+            # voice (previews must not make the next sentence 2 s late).
+            active = {c.voice for c in self.settings.choice.values()}
+            for old in [v for v in self._voices if v not in active and v != voice_id]:
+                if len(self._voices) <= self.MAX_LOADED:
+                    break
+                del self._voices[old]
+                log.info("voice %s unloaded", old)
+            log.info("voice %s loaded", voice_id)
+            return self._voices[voice_id]
 
-    def _synthesize_sentence(self, voice: Any, text: str) -> bytes:
-        rate = voice.config.sample_rate
-        if hasattr(voice, "synthesize_stream_raw"):  # piper-tts 1.2
-            pcm = b"".join(voice.synthesize_stream_raw(text))
-        else:  # piper-tts 1.3: AudioChunk objects
-            pcm = b"".join(chunk.audio_int16_bytes for chunk in voice.synthesize(text))
-        return resample(pcm, rate)
+    @staticmethod
+    def _synthesize_sentence(voice: Any, text: str, choice: VoiceChoice) -> bytes:
+        # Pitch: the samples are played faster (higher) or slower (deeper), and
+        # Piper speaks slower or faster by the same factor so the pace stays.
+        pitch = 1.0 + choice.pitch / 100
+        base = getattr(voice.config, "length_scale", None) or 1.0
+        length = base * pitch * 100 / choice.speed
+        speaker = choice.speaker if getattr(voice.config, "num_speakers", 1) > 1 else None
+        from piper import SynthesisConfig
 
-    async def speak(self, text: str, lang: str = "en") -> AsyncIterator[bytes]:
-        """16 kHz PCM, sentence by sentence, as soon as each is ready."""
-        voice = await asyncio.to_thread(self._voice, lang)
+        cfg = SynthesisConfig(speaker_id=speaker, length_scale=length)
+        pcm = b"".join(chunk.audio_int16_bytes for chunk in voice.synthesize(text, syn_config=cfg))
+        return resample(pcm, voice.config.sample_rate * pitch)
+
+    async def speak(
+        self, text: str, lang: str = "en", choice: VoiceChoice | None = None
+    ) -> AsyncIterator[bytes]:
+        """16 kHz PCM, sentence by sentence, as soon as each is ready.
+
+        `choice` overrides the language's voice (Preview)."""
+        choice = choice or self.settings.choice[lang]
+        voice = await asyncio.to_thread(self._voice, choice.voice)
         for sentence in (s for s in _SENTENCES.split(text.strip()) if s):
-            yield await asyncio.to_thread(self._synthesize_sentence, voice, sentence)
+            yield await asyncio.to_thread(self._synthesize_sentence, voice, sentence, choice)

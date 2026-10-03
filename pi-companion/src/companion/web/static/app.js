@@ -97,10 +97,70 @@ function showState(s) {
   showVoice(s.voice || {});
 }
 
+let voiceState = null;
+
 function showVoice(v) {
+  voiceState = v;
   const missing = Object.keys(v.voices || {}).filter((k) => !v.voices[k]);
   $("voiceState").textContent = !v.connected ? "body's audio link offline"
     : (v.playing ? "speaking…" : "ready") + (missing.length ? ` · no voice for ${missing.join(", ")}` : "");
+  fillVoices(false);
+}
+
+// The voice list for the chosen language, grouped; only downloaded voices can be picked.
+function fillVoices(force) {
+  const v = voiceState;
+  if (!v || !v.catalogue) return;
+  const lang = $("sayLang").value, sel = $("voiceSel"), choice = (v.choice || {})[lang];
+  const key = lang + JSON.stringify(v.catalogue.map((c) => c.installed)) + (choice ? choice.voice : "");
+  if (force || sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.innerHTML = "";
+    const groups = { female: "Women's voices", male: "Men's voices", many: "Many speakers (pick a number)", "": "Others" };
+    for (const [kind, title] of Object.entries(groups)) {
+      const og = document.createElement("optgroup");
+      og.label = title;
+      v.catalogue.filter((c) => c.lang === lang && c.kind === kind).forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = c.label + (c.installed ? "" : " (not downloaded)");
+        o.disabled = !c.installed;
+        o.dataset.speakers = c.speakers;
+        og.appendChild(o);
+      });
+      if (og.children.length) sel.appendChild(og);
+    }
+    if (choice) sel.value = choice.voice;
+    voiceSelChanged();
+  }
+  if (choice) {
+    const active = document.activeElement;
+    if (active !== $("voicePitch")) { $("voicePitch").value = choice.pitch; $("voicePitchOut").textContent = choice.pitch; }
+    if (active !== $("voiceSpeed")) { $("voiceSpeed").value = choice.speed; $("voiceSpeedOut").textContent = choice.speed; }
+    const c = v.catalogue.find((x) => x.id === choice.voice);
+    $("voiceNow").textContent = `Speaking ${lang === "de" ? "German" : "English"} with: ` +
+      (c ? c.label : choice.voice) + (c && c.speakers > 1 ? `, speaker ${choice.speaker}` : "") +
+      ` · pitch ${choice.pitch > 0 ? "+" : ""}${choice.pitch} % · speed ${choice.speed} %`;
+  }
+}
+
+function voiceSelChanged() {
+  const o = $("voiceSel").selectedOptions[0];
+  const n = o ? Number(o.dataset.speakers) : 1;
+  $("speakerWrap").hidden = n <= 1;
+  $("voiceSpeaker").max = n - 1;
+  const choice = voiceState && voiceState.choice && voiceState.choice[$("sayLang").value];
+  if (choice && o && choice.voice === o.value && document.activeElement !== $("voiceSpeaker")) {
+    $("voiceSpeaker").value = choice.speaker;
+  }
+}
+
+function voicePick() {
+  const lang = $("sayLang").value, id = $("voiceSel").value;
+  const name = id.split("-")[1];
+  const speakers = Number($("voiceSel").selectedOptions[0]?.dataset.speakers || 1);
+  const n = Math.min(Math.max(parseInt($("voiceSpeaker").value, 10) || 0, 0), speakers - 1);
+  return `${lang} ${name}` + (speakers > 1 ? ` ${n}` : "");
 }
 
 function setupVoice() {
@@ -112,6 +172,14 @@ function setupVoice() {
   $("sayText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } };
   $("volume").oninput = (e) => ($("volumeOut").textContent = e.target.value);
   $("volume").onchange = (e) => send(`volume ${e.target.value}`);
+  $("sayLang").onchange = () => fillVoices(true);
+  $("voiceSel").onchange = voiceSelChanged;
+  $("voicePreview").onclick = () => send(`voice try ${voicePick()}`);
+  $("voiceUse").onclick = () => send(`voice use ${voicePick()}`);
+  $("voicePitch").oninput = (e) => ($("voicePitchOut").textContent = e.target.value);
+  $("voicePitch").onchange = (e) => { send(`voice pitch ${$("sayLang").value} ${e.target.value}`); e.target.blur(); };
+  $("voiceSpeed").oninput = (e) => ($("voiceSpeedOut").textContent = e.target.value);
+  $("voiceSpeed").onchange = (e) => { send(`voice speed ${$("sayLang").value} ${e.target.value}`); e.target.blur(); };
 }
 
 // ------------------------------------------------------------------ device pages

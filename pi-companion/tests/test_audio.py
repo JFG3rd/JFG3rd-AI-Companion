@@ -10,7 +10,8 @@ from websockets.asyncio.client import connect
 
 from companion.audio.frames import FRAME_BYTES, Kind, decode, encode
 from companion.audio.hub import AudioHub
-from companion.audio.tts import resample
+from companion.audio.tts import PiperTts, resample
+from companion.audio.voices import CATALOGUE, VoiceChoice, VoiceSettings
 from companion.cli import Command, CommandError, CommandRunner, parse_command
 
 
@@ -48,29 +49,54 @@ def test_resample_keeps_a_tone_and_the_length():
         ("say de", Command("say", ("en", "de"))),  # one word: it is the text
         ("volume 40", Command("volume", (40,))),
         ("voice stop", Command("voice", ("stop",))),
+        ("voice", Command("voice", ("show",))),
+        ("voice list de", Command("voice", ("list", "de"))),
+        ("voice use en ryan", Command("voice", ("use", "en", "en_US-ryan-medium", 0))),
+        ("voice try de mls 12", Command("voice", ("try", "de", "de_DE-mls-medium", 12))),
+        ("voice pitch en -10", Command("voice", ("pitch", "en", -10))),
+        ("voice speed de 120", Command("voice", ("speed", "de", 120))),
     ],
 )
 def test_parse_voice_commands(line, expected):
     assert parse_command(line) == expected
 
 
-@pytest.mark.parametrize("line", ["say", "volume", "volume 101", "voice", "voice go"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "say",
+        "volume",
+        "volume 101",
+        "voice go",
+        "voice use fr amy",
+        "voice use en thorsten",  # a German voice
+        "voice use en vctk 109",  # speakers 0..108
+        "voice pitch en 40",
+        "voice speed de 50",
+        "voice reset",
+    ],
+)
 def test_parse_voice_command_errors(line):
     with pytest.raises(CommandError):
         parse_command(line)
 
 
 class FakeTts:
-    """Half a second of 'speech' per sentence, made at once."""
+    """Half a second of 'speech' per sentence, made at once; every voice installed."""
 
-    def __init__(self) -> None:
-        self.said: list[tuple[str, str]] = []
+    def __init__(self, settings: VoiceSettings | None = None) -> None:
+        self.said: list[tuple[str, str, str]] = []
+        self.settings = settings or VoiceSettings()
 
     def available(self, lang: str) -> bool:
         return lang in ("en", "de")
 
-    async def speak(self, text: str, lang: str):
-        self.said.append((lang, text))
+    def installed(self, voice_id: str) -> bool:
+        return True
+
+    async def speak(self, text: str, lang: str, choice: VoiceChoice | None = None):
+        choice = choice or self.settings.choice[lang]
+        self.said.append((lang, text, choice.voice))
         yield b"\x01\x00" * 8000
 
 
@@ -131,7 +157,7 @@ async def test_say_volume_and_stop(server, body_audio):
     runner = CommandRunner(server, server.latency, tts=tts)
     assert "speaking (de)" in await runner.run(parse_command("say de Hallo Welt"))
     await asyncio.sleep(0.1)
-    assert tts.said == [("de", "Hallo Welt")]
+    assert tts.said == [("de", "Hallo Welt", "de_DE-thorsten-medium")]
     assert "speech stopped" in await runner.run(parse_command("voice stop"))
     await asyncio.sleep(0.1)
     assert body_audio.frames[-1].kind == Kind.SPEAKER_STOP
@@ -144,3 +170,94 @@ async def test_say_volume_and_stop(server, body_audio):
 async def test_say_without_the_body(server):
     runner = CommandRunner(server, server.latency, tts=FakeTts())
     assert "not connected" in await runner.run(parse_command("say Hello"))
+
+
+def test_voice_catalogue_is_consistent():
+    assert len({v.id for v in CATALOGUE}) == len(CATALOGUE)
+    assert {v.lang for v in CATALOGUE} == {"en", "de"}
+    for v in CATALOGUE:
+        assert v.kind in ("female", "male", "many", "")
+        assert v.url_path.endswith(v.id) and v.url_path.startswith(f"{v.lang}/")
+        assert (v.speakers > 1) == (v.kind == "many") or v.name == "thorsten_emotional"
+
+
+def test_voice_settings_remembered_and_clamped(tmp_path):
+    path = tmp_path / "voice.json"
+    s = VoiceSettings(path)
+    assert s.choice["en"].voice == "en_US-lessac-medium"
+    s.update("en", voice="en_GB-vctk-medium", speaker=300, pitch=-60, speed=110)
+    again = VoiceSettings(path)
+    assert again.choice["en"].as_dict() == {
+        "voice": "en_GB-vctk-medium",
+        "speaker": 108,
+        "pitch": -25,
+        "speed": 110,
+    }
+    again.update("en", voice="en_US-ryan-medium")  # another voice starts at its first speaker
+    assert again.choice["en"].speaker == 0
+    # A broken file, or a voice in the wrong language, falls back to the defaults.
+    path.write_text('{"en": {"voice": "de_DE-thorsten-medium"}, "de": "x"}')
+    assert VoiceSettings(path).as_dict()["en"]["voice"] == "en_US-lessac-medium"
+    path.write_text("not json")
+    assert VoiceSettings(path).choice["de"].voice == "de_DE-thorsten-medium"
+
+
+async def test_voice_commands(server, body_audio, tmp_path):
+    tts = FakeTts(VoiceSettings(tmp_path / "voice.json"))
+    runner = CommandRunner(server, server.latency, tts=tts)
+    assert "ryan" in await runner.run(parse_command("voice use en ryan"))
+    assert "pitch -10 %" in await runner.run(parse_command("voice pitch en -10"))
+    assert "speaking (de)" in await runner.run(parse_command("voice try de kerstin"))
+    await asyncio.sleep(0.05)
+    assert tts.said[-1][2] == "de_DE-kerstin-low"
+    assert tts.settings.choice["de"].voice == "de_DE-thorsten-medium"  # trying does not switch
+    await runner.run(parse_command("say Hello"))
+    await asyncio.sleep(0.05)
+    assert tts.said[-1] == ("en", "Hello", "en_US-ryan-medium")
+    listing = await runner.run(parse_command("voice list en"))
+    assert "* en ryan" in listing and "thorsten" not in listing
+    assert "lessac" in await runner.run(parse_command("voice reset en"))
+
+
+def test_pitch_keeps_the_pace():
+    np = pytest.importorskip("numpy")
+    rate = 22050
+    tone = (np.sin(2 * math.pi * 200 * np.arange(rate) / rate) * 8000).astype("<i2").tobytes()
+    higher = np.frombuffer(resample(tone, rate * 1.2), dtype="<i2")
+    # Played as if recorded at 1.2x the rate: 1/1.2 as long, 1.2x the pitch (Piper speaks 1.2x
+    # slower to make up for it, see PiperTts._synthesize_sentence).
+    assert abs(higher.size - 16000 / 1.2) <= 2
+    crossings = np.count_nonzero(np.diff(np.signbit(higher[100:-100].astype(int))))
+    assert crossings == pytest.approx(2 * 200 * (higher.size - 200) / 16000 * 1.2, rel=0.03)
+
+
+def test_previews_never_unload_the_languages_voices(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    loaded = []
+
+    class FakePiperVoice:
+        @staticmethod
+        def load(path):
+            loaded.append(path)
+            return object()
+
+    monkeypatch.setitem(sys.modules, "piper", types.SimpleNamespace(PiperVoice=FakePiperVoice))
+    for v in CATALOGUE:
+        (tmp_path / f"{v.id}.onnx").write_bytes(b"x")
+    tts = PiperTts(tmp_path, VoiceSettings())
+    for v in (
+        "en_US-lessac-medium",
+        "de_DE-thorsten-medium",
+        "en_US-ryan-medium",
+        "en_US-joe-medium",
+        "en_US-john-medium",
+        "de_DE-kerstin-low",
+        "en_US-amy-medium",
+    ):
+        tts._voice(v)
+    kept = list(tts._voices)
+    assert len(kept) == PiperTts.MAX_LOADED
+    assert {"en_US-lessac-medium", "de_DE-thorsten-medium"} <= set(kept)
+    assert kept[-1] == "en_US-amy-medium"

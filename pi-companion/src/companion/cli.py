@@ -39,6 +39,8 @@ radar cal           the head's radar calibration and the routine's step
 radar cal set sign|aim|x|y|height V   type a value (sign +1/-1, aim in degrees,
                     x/y/height in cm: the radar seen from the head); radar cal reset
 say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice stop
+voice [list [en|de]]  the voices; voice use|try en|de NAME [SPEAKER], voice speaker|pitch|speed en|de N,
+                    voice reset en|de (pitch -25..25 %, speed 70..140 %; try = hear it without switching)
 volume PCT          the body's speaker volume 0..100 (saved on the body)
 latency             latency summary (p50/p95) collected so far
 help                this text
@@ -56,9 +58,13 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from typing import ClassVar
 
 from companion.audio.hub import AudioHub
 from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
+from companion.audio.voices import BY_ID as VOICE_BY_ID
+from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, VoiceChoice
+from companion.audio.voices import find as find_voice
 from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
@@ -195,10 +201,45 @@ def parse_command(line: str) -> Command | None:
             raise CommandError("volume: 0..100")
         return Command("volume", (int(pct),))
     if name == "voice":
-        if raw_args != ["stop"]:
-            raise CommandError("voice: expected 'stop'")
-        return Command("voice", ("stop",))
+        return _parse_voice(raw_args)
     raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
+
+
+def _parse_voice(raw: list[str]) -> Command:
+    usage = (
+        "voice: expected stop, list [en|de], use|try LANG NAME [SPEAKER], "
+        "speaker|pitch|speed LANG N, reset LANG"
+    )
+    if not raw:
+        return Command("voice", ("show",))
+    sub, rest = raw[0].lower(), raw[1:]
+    if sub == "stop" and not rest:
+        return Command("voice", ("stop",))
+    if sub == "list" and len(rest) <= 1:
+        lang = rest[0].lower() if rest else ""
+        if lang and lang not in LANGS:
+            raise CommandError(usage)
+        return Command("voice", ("list", lang))
+    if not rest or rest[0].lower() not in LANGS:
+        raise CommandError(usage)
+    lang = rest[0].lower()
+    if sub == "reset" and len(rest) == 1:
+        return Command("voice", ("reset", lang))
+    if sub in ("use", "try") and len(rest) in (2, 3):
+        voice = find_voice(lang, rest[1])
+        if voice is None:
+            raise CommandError(f"voice: no {lang} voice {rest[1]!r} (voice list {lang})")
+        speaker = int(_numbers("voice", rest[2:])[0]) if len(rest) == 3 else 0
+        if not 0 <= speaker < voice.speakers:
+            raise CommandError(f"voice: {voice.name} has speakers 0..{voice.speakers - 1}")
+        return Command("voice", (sub, lang, voice.id, speaker))
+    if sub in ("speaker", "pitch", "speed") and len(rest) == 2:
+        (n,) = _numbers("voice", rest[1:])
+        lo, hi = {"speaker": (0, 999), "pitch": PITCH_RANGE, "speed": SPEED_RANGE}[sub]
+        if not lo <= n <= hi:
+            raise CommandError(f"voice {sub}: {lo}..{hi}")
+        return Command("voice", (sub, lang, int(n)))
+    raise CommandError(usage)
 
 
 def _numbers(name: str, raw: list[str]) -> tuple[float, ...]:
@@ -427,10 +468,7 @@ class CommandRunner:
                 await hub.set_volume(int(cmd.args[0]))
                 return f"volume {int(cmd.args[0])} % (saved on the body)"
             case "voice":
-                if self._speaking and not self._speaking.done():
-                    self._speaking.cancel()
-                    return "speech stopped"
-                return "nothing is playing"
+                return await self._voice_cmd(cmd.args)
             case "latency":
                 summary = self._latency.summary() if self._latency else {}
                 if not summary:
@@ -535,7 +573,55 @@ class CommandRunner:
             raise NotConnectedError("the body's audio link is not connected")
         return hub
 
-    async def _say(self, lang: str, text: str) -> str:
+    PREVIEW: ClassVar[dict[str, str]] = {
+        "en": "Hello! This is how I would sound. Do you like my voice?",
+        "de": "Hallo! So würde ich klingen. Gefällt dir meine Stimme?",
+    }
+
+    async def _voice_cmd(self, args: tuple) -> str:
+        what = args[0]
+        if what == "stop":
+            if self._speaking and not self._speaking.done():
+                self._speaking.cancel()
+                return "speech stopped"
+            return "nothing is playing"
+        if self.tts is None:
+            return "no text-to-speech configured"
+        settings = self.tts.settings
+        if what == "show":
+            return "\n".join(f"{lang}: {self._describe(c)}" for lang, c in settings.choice.items())
+        if what == "list":
+            lines = []
+            for v in CATALOGUE:
+                if args[1] and v.lang != args[1]:
+                    continue
+                mark = "*" if settings.choice[v.lang].voice == v.id else " "
+                have = "" if self.tts.installed(v.id) else "  (not downloaded)"
+                lines.append(f"{mark} {v.lang} {v.name:24s} {v.label}{have}")
+            return "\n".join(lines)
+        lang = args[1]
+        if what == "reset":
+            return f"{lang}: {self._describe(settings.reset(lang))}"
+        if what == "try":
+            choice = VoiceChoice(args[2], args[3], settings.choice[lang].pitch, settings.choice[lang].speed)
+            if not self.tts.installed(choice.voice):
+                return f"{choice.voice} is not downloaded (tools/get_voices.sh)"
+            return await self._say(lang, self.PREVIEW[lang], choice)
+        if what == "use":
+            if not self.tts.installed(args[2]):
+                return f"{args[2]} is not downloaded (tools/get_voices.sh)"
+            c = settings.update(lang, voice=args[2], speaker=args[3])
+        else:  # speaker, pitch, speed
+            c = settings.update(lang, **{what: args[2]})
+        return f"{lang}: {self._describe(c)}"
+
+    @staticmethod
+    def _describe(c: VoiceChoice) -> str:
+        v = VOICE_BY_ID[c.voice]
+        speaker = f", speaker {c.speaker}" if v.speakers > 1 else ""
+        return f"{v.name}{speaker} ({v.label}); pitch {c.pitch:+d} %, speed {c.speed} %"
+
+    async def _say(self, lang: str, text: str, choice: VoiceChoice | None = None) -> str:
         """Speak on the body: Piper on the Pi, streamed while it is being made."""
         hub = self._audio_hub()
         if self.tts is None:
@@ -550,7 +636,7 @@ class CommandRunner:
 
                 async def chunks():
                     nonlocal first
-                    async for pcm in self.tts.speak(text, lang):
+                    async for pcm in self.tts.speak(text, lang, choice):
                         if first:
                             first = False
                             log.info("say: first audio after %.0f ms", (time.monotonic() - started) * 1000)
@@ -561,7 +647,7 @@ class CommandRunner:
             except TtsUnavailable as exc:
                 log.warning("say: %s", exc)
 
-        if not self.tts.available(lang):
+        if choice is None and not self.tts.available(lang):
             return f"voice for '{lang}' is not installed (pip install '.[voice]' and tools/get_voices.sh)"
         self._speaking = asyncio.get_running_loop().create_task(run())
         return f"speaking ({lang}): {text}"

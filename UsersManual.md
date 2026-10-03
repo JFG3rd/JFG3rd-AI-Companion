@@ -375,7 +375,7 @@ nothing leaves the room. Once, on the Pi (it needs internet for this):
 ```bash
 cd ~/JFG3rd-AI-Companion/pi-companion
 .venv/bin/pip install -e '.[voice]'
-../tools/get_voices.sh          # ~130 MB into state/voices/, kept across deploys
+../tools/get_voices.sh          # all voices, ~1.6 GB into state/voices/, kept across deploys
 systemctl --user restart companion
 ```
 
@@ -387,6 +387,21 @@ Then:
 **The Pi needs a proper power supply** (the official 27 W, 5 V / 5 A). Speaking keeps all four cores busy;
 with a weaker supply the Pi reports under-voltage (`vcgencmd get_throttled` not `0x0`) and can switch off,
 and files written shortly before are then lost (2026-10-03: the Python environment and the voices).
+
+**Choosing the voice.** Each language has its own voice, chosen on the *Voice* card: pick the language,
+then a voice from the list (women's voices, men's voices, voices with many speakers, others), **Preview**
+to hear it without switching, **Use this voice** to keep it. Then shape it with **Pitch** (−25 % deeper to
++25 % higher; the pace stays) and **Speed** (70–140 %). The Pi remembers the choice (`state/voice.json`).
+
+- English: women's and men's voices with US, UK, Scottish and Northern English accents; *vctk* (109 UK
+  speakers with many accents) and *libritts r* (904 US speakers) let you pick a speaker by number.
+- German: Thorsten (also *thorsten emotional*: 8 moods by speaker number), Karlsson, Pavoque, Kerstin, Ramona,
+  Eva K, and *mls* with 236 speakers. Most German voices other than Thorsten are lower quality.
+- Whether a voice is a woman's or a man's is what its author says; some say nothing. Listen with Preview;
+  the many-speaker sets hold every kind of voice.
+
+Console: `voice` (the current choice), `voice list en`, `voice try en ryan`, `voice use en vctk 17`,
+`voice pitch de -8`, `voice speed en 110`, `voice reset en`.
 
 The body's page shows the audio link under *Status*. If nothing is heard: the *Voice* card says whether the
 body's audio link is connected and whether a voice is missing. Listening (the body's microphone) follows in

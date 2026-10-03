@@ -34,6 +34,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
 from companion.audio.tts import VOICES
+from companion.audio.voices import CATALOGUE
 from companion.cli import CommandError, CommandRunner, parse_command
 from companion.config import WebConfig
 from companion.stackchan.protocol import Role
@@ -208,6 +209,21 @@ class WebPanel:
             "connected": bool(hub and hub.connected),
             "playing": bool(hub and hub.playing),
             "voices": {lang: tts.available(lang) for lang in VOICES} if tts else {},
+            "choice": tts.settings.as_dict() if tts else {},
+            "catalogue": [
+                {
+                    "id": v.id,
+                    "lang": v.lang,
+                    "name": v.name,
+                    "label": v.label,
+                    "kind": v.kind,
+                    "speakers": v.speakers,
+                    "installed": tts.installed(v.id),
+                }
+                for v in CATALOGUE
+            ]
+            if tts
+            else [],
         }
 
 

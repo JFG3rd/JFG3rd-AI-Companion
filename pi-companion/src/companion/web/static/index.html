@@ -178,12 +178,29 @@
       <button id="sayGo">Say it</button>
       <button data-cmd="voice stop">Stop</button>
     </div>
+    <div class="swatches voice-pick">
+      <label>Voice <select id="voiceSel"></select></label>
+      <label id="speakerWrap" hidden>Speaker <input type="number" id="voiceSpeaker" min="0" value="0" style="width:5em"></label>
+      <button id="voicePreview">Preview</button>
+      <button id="voiceUse">Use this voice</button>
+    </div>
+    <div class="row">
+      <label for="voicePitch">Pitch <output id="voicePitchOut">0</output> % <small>(− deeper, + higher)</small></label>
+      <input type="range" id="voicePitch" min="-25" max="25" step="1" value="0">
+    </div>
+    <div class="row">
+      <label for="voiceSpeed">Speed <output id="voiceSpeedOut">100</output> %</label>
+      <input type="range" id="voiceSpeed" min="70" max="140" step="5" value="100">
+    </div>
+    <p class="live" id="voiceNow"></p>
     <div class="row">
       <label for="volume">Speaker volume <output id="volumeOut">70</output> % <small>(saved on the body)</small></label>
       <input type="range" id="volume" min="0" max="100" step="5" value="70">
     </div>
     <p class="hint">Spoken by Piper on the Pi and played on the body's speaker; nothing leaves the room.
-      Console: <code>say de Guten Morgen</code>, <code>volume 60</code>, <code>voice stop</code>.</p>
+      The voice, pitch and speed are set per language (pick the language above).
+      Console: <code>say de Guten Morgen</code>, <code>voice list</code>, <code>voice use en ryan</code>,
+      <code>voice pitch en -10</code>, <code>volume 60</code>, <code>voice stop</code>.</p>
   </section>
 
   <section class="card" id="radar">

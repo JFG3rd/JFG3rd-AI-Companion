@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Download the Piper voices the companion speaks with (English, German) into
-# pi-companion/state/voices/ (kept across deploys). Run on the Pi once.
+# Download the Piper voices the companion can speak with into
+# pi-companion/state/voices/ (kept across deploys). Run on the Pi.
+#
+#   tools/get_voices.sh            every voice in the catalogue (~1.6 GB)
+#   tools/get_voices.sh ID ...     only these (e.g. en_US-ryan-medium)
+#
+# The list is companion/audio/voices.py; voices already there are skipped.
 set -euo pipefail
-DIR="$(cd "$(dirname "$0")/../pi-companion" && pwd)/state/voices"
-BASE="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
-mkdir -p "$DIR"
-for v in en/en_US/lessac/medium/en_US-lessac-medium de/de_DE/thorsten/medium/de_DE-thorsten-medium; do
-  name="$(basename "$v")"
-  for ext in onnx onnx.json; do
-    [[ -s "$DIR/$name.$ext" ]] || curl -fL --retry 3 -o "$DIR/$name.$ext" "$BASE/$v.$ext"
-  done
-  echo "voice $name ready"
-done
+cd "$(dirname "$0")/../pi-companion"
+.venv/bin/python -m companion.audio.voices download "${@:-all}"
+sync  # a power cut right after a download once left empty files
