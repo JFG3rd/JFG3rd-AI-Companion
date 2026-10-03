@@ -23,6 +23,7 @@ struct BodyLook {
     Outfit outfit   = Outfit::Pants;
     uint32_t top    = 0x1E88E5;  // shirt, or the whole dress
     uint32_t bottom = 0x283593;  // pants or skirt
+    uint8_t scale_pct = 95;      // the figure's size around its neck (70..110 %), to fit the real head
 };
 
 class BodyView {

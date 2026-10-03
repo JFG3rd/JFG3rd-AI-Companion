@@ -34,6 +34,7 @@ struct FaceStyle {
     bool lashes         = false;
     bool lips_set       = false;     // false: the mouth uses `features`
     uint32_t lips       = 0xFFFFFF;
+    uint8_t size_pct    = 95;        // the face's size, 60..100 % (anchored at the top of the screen)
 };
 
 class FaceEngine {
@@ -55,6 +56,10 @@ private:
     void drawNose();
     void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
+    // Face-area coordinates scaled by the face size around the top centre of
+    // the screen (screen x 160, y 0 = area x 116, y -4).
+    float AX(float x) const { return 116.0f + (x - 116.0f) * _k; }
+    float AY(float y) const { return -4.0f + (y + 4.0f) * _k; }
 
     M5GFX* _display = nullptr;
     M5Canvas _canvas;
@@ -64,6 +69,7 @@ private:
     // _style in RGB565 for drawing.
     uint16_t _c_face = 0, _c_eyes = 0xFFFF, _c_pupils = 0, _c_features = 0xFFFF;
     uint16_t _c_background = 0, _c_hair = 0, _c_hair_edge = 0, _c_lips = 0xFFFF;
+    float _k = 0.95f;  // FaceStyle::size_pct / 100
     bool _style_changed = true;
     bool _ok = false;
     int32_t _key[16] = {};

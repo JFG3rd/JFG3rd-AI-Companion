@@ -584,6 +584,18 @@ void test_parse_body_style_and_face_extras()
     TEST_ASSERT_TRUE(parseFaceStyle(f, std::strlen(f), fs));
     TEST_ASSERT_TRUE(fs.has_lashes && fs.lashes && fs.has_lips);
     TEST_ASSERT_EQUAL_HEX32(0xD0506A, fs.lips);
+    const char* sized = R"({"v":1,"type":"face_style","size":90})";
+    TEST_ASSERT_TRUE(parseFaceStyle(sized, std::strlen(sized), fs));
+    TEST_ASSERT_TRUE(fs.has_size);
+    TEST_ASSERT_EQUAL_UINT8(90, fs.size_pct);
+    const char* tiny = R"({"v":1,"type":"face_style","size":40})";
+    TEST_ASSERT_FALSE(parseFaceStyle(tiny, std::strlen(tiny), fs));
+    const char* scaled = R"({"v":1,"type":"body_style","scale":105})";
+    TEST_ASSERT_TRUE(parseBodyStyle(scaled, std::strlen(scaled), u));
+    TEST_ASSERT_TRUE(u.has_scale);
+    TEST_ASSERT_EQUAL_UINT8(105, u.scale_pct);
+    const char* huge = R"({"v":1,"type":"body_style","scale":150})";
+    TEST_ASSERT_FALSE(parseBodyStyle(huge, std::strlen(huge), u));
     const char* nolash = R"({"v":1,"type":"face_style","lashes":"yes"})";
     TEST_ASSERT_FALSE(parseFaceStyle(nolash, std::strlen(nolash), fs));
 }

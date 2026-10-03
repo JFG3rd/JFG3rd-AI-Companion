@@ -294,6 +294,8 @@ returns to the default look first. Anything malformed gets `invalid_fields` and 
 - `shape`: `full`, `oval`, `round`, `square`. `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
   `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round` (`true`/`false` = button/none).
 - `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
+- `size`: 60…100, the face's size on the head's screen in %, anchored at the top so the hair stays at the
+  top edge (default 95). Below 100 a full-screen face becomes a rounded face on the background.
 
 Console: `face color|background|eyes|pupils|features|hair-color|lips #RRGGBB`, `face shape|hair|nose NAME`,
 `face brows|lashes on|off`, `face reset`. The control panel has pickers and presets; voice will send the same message.
@@ -350,6 +352,8 @@ body's NVS. `reset: true` returns to the default look first. Anything malformed 
 - `figure`: `neutral`, `masculine` (broad waist, narrow hips), `feminine` (narrow waist, wider hips).
 - `outfit`: `pants`, `skirt` (legs in skin colour below the hem), `dress` (top and skirt in the `top` colour).
 - `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
+- `scale`: 70…110, the figure's size in % around its neck, which stays under the real head (default 95).
+  Above 100 only the width grows (the legs must stay above the status bar).
 
 Console: `body figure|outfit NAME`, `body top|bottom #RRGGBB`, `body look reset`. The control panel has
 selectors and combined face + body looks.

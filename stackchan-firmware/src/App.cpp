@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -382,6 +383,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             if (u.has_nose) st.nose = static_cast<NoseShape>(u.nose);
             if (u.has_brows) st.brows = u.brows;
             if (u.has_lashes) st.lashes = u.lashes;
+            if (u.has_size) st.size_pct = u.size_pct;
             if (u.has_lips) {
                 st.lips     = u.lips;
                 st.lips_set = true;
@@ -556,9 +558,12 @@ void App::loadFaceStyle()
         return;  // nothing saved yet: defaults
     }
     FaceStyle st;
-    if (prefs.getBytesLength("style") == sizeof(st) && prefs.getBytes("style", &st, sizeof(st)) == sizeof(st)) {
+    // Saved before the face size existed: the same layout without size_pct (it keeps its default).
+    constexpr size_t kOldSize = offsetof(FaceStyle, size_pct);
+    const size_t len          = prefs.getBytesLength("style");
+    if ((len == sizeof(st) || len == kOldSize) && prefs.getBytes("style", &st, len) == len) {
         _face.setStyle(st);
-        ESP_LOGI(TAG, "face style restored");
+        ESP_LOGI(TAG, "face style restored%s", len == kOldSize ? " (from before the face size; size 95 %)" : "");
     }
     prefs.end();
 }

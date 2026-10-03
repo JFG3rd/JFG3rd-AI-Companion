@@ -25,8 +25,9 @@ float distSq(Point p, Point a, Point b)
 
 }  // namespace
 
-BodyLayout makeLayout(int32_t width, int32_t height)
+BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
 {
+    figure_scale = figure_scale < 0.5f ? 0.5f : (figure_scale > 1.2f ? 1.2f : figure_scale);
     BodyLayout l;
     l.width    = width;
     l.height   = height;
@@ -43,20 +44,25 @@ BodyLayout makeLayout(int32_t width, int32_t height)
     // horizontal arm just fits, which puts it as far left (landscape) as it
     // can go without clipping an arm.
     const int32_t area_h = l.portrait ? scale(usable, 0.62f) : usable;
-    const int32_t tw     = l.portrait ? scale(width, 0.36f) : scale(width, 0.21f);
-    const int32_t neck_h = std::max<int32_t>(16, scale(area_h, 0.06f));
-    const int32_t th     = scale(area_h, 0.58f);  // shirt + hips; the legs go below
+    // The neck stays where it is at 100 % (the real head sits on it); the
+    // figure scale (body_style "scale") grows or shrinks the body around it.
+    const int32_t tw1    = l.portrait ? scale(width, 0.36f) : scale(width, 0.21f);
+    const int32_t arm1   = scale(area_h, 0.36f);
+    const int32_t aw1    = std::max<int32_t>(14, scale(tw1, 0.16f));
+    const int32_t neck_cx = l.portrait ? width / 2 : margin + arm1 + aw1 / 2 + (aw1 / 2 - 2) + tw1 / 2;
+    // Taller than 100 % would push the shoes under the status bar: above 100 % only the width grows.
+    const int32_t fig_h  = scale(area_h, figure_scale < 1.0f ? figure_scale : 1.0f);
+    const int32_t tw     = scale(tw1, figure_scale);
+    const int32_t neck_h = std::max<int32_t>(16, scale(fig_h, 0.06f));
+    const int32_t th     = scale(fig_h, 0.58f);  // shirt + hips; the legs go below
     l.arm_width          = std::max<int32_t>(14, scale(tw, 0.16f));
     const int32_t out    = l.arm_width / 2 - 2;  // shoulder centre outside the torso edge
-    l.arm_length         = scale(area_h, 0.36f);
+    l.arm_length         = scale(fig_h, 0.36f);
 
-    int32_t torso_x;
+    const int32_t torso_x = neck_cx - tw / 2;
     if (l.portrait) {
-        torso_x = (width - tw) / 2;
         // Portrait is narrow: shorten the arms until a horizontal one fits.
         l.arm_length = std::min(l.arm_length, torso_x - out - l.arm_width / 2 - margin);
-    } else {
-        torso_x = margin + l.arm_length + l.arm_width / 2 + out;
     }
     l.torso = {torso_x, neck_h, tw, th};
     l.neck  = {torso_x + tw / 3, 0, tw / 3, neck_h + 4};  // overlaps the torso's rounded top
@@ -67,11 +73,11 @@ BodyLayout makeLayout(int32_t width, int32_t height)
     l.hips                = {torso_x, neck_h + shirt_h, tw, th - shirt_h};
     const int32_t belt_h  = std::max<int32_t>(8, scale(th, 0.04f));
     l.belt                = {torso_x, l.hips.y - belt_h / 2, tw, belt_h};
-    const int32_t shoe_h  = std::max<int32_t>(14, scale(area_h, 0.035f));
+    const int32_t shoe_h  = std::max<int32_t>(14, scale(fig_h, 0.035f));
     const int32_t leg_w   = scale(tw, 0.36f);
     const int32_t leg_in  = scale(tw, 0.08f);
     const int32_t leg_top = l.torso.bottom() - 8;  // tucked under the hips
-    const int32_t leg_bot = neck_h + scale(area_h, 0.92f) - shoe_h;
+    const int32_t leg_bot = neck_h + scale(fig_h, 0.92f) - shoe_h;
     l.leg_left            = {torso_x + leg_in, leg_top, leg_w, leg_bot - leg_top};
     l.leg_right           = {l.torso.right() - leg_in - leg_w, leg_top, leg_w, leg_bot - leg_top};
     const int32_t shoe_w  = scale(leg_w, 1.4f);

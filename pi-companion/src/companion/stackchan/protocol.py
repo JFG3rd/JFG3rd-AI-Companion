@@ -215,6 +215,11 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be on or off")
             fields[key] = value
+        elif key == "size":
+            pct = round(float(value))
+            if not 60 <= pct <= 100:
+                raise ValueError("size must be 60..100 (%)")
+            fields[key] = pct
         else:
             raise ValueError(f"unknown face style field {key!r}")
     if reset:
@@ -236,6 +241,11 @@ def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not isinstance(value, str) or not _HEX_COLOR.match(value):
                 raise ValueError(f"{key} must be a colour like #1FA59A")
             fields[key] = value.upper()
+        elif key == "scale":
+            pct = round(float(value))
+            if not 70 <= pct <= 110:
+                raise ValueError("scale must be 70..110 (%)")
+            fields[key] = pct
         else:
             raise ValueError(f"unknown body style field {key!r}")
     if reset:

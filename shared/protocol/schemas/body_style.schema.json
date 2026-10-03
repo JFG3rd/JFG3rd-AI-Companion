@@ -42,6 +42,12 @@
     },
     "reset": {
       "type": "boolean"
+    },
+    "scale": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 110,
+      "description": "the body figure's size in % around its neck, which stays under the real head (default 95)"
     }
   }
 }

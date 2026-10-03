@@ -60,7 +60,9 @@ struct BodyLayout {
     Rect card_full;        // everything above the status bar: long texts, body hidden
 };
 
-BodyLayout makeLayout(int32_t width, int32_t height);
+// figure_scale (0.5..1.2) sizes the figure around its neck, which stays put
+// under the real head; the card and the status bar don't change.
+BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale = 1.0f);
 
 // Whether a card with this much text fits `card` (in the 24 px card font), or
 // needs card_full. An estimate from average glyph size, deliberately

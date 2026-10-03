@@ -458,6 +458,26 @@ void test_menu_button_sits_in_the_status_bar()
     }
 }
 
+void test_figure_scale_keeps_the_neck_under_the_head()
+{
+    for (int32_t w : {1024, 600}) {
+        const int32_t h          = w == 1024 ? 600 : 1024;
+        const body::BodyLayout a = body::makeLayout(w, h);
+        const body::BodyLayout b = body::makeLayout(w, h, 0.95f);
+        const body::BodyLayout c = body::makeLayout(w, h, 1.1f);
+        const int32_t na = a.neck.x + a.neck.w / 2, nb = b.neck.x + b.neck.w / 2, nc = c.neck.x + c.neck.w / 2;
+        TEST_ASSERT_INT_WITHIN(2, na, nb);  // the neck stays under the head
+        TEST_ASSERT_INT_WITHIN(2, na, nc);
+        TEST_ASSERT_EQUAL_INT(0, b.neck.y);  // touching the top edge
+        TEST_ASSERT_INT_WITHIN(3, a.torso.w * 95 / 100, b.torso.w);
+        TEST_ASSERT_TRUE(b.leg_left.bottom() < a.leg_left.bottom());
+        TEST_ASSERT_TRUE(c.torso.w > a.torso.w);
+        TEST_ASSERT_TRUE(b.shoe_left.x >= 0 && c.shoe_left.x >= 0);
+        TEST_ASSERT_TRUE(c.shoe_right.bottom() <= c.status.y);  // never under the status bar
+        TEST_ASSERT_EQUAL_INT(a.status.y, b.status.y);
+    }
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -492,5 +512,6 @@ int main(int, char**)
     RUN_TEST(test_led_colors);
     RUN_TEST(test_prompt_buttons_fill_the_bottom_and_hit_test);
     RUN_TEST(test_menu_button_sits_in_the_status_bar);
+    RUN_TEST(test_figure_scale_keeps_the_neck_under_the_head);
     return UNITY_END();
 }

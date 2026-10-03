@@ -87,6 +87,8 @@ def test_pi_commands_validate():
         enc.encode(MsgType.CARD_ACTION, card_id="body-menu", action="radar_cal_start"),
         enc.encode(MsgType.TRACK, request_id="pi-17", **track_fields(enabled=True, face_rise_mm=-350.4)),
         enc.encode(MsgType.TRACK, request_id="pi-18", **track_fields(enabled=False)),
+        enc.encode(MsgType.FACE_STYLE, request_id="pi-19", **face_style_fields(size=95)),
+        enc.encode(MsgType.BODY_STYLE, request_id="pi-20", **body_style_fields(scale=95)),
     ):
         validate(json.loads(text))
 

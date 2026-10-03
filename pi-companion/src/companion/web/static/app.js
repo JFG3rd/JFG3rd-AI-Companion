@@ -424,6 +424,11 @@ function setupFace() {
   });
   $("faceBrows").onchange = (e) => send(`face brows ${e.target.checked ? "on" : "off"}`);
   $("faceLashes").onchange = (e) => send(`face lashes ${e.target.checked ? "on" : "off"}`);
+  // Sizes: the number follows the slider, the device gets the value when it is let go.
+  $("faceSize").oninput = (e) => ($("faceSizeOut").textContent = e.target.value);
+  $("faceSize").onchange = (e) => send(`face size ${e.target.value}`);
+  $("bodyScale").oninput = (e) => ($("bodyScaleOut").textContent = e.target.value);
+  $("bodyScale").onchange = (e) => send(`body scale ${e.target.value}`);
   document.querySelectorAll("button[data-preset]").forEach((b) => {
     b.onclick = () => {
       const preset = FACE_PRESETS[b.dataset.preset];

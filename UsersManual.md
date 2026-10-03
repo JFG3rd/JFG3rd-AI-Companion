@@ -306,6 +306,10 @@ presets. The body's hands and neck follow the skin colour and its background fol
 Both devices save the look. In the console: `face shape oval`, `face hair long`, `face color #F2C9A0`,
 `face hair-color #5A3825`, `face nose triangle`, `face lashes on`, `face lips #C8506A`, `face reset`.
 
+**Sizes, so head and body match on the real robot:** *Face size* (Face card, 60–100 %) shrinks the drawn
+face on the head's screen from the chin up; *Body size* (Body display card, 70–110 %) resizes the body figure
+around its neck, which stays under the head. Both default to 95 %. Console: `face size 95`, `body scale 95`.
+
 **The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine), the outfit
 (pants, skirt, dress) and the top and bottom colours; the body saves them. In the console:
 `body figure feminine`, `body outfit dress`, `body top #1FA59A`, `body bottom #1FA59A`, `body look reset`.

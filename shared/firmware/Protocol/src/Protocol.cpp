@@ -448,6 +448,13 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
         out.lashes     = lashes.as<bool>();
         any            = true;
     }
+    JsonVariantConst sz = obj["size"];
+    if (!sz.isNull()) {
+        if (!sz.is<int32_t>() || sz.as<int32_t>() < 60 || sz.as<int32_t>() > 100) return false;
+        out.has_size = true;
+        out.size_pct = static_cast<uint8_t>(sz.as<int32_t>());
+        any          = true;
+    }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {
         if (!r.is<bool>()) return false;
@@ -500,6 +507,13 @@ bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
         if (!v.is<const char*>() || !parseHexColor(v.as<const char*>(), *f.value)) return false;
         *f.has = true;
         any    = true;
+    }
+    JsonVariantConst sc = obj["scale"];
+    if (!sc.isNull()) {
+        if (!sc.is<int32_t>() || sc.as<int32_t>() < 70 || sc.as<int32_t>() > 110) return false;
+        out.has_scale = true;
+        out.scale_pct = static_cast<uint8_t>(sc.as<int32_t>());
+        any           = true;
     }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {

@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -140,7 +141,9 @@ void App::initSettings()
         _skin = skin;  // applied when the UI is built
     }
     BodyLook look;
-    if (settings_mgr_load_blob("look", &look, sizeof(look))) {
+    // Saved before the figure scale existed: the same layout without scale_pct (it keeps 95 %).
+    if (settings_mgr_load_blob("look", &look, sizeof(look)) ||
+        settings_mgr_load_blob("look", &look, offsetof(BodyLook, scale_pct))) {
         _look = look;
     }
     uint32_t bg = 0;
@@ -188,7 +191,7 @@ void App::buildUi()
 {
     const int32_t w = lv_display_get_horizontal_resolution(_disp);
     const int32_t h = lv_display_get_vertical_resolution(_disp);
-    _layout = body::makeLayout(w, h);
+    _layout = body::makeLayout(w, h, static_cast<float>(_look.scale_pct) / 100.0f);
     ESP_LOGI(TAG, "layout %ldx%ld (%s)", static_cast<long>(w), static_cast<long>(h),
              _layout.portrait ? "portrait" : "landscape");
 
@@ -473,6 +476,7 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             if (u.has_outfit) look.outfit = static_cast<Outfit>(u.outfit);
             if (u.has_top) look.top = u.top;
             if (u.has_bottom) look.bottom = u.bottom;
+            if (u.has_scale) look.scale_pct = u.scale_pct;
             _look       = look;
             _look_dirty = true;
             settings_mgr_save_blob("look", &_look, sizeof(_look));

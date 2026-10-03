@@ -19,12 +19,14 @@ face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
 face nose NAME      none button dot triangle round (on/off too)
 face brows on|off   eyebrows (also: face lashes on|off, face lips #RRGGBB)
+face size PCT       the face's size on the head's screen, 60..100 % (default 95)
 face reset          the default face look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
 body figure NAME    neutral masculine feminine   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
+body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
 track on|off        the head follows the nearest person (radar); saved on the head
@@ -84,7 +86,18 @@ _NUMERIC: dict[str, tuple[int, int]] = {"look": (2, 2), "head": (2, 3)}
 # Commands without arguments.
 _PLAIN = {"status", "devices", "diag", "auto", "selftest", "latency", "help", "quit"}
 _PING_TARGETS = ("head", "body", "all")
-_BODY_SUBCOMMANDS = ("show", "clear", "status", "rotate", "figure", "outfit", "top", "bottom", "look")
+_BODY_SUBCOMMANDS = (
+    "show",
+    "clear",
+    "status",
+    "rotate",
+    "figure",
+    "outfit",
+    "top",
+    "bottom",
+    "look",
+    "scale",
+)
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
@@ -188,7 +201,7 @@ _FACE_COLOR_WORDS = {
 def _parse_face(raw_args: list[str]) -> Command:
     usage = (
         "face: color|background|eyes|pupils|features|hair-color #RRGGBB, shape|hair|nose NAME, "
-        "brows|lashes on|off, lips #RRGGBB, or reset"
+        "brows|lashes on|off, lips #RRGGBB, size PCT, or reset"
     )
     if raw_args == ["reset"]:
         return Command("face", ("reset",))
@@ -201,6 +214,11 @@ def _parse_face(raw_args: list[str]) -> Command:
         except ValueError as exc:
             raise CommandError(f"face {what}: {exc}") from exc
         return Command("face", (_FACE_COLOR_WORDS[what], value.upper()))
+    if what == "size":
+        (pct,) = _numbers("face size", [value])
+        if not 60 <= pct <= 100:
+            raise CommandError("face size: 60..100 (%)")
+        return Command("face", ("size", pct))
     if what in ("brows", "lashes") and value.lower() in ("on", "off"):
         return Command("face", (what, value.lower() == "on"))
     if what == "nose" and value.lower() in ("on", "off"):
@@ -235,6 +253,11 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         except ValueError as exc:
             raise CommandError(f"body {sub}: {exc}") from exc
         return Command("body", (sub, raw_args[1].upper()))
+    if sub == "scale":
+        (pct,) = _numbers("body scale", raw_args[1:2]) if len(raw_args) == 2 else (0.0,)
+        if not 70 <= pct <= 110:
+            raise CommandError("body scale: 70..110 (%)")
+        return Command("body", ("scale", pct))
     if sub == "look":
         if raw_args[1:] != ["reset"]:
             raise CommandError("body look: expected 'reset'")
@@ -460,7 +483,7 @@ class CommandRunner:
                 return _block("body", server.body.snapshot())
             case "rotate":
                 return await self._body_rotate(int(args[1]))
-            case "figure" | "outfit" | "top" | "bottom":
+            case "figure" | "outfit" | "top" | "bottom" | "scale":
                 fields = body_style_fields(**{str(args[0]): args[1]})
                 return _ack_text(
                     await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields), "body look saved"

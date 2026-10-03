@@ -195,3 +195,11 @@ async def test_track_commands(server, fake):
     for bad in ("track maybe", "track faces sideways", "track faces 500", "track on now"):
         with pytest.raises(ValueError):
             parse_command(bad)
+
+
+def test_size_commands_parse():
+    assert parse_command("face size 95").args == ("size", 95.0)
+    assert parse_command("body scale 105").args == ("scale", 105.0)
+    for bad in ("face size 40", "face size big", "body scale 150", "body scale"):
+        with pytest.raises(ValueError):
+            parse_command(bad)
