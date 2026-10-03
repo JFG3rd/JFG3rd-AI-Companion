@@ -3,6 +3,7 @@
 #include <M5StackChan.h>
 #include <Preferences.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 
 #include <algorithm>
 #include <cmath>
@@ -94,6 +95,10 @@ void App::begin()
     loadFaceStyle();
     loadRadarCal();
     loadTrackSettings();
+    if (!_screen.begin(_face, _view, config::SCREEN_TASK_CORE, config::SCREEN_TASK_STACK,
+                       config::SCREEN_TASK_PRIORITY)) {
+        ESP_LOGE(TAG, "no screen task: the display stays as it is");
+    }
 
     RadarSerialConfig rc;
     rc.device_id          = _device_id;  // network source: named in the subscribe
@@ -148,6 +153,16 @@ void App::begin()
 
 void App::tick()
 {
+    int64_t tick_t0 = esp_timer_get_time();
+    struct LoopTimer {  // the slowest pass, logged with the screen stats (the logging itself left out)
+        int64_t& t0;
+        uint32_t& max;
+        ~LoopTimer()
+        {
+            const uint32_t us = static_cast<uint32_t>(esp_timer_get_time() - t0);
+            if (us > max) max = us;
+        }
+    } loop_timer{tick_t0, _loop_us_max};
     const uint32_t now = millis();
 
     handleOta(now);
@@ -185,6 +200,7 @@ void App::tick()
 
     if (_rate_radar_log.due(now)) {
         logRadar(now);
+        tick_t0 = esp_timer_get_time();  // a few log lines over USB take ~35 ms: not the loop's work
     }
     if (_rate_touch.due(now)) {
         pollTouch(now);
@@ -196,7 +212,7 @@ void App::tick()
             renderStatus();
         }
     } else if (_rate_face.due(now)) {
-        renderFace(now, _status_shown);  // redraw fully when coming back from the status screen
+        renderFace(now, _status_shown);  // the screen task redraws fully when coming back from the status screen
     }
     _status_shown = show_status;
 
@@ -371,7 +387,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 sendAck(in, false, "invalid_fields", now);
                 break;
             }
-            FaceStyle st = u.reset ? FaceStyle{} : _face.style();
+            FaceStyle st = u.reset ? FaceStyle{} : _face_style;
             if (u.has_face) st.face = u.face;
             if (u.has_background) st.background = u.background;
             if (u.has_eyes) st.eyes = u.eyes;
@@ -392,7 +408,8 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 st.lips     = u.lips;
                 st.lips_set = true;
             }
-            _face.setStyle(st);
+            _face_style = st;
+            _screen.setStyle(st);
             saveFaceStyle(st);
             ESP_LOGI(TAG, "face style: shape %d hair %d nose %d brows %d; face #%06lx background #%06lx hair #%06lx",
                      static_cast<int>(st.shape), static_cast<int>(st.hair), static_cast<int>(st.nose), st.brows,
@@ -522,12 +539,12 @@ void App::sendDiag(uint32_t now, const char* request_id)
 void App::logRadar(uint32_t now)
 {
     (void)now;
-    if (_face_frames > 0) {
-        ESP_LOGI(TAG, "face: %lu frames drawn, slowest %lu us", (unsigned long)_face_frames,
-                 (unsigned long)_face_us_max);
-        _face_frames = 0;
-        _face_us_max = 0;
+    const uint32_t frames = _screen.takeFrames(), slowest = _screen.takeSlowestUs();
+    if (frames > 0) {
+        ESP_LOGI(TAG, "screen: %lu frames drawn, slowest %lu us; main loop slowest pass %lu us (drawing runs in its own task)", (unsigned long)frames,
+                 (unsigned long)slowest, (unsigned long)_loop_us_max);
     }
+    _loop_us_max = 0;
     const RadarSnapshot& s = _radar.snapshot();
     const proto::RadarDiagReport r = radarDiag();
     if (s.active >= 0) {
@@ -571,7 +588,8 @@ void App::loadFaceStyle()
     if ((len == sizeof(st) || len == kNoSize || len == kOneSize || len == kNoShell) &&
         prefs.getBytes("style", &st, len) == len) {
         if (len == kOneSize) st.height_pct = st.size_pct;
-        _face.setStyle(st);
+        _face.setStyle(st);  // before the screen task starts
+        _face_style = st;
         ESP_LOGI(TAG, "face style restored (%u bytes)", static_cast<unsigned>(len));
     }
     prefs.end();
@@ -890,10 +908,8 @@ void App::renderFace(uint32_t now, bool force)
     _mixer.update(now);
     _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);
     _blink.update(now);
-    if (_face.render(_mixer.params(), _blink.closure(), force)) {
-        ++_face_frames;
-        _face_us_max = std::max(_face_us_max, _face.lastFrameUs());
-    }
+    (void)force;  // the screen task knows when it comes back from the status screen
+    _screen.showFace(_mixer.params(), _blink.closure());
 }
 
 void App::renderStatus()
@@ -932,5 +948,5 @@ void App::renderStatus()
     m.selftest       = _motion.selfTestActive();
     m.ota            = bs.ota_active;
     m.ota_progress   = bs.ota_progress;
-    _view.render(m);
+    _screen.showStatus(m, bs.ip);
 }

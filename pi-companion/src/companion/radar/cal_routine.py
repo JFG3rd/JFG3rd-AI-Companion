@@ -15,22 +15,14 @@ a tap on the body never blocks the device server.
 from __future__ import annotations
 
 import asyncio
+from companion.radar.calibration import CalibrationError, Point, RadarCal, capture_point, solve
+from companion.stackchan.protocol import MsgType
 import contextlib
 import logging
-import math
 import time
 from dataclasses import dataclass, field
 from typing import Any
-
-from companion.radar.calibration import (
-    CalibrationError,
-    Point,
-    RadarCal,
-    capture_point,
-    describe_samples,
-    solve,
-)
-from companion.stackchan.protocol import MsgType, Role, prompt_card_fields, radar_cal_fields
+, Role, prompt_card_fields, radar_cal_fields
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
 
 log = logging.getLogger(__name__)
@@ -38,33 +30,23 @@ log = logging.getLogger(__name__)
 CARD_ID = "radar-cal"
 MENU_CARD_ID = "body-menu"  # the body's own menu (a local prompt)
 START_ACTION = "radar_cal_start"
-DEFAULT_DISTANCE_MM = 1000  # fits a small room; the body's menu also offers 1.5 m
+DEFAULT_DISTANCE_MM = 1500
 CAPTURE_S = 2.5
-SETTLE_S = 5  # after Ready: time to walk from the body's screen (or the phone) to the spot
 POLL_S = 0.05
 
 _STEPS = ("front", "right", "left")
 _STEP_TEXT = {
     "front": "Stand straight in front of the robot's face, {d} away (measure from the face to your chest). "
     "Only you in front of the robot. Then tap Ready and hold still.",
-    "right": "Step about {s} to the robot's right (your left when you face it). Keep the same distance, "
+    "right": "Step about 1 m to the robot's right (your left when you face it). Keep the same distance, "
     "{d}. Then tap Ready and hold still.",
-    "left": "Now step to the robot's left (your right), about {s} from the middle, still {d} away. "
+    "left": "Now step to the robot's left (your right), about 1 m from the middle, still {d} away. "
     "Tap Ready, or Skip if there is no room.",
 }
 
 
 def _metres(mm: float) -> str:
     return f"{mm / 1000:.1f} m"
-
-
-def side_step_mm(distance_mm: float) -> float:
-    """How far to step sideways: ~35° off the centre line, well inside the LD2450's ±60°, up to 1 m."""
-    return min(1000.0, round(0.7 * distance_mm / 100) * 100)
-
-
-def _cm(mm: float) -> str:
-    return f"{mm / 1000:.1f} m" if mm >= 1000 else f"{mm / 10:.0f} cm"
 
 
 @dataclass
@@ -82,16 +64,9 @@ class _Run:
 
 
 class RadarCalRoutine:
-    def __init__(
-        self,
-        server: DeviceServer,
-        capture_s: float = CAPTURE_S,
-        poll_s: float = POLL_S,
-        settle_s: int = SETTLE_S,
-    ) -> None:
+    def __init__(self, server: DeviceServer, capture_s: float = CAPTURE_S, poll_s: float = POLL_S) -> None:
         self._server = server
         self._capture_s = capture_s
-        self._settle_s = settle_s
         self._poll_s = poll_s
         self._run: _Run | None = None
         self._task: asyncio.Task[None] | None = None
@@ -151,10 +126,10 @@ class RadarCalRoutine:
     # ------------------------------------------------------------------ entry points
     async def start(self, distance_mm: float | None = None, height_mm: int | None = None) -> str:
         async with self._lock:
-            if self._server.session(Role.HEAD) is None:
+            session = self._server.session(Role.HEAD)
+            if session is None:
                 return "the head is not connected"
-            device = self._server.device(Role.HEAD)
-            if device is not None and "radar_cal" not in device.caps:
+            if session.device and "radar_cal" not in session.device.caps:
                 return "the head's firmware can't store a radar calibration yet; update the head"
             await self._stop_task()
             d = float(distance_mm) if distance_mm else DEFAULT_DISTANCE_MM
@@ -200,7 +175,7 @@ class RadarCalRoutine:
                         run.busy = True
                         run.error = None
                         await self._prompt(
-                            self._countdown_text(run.step, self._settle_s), [("cancel", "Cancel")]
+                            f"Measuring {run.step} spot... hold still.", [("cancel", "Cancel")]
                         )
                         self._task = asyncio.create_task(self._measure(run.step))
                         return run.text
@@ -210,11 +185,8 @@ class RadarCalRoutine:
 
     def on_card_action(self, card_id: str, action: str) -> None:
         """Called by the device server when the body sends card_action."""
-        if card_id == MENU_CARD_ID and action.startswith(START_ACTION):
-            # "radar_cal_start" or "radar_cal_start_100": the distance in cm chosen on the body
-            suffix = action.removeprefix(START_ACTION).lstrip("_")
-            distance = float(suffix) * 10 if suffix.isdigit() else None
-            asyncio.get_running_loop().create_task(self.start(distance))
+        if card_id == MENU_CARD_ID and action == START_ACTION:
+            asyncio.get_running_loop().create_task(self.start())
         elif card_id == CARD_ID:
             asyncio.get_running_loop().create_task(self.action(action))
 
@@ -229,32 +201,12 @@ class RadarCalRoutine:
         return "radar calibration saved on the head" if reply.get("ok") else f"refused: {reply.get('error')}"
 
     # ------------------------------------------------------------------ steps
-    @staticmethod
-    def _countdown_text(step: str, seconds: int) -> str:
-        return f"Go to the {step} spot now. Measuring in {seconds} s; then hold still."
-
     async def _measure(self, step: str) -> None:
         run = self._run
         assert run is not None
-        # Count down so the person can walk from the screen to the spot, then measure.
-        for left in range(self._settle_s - 1, -1, -1):
-            await asyncio.sleep(1.0)
-            async with self._lock:
-                text = (
-                    self._countdown_text(step, left) if left else f"Measuring the {step} spot... hold still."
-                )
-                await self._prompt(text, [("cancel", "Cancel")])
-        samples = await self._collect()
-        log.info("radar calibration: %s spot, radar saw: %s", step, describe_samples(samples))
-        # Where the person should be: about the chosen distance away (further for the
-        # side spots), and for the side spots clearly away from the front spot.
-        side = side_step_mm(run.distance_mm)
-        expect = run.distance_mm if step == "front" else math.hypot(run.distance_mm, side)
-        away = run.points.get("front") if step != "front" else None
         try:
-            point = capture_point(samples, expect_range_mm=expect, away_from=away)
+            point = capture_point(await self._collect())
         except CalibrationError as exc:
-            log.info("radar calibration: %s spot not measured: %s", step, exc)
             async with self._lock:
                 run.busy = False
                 run.error = str(exc)
@@ -302,7 +254,6 @@ class RadarCalRoutine:
                 run.height_mm,
             )
         except (CalibrationError, KeyError) as exc:
-            log.info("radar calibration: no result: %s", exc)
             run.step = "review"
             run.result = None
             run.error = str(exc)
@@ -347,8 +298,7 @@ class RadarCalRoutine:
         actions = [("next", "Ready"), ("cancel", "Cancel")]
         if run.step == "left":
             actions.insert(1, ("skip", "Skip"))
-        text = _STEP_TEXT[run.step].format(d=_metres(run.distance_mm), s=_cm(side_step_mm(run.distance_mm)))
-        await self._prompt(text, actions)
+        await self._prompt(_STEP_TEXT[run.step].format(d=_metres(run.distance_mm)), actions)
 
     async def _prompt(self, text: str, actions: list[tuple[str, str]]) -> None:
         run = self._run

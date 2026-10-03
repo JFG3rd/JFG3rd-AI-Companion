@@ -14,6 +14,7 @@
 #include "Protocol.h"
 #include "RadarCalibration.h"
 #include "RadarTracker.h"
+#include "ScreenTask.h"
 #include "SpatialAttention.h"
 #include "RateLimiter.h"
 #include "StackChanHeadActuator.h"
@@ -69,6 +70,8 @@ private:
     WebPortal _portal;
     StatusView _view;
     FaceEngine _face;
+    ScreenTask _screen;           // draws the face and the status screen on the other core
+    FaceStyle _face_style;        // the style in use (the screen task applies it)
     RadarCalibration _radar_cal;  // sensor -> body coordinates (radar_cal from the Pi, saved in NVS)
     attention::SpatialAttention _attention;  // who to look at (fed once per radar frame)
     face::ExpressionMixer _mixer;
@@ -102,8 +105,7 @@ private:
     // The face is the default screen; a tap shows the status screen for a while.
     uint32_t _status_until_ms = 0;
     bool _status_shown        = false;
-    uint32_t _face_frames     = 0;
-    uint32_t _face_us_max     = 0;
+    uint32_t _loop_us_max     = 0;  // slowest main-loop pass since the last log
     // Following people (the `track` setting, saved in NVS). Off until switched on.
     bool _track_enabled       = false;
     int16_t _face_rise_mm     = 0;      // set from Config / NVS in loadTrackSettings()
