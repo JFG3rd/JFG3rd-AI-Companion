@@ -88,7 +88,7 @@
       "type": "integer",
       "minimum": 60,
       "maximum": 100,
-      "description": "the face's size on the head's screen in %, anchored at the top (default 95)"
+      "description": "the face's size on the head's screen in %, anchored at the bottom edge, where the body's neck is (default 95)"
     }
   },
   "$defs": {

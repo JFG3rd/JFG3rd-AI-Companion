@@ -65,6 +65,8 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     _legs[0] = _legs[1] = nullptr;
     _torso_w = _heart_d = _glow = -1;
     _heart_rgb   = 0xFFFFFFFF;
+    _lights[0] = _lights[1] = _lights[2] = nullptr;
+    _lights_on = 0xFF;
     _left.last_x = _right.last_x = INT32_MIN;
     _robot = look.figure == Figure::Robot;
     switch (look.figure) {
@@ -180,7 +182,7 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
         const int32_t ld = std::max<int32_t>(6, band.h - 4);
         for (int i = 0; i < 3; ++i) {
             const int32_t lx = band.x + band.w / 2 + (i - 1) * (ld + 6) - ld / 2;
-            part(screen, {lx, band.y + (band.h - ld) / 2, ld, ld}, kLights[i], LV_RADIUS_CIRCLE, 0, 0);
+            _lights[i] = part(screen, {lx, band.y + (band.h - ld) / 2, ld, ld}, kLights[i], LV_RADIUS_CIRCLE, 0, 0);
         }
     } else if (pants) {
         part(screen, band, kBelt, 3, 0, 0);
@@ -362,6 +364,27 @@ void BodyView::update(const body::Pose& pose)
         lv_obj_set_style_bg_color(_heart, lv_color_hex(rgb), 0);
         lv_obj_set_style_shadow_color(_heart, lv_color_hex(rgb), 0);
     }
+    // The robot's status lights blink, each in its own rhythm (dimmed, never
+    // quite off): a busy machine, not a strobe. Only these three dots redraw.
+    if (_robot && _lights[0]) {
+        static constexpr uint32_t kPeriodMs[3] = {1300, 700, 2100};
+        static constexpr uint32_t kOnMs[3]     = {650, 150, 1500};
+        const uint32_t t = lv_tick_get();
+        uint8_t on       = 0;
+        for (int i = 0; i < 3; ++i) {
+            if ((t + i * 250u) % kPeriodMs[i] < kOnMs[i]) on |= static_cast<uint8_t>(1u << i);
+        }
+        if (on != _lights_on) {
+            for (int i = 0; i < 3; ++i) {
+                const bool lit = on & (1u << i);
+                if (((_lights_on >> i) & 1u) != (lit ? 1u : 0u)) {
+                    lv_obj_set_style_bg_opa(_lights[i], lit ? LV_OPA_COVER : LV_OPA_20, 0);
+                }
+            }
+            _lights_on = on;
+        }
+    }
+
     // Glow in 2 px steps: shadows are the most expensive thing drawn here.
     const int32_t glow = 2 * static_cast<int32_t>(std::lround(pose.glow * 12.0f));
     if (glow != _glow) {

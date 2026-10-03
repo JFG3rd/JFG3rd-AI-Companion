@@ -72,6 +72,8 @@ private:
     float _waist = 0.72f;        // waist and hip widths as shares of the chest (from the figure)
     float _hips_w = 0.90f;
     bool _robot = false;         // the robot figure
+    lv_obj_t* _lights[3] = {};   // the robot's status lights at the waist (they blink)
+    uint8_t _lights_on = 0xFF;   // bit per light, as last drawn
     lv_obj_t* _neck  = nullptr;
     Poly _shirt;                 // breathes: the chest widens
     Poly _hips;                  // pants from the waist to the hips, or the skirt

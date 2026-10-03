@@ -307,7 +307,7 @@ Both devices save the look. In the console: `face shape oval`, `face hair long`,
 `face hair-color #5A3825`, `face nose triangle`, `face lashes on`, `face lips #C8506A`, `face reset`.
 
 **Sizes, so head and body match on the real robot:** *Face size* (Face card, 60–100 %) shrinks the drawn
-face on the head's screen from the chin up; *Body size* (Body display card, 70–110 %) resizes the body figure
+face on the head's screen towards the bottom edge, where the neck is; *Body size* (Body display card, 70–110 %) resizes the body figure
 around its neck, which stays under the head. Both default to 95 %. Console: `face size 95`, `body scale 95`.
 
 **The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine, or **robot**:

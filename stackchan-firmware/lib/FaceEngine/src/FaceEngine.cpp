@@ -132,7 +132,7 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
     }
     // The screen's left eye is the robot's right eye: its inner corner is on
     // the right, next to the nose. Everything scales with the face size,
-    // anchored at the top centre of the screen (the hair stays at the top).
+    // anchored at the bottom centre of the screen, where the neck is.
     const int ly = static_cast<int>(AY(kEyeY));
     drawEye(static_cast<int>(AX(kEyeLeftX)), ly, p.left, p.gaze_x, p.gaze_y, closure, true);
     drawEye(static_cast<int>(AX(kEyeRightX)), ly, p.right, p.gaze_x, p.gaze_y, closure, false);
@@ -239,14 +239,15 @@ void FaceEngine::drawNose()
     }
 }
 
-// Background, face shape and hair, in screen coordinates. The screen ends at
-// the top of the head, so hair can only hang down from the top edge.
+// Background, face shape and hair, in screen coordinates. At 100 % the screen
+// ends at the top of the head, so hair hangs down from the top edge; a smaller
+// face (and its hair) sits on the bottom edge, where the body's neck is.
 void FaceEngine::drawBase()
 {
     M5Canvas& b = _base;
     const float k = _k;
     auto X = [k](float x) { return static_cast<int>(std::lround(160.0f + (x - 160.0f) * k)); };
-    auto Y = [k](float y) { return static_cast<int>(std::lround(y * k)); };
+    auto Y = [k](float y) { return static_cast<int>(std::lround(240.0f + (y - 240.0f) * k)); };  // bottom-anchored
     auto S = [k](float v) { return static_cast<int>(std::lround(v * k)); };
     // A full-screen face shrunk below 100 % becomes a rounded face on the background.
     const bool full = _style.shape == FaceShape::Full && k >= 0.995f;
@@ -265,8 +266,8 @@ void FaceEngine::drawBase()
     }
     // Every style starts with a cap over the top of the head.
     auto cap = [&]() {
-        b.fillEllipse(X(160), 0, S(156), S(46), _c_hair);
-        b.drawEllipse(X(160), 0, S(156), S(46), _c_hair_edge);
+        b.fillEllipse(X(160), Y(0), S(156), S(46), _c_hair);
+        b.drawEllipse(X(160), Y(0), S(156), S(46), _c_hair_edge);
     };
     switch (_style.hair) {
         case HairStyle::Short:

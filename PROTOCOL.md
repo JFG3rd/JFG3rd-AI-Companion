@@ -294,8 +294,9 @@ returns to the default look first. Anything malformed gets `invalid_fields` and 
 - `shape`: `full`, `oval`, `round`, `square`. `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
   `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round` (`true`/`false` = button/none).
 - `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
-- `size`: 60…100, the face's size on the head's screen in %, anchored at the top so the hair stays at the
-  top edge (default 95). Below 100 a full-screen face becomes a rounded face on the background.
+- `size`: 60…100, the face's size on the head's screen in %, anchored at the bottom edge, where the body's
+  neck is (default 95). Below 100 a full-screen face becomes a rounded face on the background, and the hair
+  moves down with the face.
 
 Console: `face color|background|eyes|pupils|features|hair-color|lips #RRGGBB`, `face shape|hair|nose NAME`,
 `face brows|lashes on|off`, `face reset`. The control panel has pickers and presets; voice will send the same message.
@@ -350,7 +351,7 @@ typed values (`radar cal set …`).
 The body figure and its clothes. Acked; every field optional, only the ones present change, saved in the
 body's NVS. `reset: true` returns to the default look first. Anything malformed gets `invalid_fields`.
 - `figure`: `neutral`, `masculine` (broad waist, narrow hips), `feminine` (narrow waist, wider hips), `robot`
-  (a machine: boxy plating in the `top` colour, a chest panel with the heart as its core, joints, legs with
+  (a machine: boxy plating in the `top` colour, a chest panel with the heart as its core, blinking status lights at the waist, joints, legs with
   knee joints and grippers in the `bottom` colour, block feet; the outfit and the skin colour don't apply).
 - `outfit`: `pants`, `skirt` (legs in skin colour below the hem), `dress` (top and skirt in the `top` colour).
 - `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
