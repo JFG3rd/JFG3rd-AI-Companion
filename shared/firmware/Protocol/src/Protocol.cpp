@@ -358,7 +358,7 @@ bool parseHexColor(const char* s, uint32_t& out)
 }
 
 namespace {
-constexpr const char* kFaceShapeNames[] = {"full", "oval", "round", "square"};
+constexpr const char* kFaceShapeNames[] = {"full", "oval", "round", "square", "helmet"};
 constexpr const char* kHairNames[]      = {"none", "short", "bangs", "long", "bun", "spiky"};
 constexpr const char* kNoseNames[]      = {"none", "button", "dot", "triangle", "round"};
 
@@ -400,7 +400,9 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
                                  {"pupils", &out.has_pupils, &out.pupils},
                                  {"features", &out.has_features, &out.features},
                                  {"hair_color", &out.has_hair_color, &out.hair_color},
-                                 {"lips", &out.has_lips, &out.lips}};
+                                 {"lips", &out.has_lips, &out.lips},
+                                 {"shell", &out.has_shell, &out.shell},
+                                 {"accent", &out.has_accent, &out.accent}};
     bool any = false;
     for (const ColorField& f : colors) {
         JsonVariantConst v = obj[f.key];

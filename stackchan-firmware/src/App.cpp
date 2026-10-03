@@ -23,7 +23,7 @@ const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic"
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
-static_assert(static_cast<int>(FaceShape::Square) == static_cast<int>(proto::FaceShape::Square), "face shapes");
+static_assert(static_cast<int>(FaceShape::Helmet) == static_cast<int>(proto::FaceShape::Helmet), "face shapes");
 static_assert(static_cast<int>(HairStyle::Spiky) == static_cast<int>(proto::HairStyle::Spiky), "hair styles");
 static_assert(static_cast<int>(NoseShape::Round) == static_cast<int>(proto::NoseShape::Round), "nose shapes");
 
@@ -386,6 +386,8 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             if (u.has_size) st.size_pct = st.height_pct = u.size_pct;
             if (u.has_width) st.size_pct = u.width_pct;
             if (u.has_height) st.height_pct = u.height_pct;
+            if (u.has_shell) st.shell = u.shell;
+            if (u.has_accent) st.accent = u.accent;
             if (u.has_lips) {
                 st.lips     = u.lips;
                 st.lips_set = true;
@@ -564,8 +566,10 @@ void App::loadFaceStyle()
     // sizes keep their defaults), and with one size (it becomes the height too).
     constexpr size_t kNoSize  = offsetof(FaceStyle, size_pct);
     constexpr size_t kOneSize = offsetof(FaceStyle, height_pct);
+    constexpr size_t kNoShell = offsetof(FaceStyle, shell);  // before the helmet's colours (they keep defaults)
     const size_t len          = prefs.getBytesLength("style");
-    if ((len == sizeof(st) || len == kNoSize || len == kOneSize) && prefs.getBytes("style", &st, len) == len) {
+    if ((len == sizeof(st) || len == kNoSize || len == kOneSize || len == kNoShell) &&
+        prefs.getBytes("style", &st, len) == len) {
         if (len == kOneSize) st.height_pct = st.size_pct;
         _face.setStyle(st);
         ESP_LOGI(TAG, "face style restored (%u bytes)", static_cast<unsigned>(len));

@@ -71,7 +71,10 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     _robot   = look.figure == Figure::Robot;
     _modern  = look.figure == Figure::Modern;
     _heart_k = _modern ? 0.55f : 1.0f;
-    _hips.obj = _collar.obj = nullptr;
+    _hips.obj = _collar.obj = _shade.obj = nullptr;
+    _sh_left  = _l.shoulder_left;
+    _sh_right = _l.shoulder_right;
+    _arm_len  = _modern ? _l.arm_length * 3 / 4 : _l.arm_length;  // short paddles
     switch (look.figure) {
         case Figure::Feminine:  _waist = 0.60f; _hips_w = 0.98f; break;  // hourglass
         case Figure::Masculine: _waist = 0.84f; _hips_w = 0.86f; break;  // straight
@@ -85,10 +88,17 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     const uint32_t bottom = !_robot && look.outfit == Outfit::Dress ? look.top : look.bottom;
 
     if (_modern) {
-        // No legs: the egg sits on a round base.
-        const int32_t bw = _l.torso.w * 2, bh = std::max<int32_t>(18, _l.shoe_left.h + 8);
-        const int32_t by = _l.shoe_left.y + _l.shoe_left.h - bh / 2;
-        part(screen, {_l.torso.x + _l.torso.w / 2 - bw / 2, by, bw, bh}, 0xCFD8DC, LV_RADIUS_CIRCLE, 0x90A4AE, 3);
+        // No legs: the egg sits on a round stand, drawn as a disc in perspective
+        // (a darker rim below a lighter top) with the egg's shadow on it.
+        const float W = eggWidth(_l.shirt.w), Hh = eggHeight();
+        const int32_t cx = _l.shirt.x + _l.shirt.w / 2;
+        const int32_t bw = static_cast<int32_t>(W * 1.45f), bh = std::max<int32_t>(16, static_cast<int32_t>(W * 0.16f));
+        const int32_t by = _l.shirt.y + static_cast<int32_t>(Hh * 0.95f) - bh / 2;
+        part(screen, {cx - bw / 2, by + bh / 3, bw, bh}, 0x9FB0B9, LV_RADIUS_CIRCLE, 0x7D909B, 2);   // the rim
+        part(screen, {cx - bw / 2, by, bw, bh}, 0xDDE5E9, LV_RADIUS_CIRCLE, 0xB7C4CB, 2);            // the top
+        const int32_t sw = static_cast<int32_t>(W * 0.7f);
+        part(screen, {cx - sw / 2 + static_cast<int32_t>(W * 0.04f), by + bh / 5, sw, bh / 2}, 0xA9B8C0, LV_RADIUS_CIRCLE,
+             0, 0);  // the egg's shadow
     } else if (_robot) {
         // Straight legs with a knee joint, on block feet.
         for (int i = 0; i < 2; ++i) {
@@ -172,24 +182,45 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
         lv_obj_set_pos(_hips.obj, static_cast<int32_t>(x0), static_cast<int32_t>(top_y));
         lv_obj_set_size(_hips.obj, static_cast<int32_t>(2.0f * hem + 4.0f), static_cast<int32_t>(h) + 1);
     }
-    makePoly(screen, _shirt, top, _modern ? 0xB0BEC5 : shade(top, 55), _modern ? 3 : 4);
+    if (_modern) {
+        // The shaded side first: the egg is turned ~15 degrees, so a darker rim
+        // shows along its right side, past the lit egg on top of it.
+        const float W = eggWidth(_l.shirt.w), Hh = eggHeight();
+        eggPoints(_shade, W, Hh);
+        makePoly(screen, _shade, shade(top, 80), shade(top, 70), 2);
+        lv_obj_set_pos(_shade.obj, _l.shirt.x + (_l.shirt.w - static_cast<int32_t>(W)) / 2, _l.shirt.y);
+        lv_obj_set_size(_shade.obj, static_cast<int32_t>(W) + 1, static_cast<int32_t>(Hh) + 1);
+    }
+    makePoly(screen, _shirt, top, _modern ? shade(top, 88) : shade(top, 55), _modern ? 2 : 4);
     setShirt(_l.shirt.w);
 
     if (_modern) {
         // A collar band below the neck, following the top of the egg, and a drip.
         const float W = eggWidth(_l.shirt.w), Hh = eggHeight();
         const float x0 = _l.shirt.x + (_l.shirt.w - W) / 2.0f, y0 = static_cast<float>(_l.shirt.y);
-        const lv_point_precise_t band[] = {{0.20f * W, 0.165f * Hh}, {0.25f * W, 0.10f * Hh}, {0.36f * W, 0.05f * Hh},
-                                           {0.50f * W, 0.035f * Hh}, {0.64f * W, 0.05f * Hh}, {0.75f * W, 0.10f * Hh},
-                                           {0.80f * W, 0.165f * Hh}};
+        // Turned: the collar's middle sits left of the egg's middle.
+        const lv_point_precise_t band[] = {{0.17f * W, 0.17f * Hh}, {0.22f * W, 0.10f * Hh}, {0.33f * W, 0.045f * Hh},
+                                           {0.46f * W, 0.03f * Hh}, {0.60f * W, 0.045f * Hh}, {0.71f * W, 0.10f * Hh},
+                                           {0.76f * W, 0.17f * Hh}};
         _collar.n = 7;
         std::copy(std::begin(band), std::end(band), _collar.pts);
         makePoly(screen, _collar, look.bottom, shade(look.bottom, 80), 1);
         lv_obj_set_pos(_collar.obj, static_cast<int32_t>(x0), static_cast<int32_t>(y0));
         lv_obj_set_size(_collar.obj, static_cast<int32_t>(W), static_cast<int32_t>(0.2f * Hh));
         const int32_t dw = static_cast<int32_t>(0.12f * W), dh = static_cast<int32_t>(0.20f * Hh);
-        part(screen, {static_cast<int32_t>(x0 + 0.37f * W), static_cast<int32_t>(y0 + 0.10f * Hh), dw, dh}, look.bottom,
+        part(screen, {static_cast<int32_t>(x0 + 0.30f * W), static_cast<int32_t>(y0 + 0.10f * Hh), dw, dh}, look.bottom,
              LV_RADIUS_CIRCLE, 0, 0);
+
+        // Arms attached at the egg's sides, a third of the way down: the
+        // screen-left one behind the body, the screen-right one in front of it
+        // (the body is turned), each on a round shoulder joint.
+        const int32_t sy = static_cast<int32_t>(y0 + 0.30f * Hh);
+        _sh_left  = {static_cast<int32_t>(x0 + 0.08f * W), sy};
+        _sh_right = {static_cast<int32_t>(x0 + 0.86f * W), sy};
+        for (lv_obj_t* o : {_right.line, _right.hand}) lv_obj_move_foreground(o);
+        const int32_t jd = _l.arm_width * 3 / 2 + 6;
+        part(screen, {_sh_right.x - jd / 2, _sh_right.y - jd / 2, jd, jd}, shade(look.bottom, 75), LV_RADIUS_CIRCLE,
+             shade(look.bottom, 55), 2);
     }
 
     if (_robot) {
@@ -273,6 +304,18 @@ void BodyView::drawPoly(lv_event_t* e)
         t.p[2] = {p1.x + a.x1, p1.y + a.y1};
         lv_draw_triangle(layer, &t);
     }
+    // Paint over the fan's inner edges: each triangle anti-aliases its own
+    // edges against the background, which showed as thin "spokes".
+    lv_draw_line_dsc_t spoke;
+    lv_draw_line_dsc_init(&spoke);
+    spoke.color = t.color;
+    spoke.width = 2;
+    spoke.opa   = LV_OPA_COVER;
+    for (int i = 0; i < p.n; ++i) {
+        spoke.p1 = {static_cast<lv_value_precise_t>(cx), static_cast<lv_value_precise_t>(cy)};
+        spoke.p2 = {p.pts[i].x + a.x1, p.pts[i].y + a.y1};
+        lv_draw_line(layer, &spoke);
+    }
 
     lv_point_precise_t outline[Poly::kMax + 1];
     for (int i = 0; i <= p.n; ++i) {
@@ -298,7 +341,21 @@ float BodyView::eggWidth(int32_t chest_w) const
 
 float BodyView::eggHeight() const
 {
-    return static_cast<float>(_l.shoe_left.y + _l.shoe_left.h / 2 - _l.shirt.y);  // down onto the base
+    // Eilik's proportions (about 1.3 times as tall as wide), never past where the shoes would be.
+    const float room = static_cast<float>(_l.shoe_left.y + _l.shoe_left.h / 2 - _l.shirt.y);
+    return std::min(room, eggWidth(_l.shirt.w) * 1.3f);
+}
+
+// An egg in a W x H box: narrower at the top, widest a little below the middle.
+void BodyView::eggPoints(Poly& p, float W, float Hh)
+{
+    constexpr int kN = 24;
+    for (int i = 0; i < kN; ++i) {
+        const float t  = 6.2831853f * i / kN;
+        const float ux = std::sin(t), uy = -std::cos(t);  // from the top, clockwise
+        p.pts[i]       = {W / 2.0f + (W / 2.0f) * 0.99f * ux * (1.0f + 0.12f * uy), Hh / 2.0f + (Hh / 2.0f) * uy};
+    }
+    p.n = kN;
 }
 
 // The shirt: rounded shoulders at `chest_w`, tapering to the waist at the belt.
@@ -306,15 +363,11 @@ float BodyView::eggHeight() const
 void BodyView::setShirt(int32_t chest_w)
 {
     if (_modern) {
-        const float W = eggWidth(chest_w), Hh = eggHeight();
-        constexpr int kN = 24;
-        for (int i = 0; i < kN; ++i) {
-            const float t  = 6.2831853f * i / kN;
-            const float ux = std::sin(t), uy = -std::cos(t);  // from the top, clockwise
-            _shirt.pts[i]  = {W / 2.0f + (W / 2.0f) * 0.99f * ux * (1.0f + 0.12f * uy), Hh / 2.0f + (Hh / 2.0f) * uy};
-        }
-        _shirt.n = kN;
-        lv_obj_set_pos(_shirt.obj, _l.shirt.x + (_l.shirt.w - static_cast<int32_t>(W)) / 2, _l.shirt.y);
+        // The lit egg, a little narrower than the shaded one below it and
+        // aligned to its left: the shaded rim shows on the right.
+        const float Wf = eggWidth(chest_w), Hh = eggHeight(), W = Wf * 0.93f;
+        eggPoints(_shirt, W, Hh);
+        lv_obj_set_pos(_shirt.obj, _l.shirt.x + (_l.shirt.w - static_cast<int32_t>(Wf)) / 2, _l.shirt.y);
         lv_obj_set_size(_shirt.obj, static_cast<int32_t>(W) + 1, static_cast<int32_t>(Hh) + 1);
         lv_obj_invalidate(_shirt.obj);
         return;
@@ -378,7 +431,7 @@ void BodyView::setHidden(bool hidden)
 
 void BodyView::updateArm(Arm& arm, body::Point shoulder, float angle_deg, bool left)
 {
-    const body::Point hand = body::armEnd(shoulder, angle_deg, _l.arm_length, left);
+    const body::Point hand = body::armEnd(shoulder, angle_deg, _arm_len, left);
     if (hand.x == arm.last_x && hand.y == arm.last_y) {
         return;
     }
@@ -405,8 +458,8 @@ void BodyView::updateArm(Arm& arm, body::Point shoulder, float angle_deg, bool l
 
 void BodyView::update(const body::Pose& pose)
 {
-    updateArm(_left, _l.shoulder_left, pose.arm_left_deg, true);
-    updateArm(_right, _l.shoulder_right, pose.arm_right_deg, false);
+    updateArm(_left, _sh_left, pose.arm_left_deg, true);
+    updateArm(_right, _sh_right, pose.arm_right_deg, false);
 
     // Breathing: the chest widens by up to 5 %, around a fixed centre line. The
     // modern robot doesn't breathe: redrawing its whole egg on every breath cost

@@ -60,6 +60,7 @@ private:
     void setShirt(int32_t chest_w);
     float eggWidth(int32_t chest_w) const;  // the modern robot's egg
     float eggHeight() const;
+    static void eggPoints(Poly& p, float W, float Hh);
     lv_obj_t* part(lv_obj_t* screen, const body::Rect& r, uint32_t color, int32_t radius, uint32_t edge,
                    int32_t edge_w);
 
@@ -80,6 +81,9 @@ private:
     bool _modern = false;        // the modern robot figure (egg on a base)
     float _heart_k = 1.0f;       // heart size (a small light on the modern robot)
     Poly _collar;                // the modern robot's collar band
+    Poly _shade;                 // the modern robot's shaded side (it is turned ~15 degrees)
+    body::Point _sh_left, _sh_right;  // where the arms attach (the layout's, or on the egg)
+    int32_t _arm_len = 0;
     lv_obj_t* _lights[3] = {};   // the robot's status lights at the waist (they blink)
     uint8_t _lights_on = 0xFF;   // bit per light, as last drawn
     lv_obj_t* _neck  = nullptr;

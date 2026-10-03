@@ -139,7 +139,7 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out);
 // face_style: how the head's face looks. Every field is optional; only the
 // ones present change (has_* tells which). Colours are 0xRRGGBB. The enums
 // are appended-only: their order is shared with FaceEngine.
-enum class FaceShape : uint8_t { Full, Oval, Round, Square };
+enum class FaceShape : uint8_t { Full, Oval, Round, Square, Helmet };
 enum class HairStyle : uint8_t { None, Short, Bangs, Long, Bun, Spiky };
 enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round };
 
@@ -159,6 +159,8 @@ struct FaceStyleUpdate {
     bool has_size       = false;  uint8_t size_pct    = 95; // the face's size on the screen, 60..100 % (both)
     bool has_width      = false;  uint8_t width_pct   = 95; // or width and height separately
     bool has_height     = false;  uint8_t height_pct  = 95;
+    bool has_shell      = false;  uint32_t shell      = 0;  // shape "helmet": the head's shell ...
+    bool has_accent     = false;  uint32_t accent     = 0;  // ... its stripe and ear bolts
     bool reset          = false;  // back to the defaults first, then apply the rest
 };
 // False (ack "invalid_fields") for anything malformed: a colour that is not

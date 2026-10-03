@@ -197,6 +197,8 @@ _FACE_COLOR_WORDS = {
     "hair-color": "hair_color",
     "hair-colour": "hair_color",
     "lips": "lips",
+    "shell": "shell",
+    "accent": "accent",
 }
 
 

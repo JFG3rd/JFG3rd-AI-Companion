@@ -16,7 +16,10 @@
 // How the face looks: its colours (0xRRGGBB) and optional features. Set from
 // the Pi (face_style message: panel, console, later voice) and kept in NVS.
 // Same order as proto::FaceShape / HairStyle / NoseShape (checked in App.cpp).
-enum class FaceShape : uint8_t { Full, Oval, Round, Square };
+// Helmet: a robot head, between Eilik and the movie "Robots": a rounded shell
+// (`shell`) with a stripe on top and ear discs (`accent`), and a dark visor
+// (`face`) in which the eyes and the mouth glow; brows sit on the shell.
+enum class FaceShape : uint8_t { Full, Oval, Round, Square, Helmet };
 enum class HairStyle : uint8_t { None, Short, Bangs, Long, Bun, Spiky };
 enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round };
 
@@ -36,6 +39,8 @@ struct FaceStyle {
     uint32_t lips       = 0xFFFFFF;
     uint8_t size_pct    = 95;        // the face's width, 60..100 % (the name is from when it was one size)
     uint8_t height_pct  = 95;        // the face's height, 60..100 % (anchored at the bottom: the neck is below)
+    uint32_t shell      = 0xF2F4F5;  // FaceShape::Helmet: the head's shell ...
+    uint32_t accent     = 0x5FD3CC;  // ... and its stripe and ear bolts
 };
 
 class FaceEngine {
@@ -72,6 +77,8 @@ private:
     // _style in RGB565 for drawing.
     uint16_t _c_face = 0, _c_eyes = 0xFFFF, _c_pupils = 0, _c_features = 0xFFFF;
     uint16_t _c_background = 0, _c_hair = 0, _c_hair_edge = 0, _c_lips = 0xFFFF;
+    uint16_t _c_shell = 0xFFFF, _c_shell_edge = 0xBDF7, _c_accent = 0x5EB9;
+    void drawHelmet(M5Canvas& b);
     float _kx = 0.95f;  // FaceStyle::size_pct / 100 (width)
     float _ky = 0.95f;  // FaceStyle::height_pct / 100
     bool _style_changed = true;

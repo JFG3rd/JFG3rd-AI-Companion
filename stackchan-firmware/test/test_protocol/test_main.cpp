@@ -588,6 +588,11 @@ void test_parse_body_style_and_face_extras()
     TEST_ASSERT_TRUE(parseFaceStyle(sized, std::strlen(sized), fs));
     TEST_ASSERT_TRUE(fs.has_size);
     TEST_ASSERT_EQUAL_UINT8(90, fs.size_pct);
+    const char* helmet = R"({"v":1,"type":"face_style","shape":"helmet","shell":"#F2F4F5","accent":"#5FD3CC"})";
+    TEST_ASSERT_TRUE(parseFaceStyle(helmet, std::strlen(helmet), fs));
+    TEST_ASSERT_EQUAL(static_cast<int>(FaceShape::Helmet), static_cast<int>(fs.shape));
+    TEST_ASSERT_TRUE(fs.has_shell && fs.has_accent);
+    TEST_ASSERT_EQUAL_HEX32(0x5FD3CC, fs.accent);
     const char* wh = R"({"v":1,"type":"face_style","width":100,"height":80})";
     TEST_ASSERT_TRUE(parseFaceStyle(wh, std::strlen(wh), fs));
     TEST_ASSERT_TRUE(fs.has_width && fs.has_height && !fs.has_size);

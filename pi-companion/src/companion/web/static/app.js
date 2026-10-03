@@ -342,9 +342,11 @@ const LOOKS = [
   { label: "Classic robot", reset: true, face: {},
     body: { figure: "robot", top: "#B0BEC5", bottom: "#546E7A" } },
   { label: "White robot (modern)", reset: true,
-    // A black face screen with solid, glowing cyan eyes; brows, nose and mouth vanish (black on black).
-    face: { shape: "full", nose: "none", color: "#000000", background: "#000000", eyes: "#4FE3F0",
-            pupils: "#4FE3F0", features: "#000000", brows: "off" },
+    // Between Eilik and "Robots": a white helmet with a teal stripe and ear bolts, a black visor in
+    // which the cyan eyes and mouth glow, navy brows on the shell.
+    face: { shape: "helmet", nose: "none", color: "#05080B", background: "#000000", eyes: "#4FE3F0",
+            pupils: "#4FE3F0", features: "#22346B", lips: "#4FE3F0", shell: "#F2F4F5", accent: "#5FD3CC",
+            brows: "on" },
     body: { figure: "modern", top: "#F4F6F7", bottom: "#6FD6CF" } },
   { reset: true, label: "Light skin, blonde, pink dress",
     face: { shape: "oval", hair: "long", nose: "dot", color: "#F5D5BE", background: "#1B2433",

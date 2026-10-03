@@ -183,9 +183,9 @@ def gesture_fields(name: str, intensity: float = 1.0) -> dict[str, Any]:
 
 # face: the skin (the whole screen with shape "full"; the body's hands and neck follow it);
 # background: around a shaped face; features: brows, nose and mouth.
-FACE_COLORS = ("face", "background", "eyes", "pupils", "features", "hair_color", "lips")
+FACE_COLORS = ("face", "background", "eyes", "pupils", "features", "hair_color", "lips", "shell", "accent")
 FACE_CHOICES = {
-    "shape": ("full", "oval", "round", "square"),
+    "shape": ("full", "oval", "round", "square", "helmet"),
     "hair": ("none", "short", "bangs", "long", "bun", "spiky"),
     "nose": ("none", "button", "dot", "triangle", "round"),
 }

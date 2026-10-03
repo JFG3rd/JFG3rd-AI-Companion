@@ -291,7 +291,9 @@ returns to the default look first. Anything malformed gets `invalid_fields` and 
 - Colours `"#RRGGBB"`: `face` (the skin; the whole screen with shape `full`), `background` (around a shaped
   face), `eyes`, `pupils`, `features` (brows, nose, mouth), `hair_color`, `lips` (the mouth in its own
   colour, drawn a little fuller).
-- `shape`: `full`, `oval`, `round`, `square`. `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
+- `shape`: `full`, `oval`, `round`, `square`, `helmet` (a robot head between Eilik and the movie *Robots*:
+  a rounded shell in `shell`, a stripe on top and ear bolts in `accent`, a visor in `face` in which the eyes
+  and the mouth glow; brows sit on the shell). `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
   `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round` (`true`/`false` = button/none).
 - `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
 - `width`, `height`: 60…100 each, the face's width and height in % (a robot's wide, flat face, a person's

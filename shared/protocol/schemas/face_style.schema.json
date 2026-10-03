@@ -42,7 +42,8 @@
         "full",
         "oval",
         "round",
-        "square"
+        "square",
+        "helmet"
       ]
     },
     "hair": {
@@ -101,6 +102,16 @@
       "minimum": 60,
       "maximum": 100,
       "description": "the face's height in % (60..100), anchored at the bottom edge"
+    },
+    "shell": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "shape helmet: the head's shell colour"
+    },
+    "accent": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "shape helmet: the stripe on top and the ear bolts"
     }
   },
   "$defs": {

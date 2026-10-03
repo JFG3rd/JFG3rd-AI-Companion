@@ -82,6 +82,9 @@ void FaceEngine::setStyle(const FaceStyle& st)
     _c_hair        = to565(st.hair_color);
     _c_hair_edge   = to565(darker(st.hair_color));
     _c_lips        = to565(st.lips_set ? st.lips : st.features);
+    _c_shell       = to565(st.shell);
+    _c_shell_edge  = to565(darker(st.shell));
+    _c_accent      = to565(st.accent);
     _kx            = std::min(100, std::max(60, static_cast<int>(st.size_pct))) / 100.0f;    // width
     _ky            = std::min(100, std::max(60, static_cast<int>(st.height_pct))) / 100.0f;  // height
     _style_changed = true;
@@ -262,6 +265,7 @@ void FaceEngine::drawBase()
         case FaceShape::Oval:   b.fillEllipse(X(160), Y(128), SX(150), SY(134), _c_face); break;
         case FaceShape::Round:  b.fillEllipse(X(160), Y(132), SX(150), SY(150), _c_face); break;
         case FaceShape::Square: b.fillSmoothRoundRect(X(14), Y(6), SX(292), SY(262), S(70), _c_face); break;
+        case FaceShape::Helmet: drawHelmet(b); break;
         case FaceShape::Full:
         default:
             if (!full) b.fillSmoothRoundRect(X(0), Y(0), SX(320), SY(240), S(40), _c_face);
@@ -311,6 +315,26 @@ void FaceEngine::drawBase()
         default:
             break;
     }
+}
+
+// The helmet: ear discs with a bolt, the rounded shell, a stripe on top, and the
+// visor that holds the eyes and the mouth (in the face colour, so the lids and
+// the squint, which paint in the face colour, cut the eyes cleanly).
+void FaceEngine::drawHelmet(M5Canvas& b)
+{
+    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
+    auto X  = [kx](float x) { return static_cast<int>(std::lround(160.0f + (x - 160.0f) * kx)); };
+    auto Y  = [ky](float y) { return static_cast<int>(std::lround(240.0f + (y - 240.0f) * ky)); };
+    auto SX = [kx](float v) { return static_cast<int>(std::lround(v * kx)); };
+    auto SY = [ky](float v) { return static_cast<int>(std::lround(v * ky)); };
+    auto S  = [k](float v) { return static_cast<int>(std::lround(v * k)); };
+    for (int x : {20, 300}) {  // ears, behind the shell's edge
+        b.fillEllipse(X(x), Y(132), SX(20), SY(52), _c_shell_edge);
+        b.fillEllipse(X(x), Y(132), SX(10), SY(26), _c_accent);
+    }
+    b.fillSmoothRoundRect(X(26), Y(8), SX(268), SY(250), S(118), _c_shell);  // the shell, round on top
+    b.fillSmoothRoundRect(X(116), Y(4), SX(88), SY(40), S(20), _c_accent);   // the stripe on top
+    b.fillSmoothRoundRect(X(52), Y(64), SX(216), SY(168), S(72), _c_face);   // the visor
 }
 
 void FaceEngine::drawMouth(const face::FaceParams& p)
