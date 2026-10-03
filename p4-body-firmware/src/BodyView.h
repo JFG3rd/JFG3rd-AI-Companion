@@ -8,7 +8,10 @@
 // colour), in a top and a bottom colour. Hands and neck follow the face's skin
 // colour. The robot figure is a machine instead: boxy plating in the top
 // colour, a chest panel with the heart as its glowing core, joints and legs in
-// the bottom colour, grippers, knee joints and block feet; no outfit, no skin. Updates are skipped when nothing moved by a whole pixel, so a
+// the bottom colour, grippers, knee joints and block feet; no outfit, no skin.
+// The modern robot is a companion bot: a glossy egg in the top colour sitting on
+// a round base, a collar with a drip and paddle arms in the bottom (accent)
+// colour, the heart as a small indicator light. Updates are skipped when nothing moved by a whole pixel, so a
 // resting body invalidates little more than the beating heart.
 #pragma once
 
@@ -17,7 +20,7 @@
 #include "lvgl.h"
 
 // Same order as proto::Figure / proto::Outfit (checked in App.cpp).
-enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot };
+enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot, Modern };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };
 
 struct BodyLook {
@@ -45,7 +48,7 @@ private:
     // A filled polygon with a bold outline, drawn by LVGL (rectangles cannot
     // taper, and the torso has a waist). Points are relative to the object.
     struct Poly {
-        static constexpr int kMax = 16;
+        static constexpr int kMax = 24;
         lv_obj_t* obj = nullptr;
         lv_point_precise_t pts[kMax + 1];  // +1: the outline closes on the first point
         int n = 0;
@@ -55,6 +58,8 @@ private:
     static void drawPoly(lv_event_t* e);
     lv_obj_t* makePoly(lv_obj_t* screen, Poly& p, uint32_t fill, uint32_t edge, int32_t edge_w);
     void setShirt(int32_t chest_w);
+    float eggWidth(int32_t chest_w) const;  // the modern robot's egg
+    float eggHeight() const;
     lv_obj_t* part(lv_obj_t* screen, const body::Rect& r, uint32_t color, int32_t radius, uint32_t edge,
                    int32_t edge_w);
 
@@ -72,6 +77,9 @@ private:
     float _waist = 0.72f;        // waist and hip widths as shares of the chest (from the figure)
     float _hips_w = 0.90f;
     bool _robot = false;         // the robot figure
+    bool _modern = false;        // the modern robot figure (egg on a base)
+    float _heart_k = 1.0f;       // heart size (a small light on the modern robot)
+    Poly _collar;                // the modern robot's collar band
     lv_obj_t* _lights[3] = {};   // the robot's status lights at the waist (they blink)
     uint8_t _lights_on = 0xFF;   // bit per light, as last drawn
     lv_obj_t* _neck  = nullptr;

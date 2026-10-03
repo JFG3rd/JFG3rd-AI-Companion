@@ -199,6 +199,8 @@ async def test_track_commands(server, fake):
 
 def test_size_commands_parse():
     assert parse_command("face size 95").args == ("size", 95.0)
+    assert parse_command("face width 90").args == ("width", 90.0)
+    assert parse_command("face height 85").args == ("height", 85.0)
     assert parse_command("body scale 105").args == ("scale", 105.0)
     for bad in ("face size 40", "face size big", "body scale 150", "body scale"):
         with pytest.raises(ValueError):
@@ -217,20 +219,24 @@ async def test_sizes_are_remembered_per_body_figure(server, fake, fake_body, tmp
     await until(lambda: server.body.last_body_state.get("figure") is not None)
     # Robot: a smaller face and body.
     await run("body figure robot")
-    assert "face size 88 % remembered for the robot body" in await run("face size 88")
+    assert "face size remembered for the robot body" in await run("face size 88")
+    assert "face height remembered for the robot body" in await run("face height 80")
     assert "body size 90 % remembered for the robot body" in await run("body scale 90")
     # A person: other sizes.
     await run("body figure feminine")
-    assert "remembered for the feminine body" in await run("face size 97")
+    assert "remembered for the feminine body" in await run("face width 97")
     # Back to the robot: its sizes come back on both devices.
     text = await run("body figure robot")
-    assert "remembered sizes for the robot body: body 90 %, face 88 %" in text
-    assert fake.fake.last_face_size == 88
+    assert "remembered sizes for the robot body: body 90 %, face 88 % wide, 80 % high" in text
+    assert fake.fake.last_face == {"width": 88, "height": 80}
     assert fake_body.fake.look.get("scale") == 90
     # A face reset keeps the remembered size for the current body.
-    assert "face size 88 % kept for the robot body" in await run("face reset")
-    assert fake.fake.last_face_size == 88
+    assert "face size 88 % wide, 80 % high kept for the robot body" in await run("face reset")
+    assert fake.fake.last_face == {"width": 88, "height": 80}
     # And it survives a restart of the companion.
     again = LooksMemory(path)
-    assert again.sizes("robot") == {"face_size": 88, "body_scale": 90}
-    assert again.sizes("feminine") == {"face_size": 97}
+    assert again.sizes("robot") == {"face_width": 88, "face_height": 80, "body_scale": 90}
+    assert again.sizes("feminine") == {"face_width": 97}
+    # A file from before width and height: one size becomes both.
+    path.write_text('{"sizes": {"robot": {"face_size": 91}}}')
+    assert LooksMemory(path).sizes("robot") == {"face_width": 91, "face_height": 91}

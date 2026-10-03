@@ -15,7 +15,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-KEYS = ("face_size", "body_scale")
+KEYS = ("face_width", "face_height", "body_scale")
 
 
 class LooksMemory:
@@ -25,11 +25,13 @@ class LooksMemory:
         if path is not None and path.exists():
             try:
                 data = json.loads(path.read_text())
-                self._sizes = {
-                    str(fig): {k: int(v) for k, v in sizes.items() if k in KEYS}
-                    for fig, sizes in data.get("sizes", {}).items()
-                    if isinstance(sizes, dict)
-                }
+                for fig, sizes in data.get("sizes", {}).items():
+                    if not isinstance(sizes, dict):
+                        continue
+                    if "face_size" in sizes:  # from before width and height: one size for both
+                        sizes.setdefault("face_width", sizes["face_size"])
+                        sizes.setdefault("face_height", sizes["face_size"])
+                    self._sizes[str(fig)] = {k: int(v) for k, v in sizes.items() if k in KEYS}
             except (OSError, ValueError, AttributeError) as exc:
                 log.warning("ignoring unreadable %s: %s", path, exc)
 

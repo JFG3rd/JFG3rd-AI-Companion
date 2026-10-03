@@ -448,12 +448,21 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
         out.lashes     = lashes.as<bool>();
         any            = true;
     }
-    JsonVariantConst sz = obj["size"];
-    if (!sz.isNull()) {
-        if (!sz.is<int32_t>() || sz.as<int32_t>() < 60 || sz.as<int32_t>() > 100) return false;
-        out.has_size = true;
-        out.size_pct = static_cast<uint8_t>(sz.as<int32_t>());
-        any          = true;
+    struct PctField {
+        const char* key;
+        bool* has;
+        uint8_t* value;
+    };
+    const PctField pcts[] = {{"size", &out.has_size, &out.size_pct},
+                             {"width", &out.has_width, &out.width_pct},
+                             {"height", &out.has_height, &out.height_pct}};
+    for (const PctField& f : pcts) {
+        JsonVariantConst v = obj[f.key];
+        if (v.isNull()) continue;
+        if (!v.is<int32_t>() || v.as<int32_t>() < 60 || v.as<int32_t>() > 100) return false;
+        *f.has   = true;
+        *f.value = static_cast<uint8_t>(v.as<int32_t>());
+        any      = true;
     }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {
@@ -465,7 +474,7 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
 }
 
 namespace {
-constexpr const char* kFigureNames[] = {"neutral", "masculine", "feminine", "robot"};
+constexpr const char* kFigureNames[] = {"neutral", "masculine", "feminine", "robot", "modern"};
 constexpr const char* kOutfitNames[] = {"pants", "skirt", "dress"};
 }  // namespace
 

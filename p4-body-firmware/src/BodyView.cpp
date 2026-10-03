@@ -68,11 +68,15 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     _lights[0] = _lights[1] = _lights[2] = nullptr;
     _lights_on = 0xFF;
     _left.last_x = _right.last_x = INT32_MIN;
-    _robot = look.figure == Figure::Robot;
+    _robot   = look.figure == Figure::Robot;
+    _modern  = look.figure == Figure::Modern;
+    _heart_k = _modern ? 0.55f : 1.0f;
+    _hips.obj = _collar.obj = nullptr;
     switch (look.figure) {
         case Figure::Feminine:  _waist = 0.60f; _hips_w = 0.98f; break;  // hourglass
         case Figure::Masculine: _waist = 0.84f; _hips_w = 0.86f; break;  // straight
         case Figure::Robot:     _waist = 0.90f; _hips_w = 0.92f; break;  // a box
+        case Figure::Modern:    _waist = 1.00f; _hips_w = 1.00f; break;  // an egg (setShirt)
         case Figure::Neutral:
         default:                _waist = 0.72f; _hips_w = 0.90f; break;
     }
@@ -80,7 +84,12 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     const uint32_t top    = look.top;
     const uint32_t bottom = !_robot && look.outfit == Outfit::Dress ? look.top : look.bottom;
 
-    if (_robot) {
+    if (_modern) {
+        // No legs: the egg sits on a round base.
+        const int32_t bw = _l.torso.w * 2, bh = std::max<int32_t>(18, _l.shoe_left.h + 8);
+        const int32_t by = _l.shoe_left.y + _l.shoe_left.h - bh / 2;
+        part(screen, {_l.torso.x + _l.torso.w / 2 - bw / 2, by, bw, bh}, 0xCFD8DC, LV_RADIUS_CIRCLE, 0x90A4AE, 3);
+    } else if (_robot) {
         // Straight legs with a knee joint, on block feet.
         for (int i = 0; i < 2; ++i) {
             const body::Rect& leg = i == 0 ? _l.leg_left : _l.leg_right;
@@ -102,7 +111,7 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
         _legs[i] = part(screen, r, pants ? bottom : kRobot, 6, pants ? shade(bottom, 55) : kRobotEdge, pants ? 3 : 2);
     }
     for (const body::Rect* shoe : {&_l.shoe_left, &_l.shoe_right}) {
-        if (_robot) break;
+        if (_robot || _modern) break;
         part(screen, *shoe, kShoe, shoe->h / 2, 0x8E1B18, 2);
         const body::Rect sole = {shoe->x + 3, shoe->bottom() - 5, shoe->w - 6, 4};
         part(screen, sole, kSole, 2, 0, 0);
@@ -111,16 +120,18 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     // Sleeves (arms in the top colour) before the shirt, which covers the shoulders.
     for (Arm* arm : {&_left, &_right}) {
         arm->line = lv_line_create(screen);
-        lv_obj_set_style_line_width(arm->line, _l.arm_width, 0);
-        lv_obj_set_style_line_color(arm->line, lv_color_hex(top), 0);
+        // The modern robot's arms are wide paddles in the accent colour.
+        lv_obj_set_style_line_width(arm->line, _modern ? _l.arm_width * 3 / 2 : _l.arm_width, 0);
+        lv_obj_set_style_line_color(arm->line, lv_color_hex(_modern ? look.bottom : top), 0);
         lv_obj_set_style_line_rounded(arm->line, true, 0);
         lv_obj_set_clickable(arm->line, false);
         const int32_t hand = _l.arm_width + _l.arm_width / 2;
         // A robot has square grippers; a person round hands.
-        arm->hand = makeShape(screen, _robot ? kGripper : kRobot, _robot ? 4 : LV_RADIUS_CIRCLE);
-        lv_obj_set_style_border_width(arm->hand, 2, 0);
+        arm->hand = makeShape(screen, _robot ? kGripper : (_modern ? look.bottom : kRobot),
+                              _robot ? 4 : LV_RADIUS_CIRCLE);
+        lv_obj_set_style_border_width(arm->hand, _modern ? 0 : 2, 0);
         lv_obj_set_style_border_color(arm->hand, lv_color_hex(kRobotEdge), 0);
-        lv_obj_set_size(arm->hand, hand, hand);
+        lv_obj_set_size(arm->hand, _modern ? hand * 3 / 2 : hand, _modern ? hand * 2 : hand);  // a paddle end
     }
 
     // Neck: where the StackChan head sits, touching the top edge.
@@ -135,7 +146,9 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     const float c  = _l.torso.x + _l.torso.w / 2.0f;
     const float ww = _l.torso.w * _waist / 2.0f;
     const float hw = _l.torso.w * _hips_w / 2.0f;
-    if (pants) {
+    if (_modern) {
+        // No hips: the egg (the "shirt") goes all the way down to the base.
+    } else if (pants) {
         const float y0 = static_cast<float>(_l.hips.y), h = static_cast<float>(_l.hips.h);
         const float x0 = static_cast<float>(_l.hips.x);
         const lv_point_precise_t pts[] = {{c - ww - x0, 0}, {c + ww - x0, 0}, {c + hw - x0, h * 0.55f},
@@ -159,8 +172,25 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
         lv_obj_set_pos(_hips.obj, static_cast<int32_t>(x0), static_cast<int32_t>(top_y));
         lv_obj_set_size(_hips.obj, static_cast<int32_t>(2.0f * hem + 4.0f), static_cast<int32_t>(h) + 1);
     }
-    makePoly(screen, _shirt, top, shade(top, 55), 4);
+    makePoly(screen, _shirt, top, _modern ? 0xB0BEC5 : shade(top, 55), _modern ? 3 : 4);
     setShirt(_l.shirt.w);
+
+    if (_modern) {
+        // A collar band below the neck, following the top of the egg, and a drip.
+        const float W = eggWidth(_l.shirt.w), Hh = eggHeight();
+        const float x0 = _l.shirt.x + (_l.shirt.w - W) / 2.0f, y0 = static_cast<float>(_l.shirt.y);
+        const lv_point_precise_t band[] = {{0.20f * W, 0.165f * Hh}, {0.25f * W, 0.10f * Hh}, {0.36f * W, 0.05f * Hh},
+                                           {0.50f * W, 0.035f * Hh}, {0.64f * W, 0.05f * Hh}, {0.75f * W, 0.10f * Hh},
+                                           {0.80f * W, 0.165f * Hh}};
+        _collar.n = 7;
+        std::copy(std::begin(band), std::end(band), _collar.pts);
+        makePoly(screen, _collar, look.bottom, shade(look.bottom, 80), 1);
+        lv_obj_set_pos(_collar.obj, static_cast<int32_t>(x0), static_cast<int32_t>(y0));
+        lv_obj_set_size(_collar.obj, static_cast<int32_t>(W), static_cast<int32_t>(0.2f * Hh));
+        const int32_t dw = static_cast<int32_t>(0.12f * W), dh = static_cast<int32_t>(0.20f * Hh);
+        part(screen, {static_cast<int32_t>(x0 + 0.37f * W), static_cast<int32_t>(y0 + 0.10f * Hh), dw, dh}, look.bottom,
+             LV_RADIUS_CIRCLE, 0, 0);
+    }
 
     if (_robot) {
         // The chest panel the heart glows in, and a vent below it.
@@ -176,7 +206,9 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     // skirt, a sash in a darker shade on a dress.
     const int32_t waist   = static_cast<int32_t>(_l.torso.w * _waist);
     const body::Rect band = {_l.torso.x + (_l.torso.w - waist) / 2, _l.belt.y, waist, _l.belt.h};
-    if (_robot) {
+    if (_modern) {
+        // No belt on the egg.
+    } else if (_robot) {
         // A joint band with three status lights.
         part(screen, band, shade(bottom, 60), 3, shade(bottom, 40), 2);
         const int32_t ld = std::max<int32_t>(6, band.h - 4);
@@ -259,9 +291,34 @@ void BodyView::drawPoly(lv_event_t* e)
     lv_draw_line(layer, &l);
 }
 
+float BodyView::eggWidth(int32_t chest_w) const
+{
+    return static_cast<float>(chest_w) * 1.3f;
+}
+
+float BodyView::eggHeight() const
+{
+    return static_cast<float>(_l.shoe_left.y + _l.shoe_left.h / 2 - _l.shirt.y);  // down onto the base
+}
+
 // The shirt: rounded shoulders at `chest_w`, tapering to the waist at the belt.
+// On the modern robot: a glossy egg, narrower at the top, from the neck to the base.
 void BodyView::setShirt(int32_t chest_w)
 {
+    if (_modern) {
+        const float W = eggWidth(chest_w), Hh = eggHeight();
+        constexpr int kN = 24;
+        for (int i = 0; i < kN; ++i) {
+            const float t  = 6.2831853f * i / kN;
+            const float ux = std::sin(t), uy = -std::cos(t);  // from the top, clockwise
+            _shirt.pts[i]  = {W / 2.0f + (W / 2.0f) * 0.99f * ux * (1.0f + 0.12f * uy), Hh / 2.0f + (Hh / 2.0f) * uy};
+        }
+        _shirt.n = kN;
+        lv_obj_set_pos(_shirt.obj, _l.shirt.x + (_l.shirt.w - static_cast<int32_t>(W)) / 2, _l.shirt.y);
+        lv_obj_set_size(_shirt.obj, static_cast<int32_t>(W) + 1, static_cast<int32_t>(Hh) + 1);
+        lv_obj_invalidate(_shirt.obj);
+        return;
+    }
     const float W  = static_cast<float>(chest_w);
     const float H  = static_cast<float>(_l.hips.y - _l.shirt.y + _l.belt.h / 2);  // down to the belt
     const float c  = W / 2.0f;
@@ -281,6 +338,11 @@ void BodyView::setShirt(int32_t chest_w)
 
 void BodyView::setSkin(uint32_t rgb)
 {
+    if (_modern) {
+        lv_obj_set_style_bg_color(_neck, lv_color_hex(_look.top), 0);
+        lv_obj_set_style_border_color(_neck, lv_color_hex(0xB0BEC5), 0);
+        return;  // the paddles keep their accent colour
+    }
     if (_robot) {
         // A robot's neck and grippers are metal, whatever the face's skin.
         lv_obj_set_style_bg_color(_neck, lv_color_hex(_look.top), 0);
@@ -305,8 +367,9 @@ void BodyView::setSkin(uint32_t rgb)
 
 void BodyView::setHidden(bool hidden)
 {
-    for (lv_obj_t* o : {_neck, _shirt.obj, _hips.obj, _heart, _left.line, _left.hand, _right.line, _right.hand}) {
-        lv_obj_set_hidden(o, hidden);
+    for (lv_obj_t* o : {_neck, _shirt.obj, _hips.obj, _collar.obj, _heart, _left.line, _left.hand, _right.line,
+                        _right.hand}) {
+        if (o) lv_obj_set_hidden(o, hidden);  // the modern robot has no hips, the others no collar
     }
     for (int i = 0; i < _part_count; ++i) {
         lv_obj_set_hidden(_parts[i], hidden);
@@ -345,14 +408,17 @@ void BodyView::update(const body::Pose& pose)
     updateArm(_left, _l.shoulder_left, pose.arm_left_deg, true);
     updateArm(_right, _l.shoulder_right, pose.arm_right_deg, false);
 
-    // Breathing: the chest widens by up to 5 %, around a fixed centre line.
-    const int32_t tw = static_cast<int32_t>(std::lround(_l.shirt.w * (1.0f + 0.05f * pose.breath)));
+    // Breathing: the chest widens by up to 5 %, around a fixed centre line. The
+    // modern robot doesn't breathe: redrawing its whole egg on every breath cost
+    // 20-30 ms a frame on the P4 (its heart light still pulses).
+    const int32_t tw = _modern ? _l.shirt.w
+                               : static_cast<int32_t>(std::lround(_l.shirt.w * (1.0f + 0.05f * pose.breath)));
     if (tw != _torso_w) {
         _torso_w = tw;
         setShirt(tw);
     }
 
-    const int32_t d = static_cast<int32_t>(std::lround(2.0f * _l.heart_radius * pose.heart_scale));
+    const int32_t d = static_cast<int32_t>(std::lround(2.0f * _l.heart_radius * _heart_k * pose.heart_scale));
     if (d != _heart_d) {
         _heart_d = d;
         lv_obj_set_size(_heart, d, d);

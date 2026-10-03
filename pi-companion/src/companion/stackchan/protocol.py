@@ -191,7 +191,7 @@ FACE_CHOICES = {
 }
 FACE_SWITCHES = ("brows", "lashes")
 BODY_CHOICES = {
-    "figure": ("neutral", "masculine", "feminine", "robot"),
+    "figure": ("neutral", "masculine", "feminine", "robot", "modern"),
     "outfit": ("pants", "skirt", "dress"),
 }
 BODY_COLORS = ("top", "bottom")
@@ -218,10 +218,10 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be on or off")
             fields[key] = value
-        elif key == "size":
+        elif key in ("size", "width", "height"):
             pct = round(float(value))
             if not 60 <= pct <= 100:
-                raise ValueError("size must be 60..100 (%)")
+                raise ValueError(f"{key} must be 60..100 (%)")
             fields[key] = pct
         else:
             raise ValueError(f"unknown face style field {key!r}")

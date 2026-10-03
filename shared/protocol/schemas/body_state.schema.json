@@ -108,7 +108,8 @@
         "neutral",
         "masculine",
         "feminine",
-        "robot"
+        "robot",
+        "modern"
       ],
       "description": "the body's figure (body_style)"
     },

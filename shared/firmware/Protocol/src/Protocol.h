@@ -156,7 +156,9 @@ struct FaceStyleUpdate {
     bool has_nose       = false;  NoseShape nose      = NoseShape::Button;
     bool has_lashes     = false;  bool lashes         = false;
     bool has_lips       = false;  uint32_t lips       = 0;  // mouth colour
-    bool has_size       = false;  uint8_t size_pct    = 95; // the face's size on the screen, 60..100 %
+    bool has_size       = false;  uint8_t size_pct    = 95; // the face's size on the screen, 60..100 % (both)
+    bool has_width      = false;  uint8_t width_pct   = 95; // or width and height separately
+    bool has_height     = false;  uint8_t height_pct  = 95;
     bool reset          = false;  // back to the defaults first, then apply the rest
 };
 // False (ack "invalid_fields") for anything malformed: a colour that is not
@@ -164,7 +166,7 @@ struct FaceStyleUpdate {
 // at all. Nothing is applied then. `nose` also accepts true (button) / false (none).
 bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out);
 // body_style: the body display's figure and clothes. Optional fields as above.
-enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot };
+enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot, Modern };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };
 
 struct BodyStyleUpdate {

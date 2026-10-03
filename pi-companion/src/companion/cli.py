@@ -19,12 +19,13 @@ face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
 face nose NAME      none button dot triangle round (on/off too)
 face brows on|off   eyebrows (also: face lashes on|off, face lips #RRGGBB)
-face size PCT       the face's size on the head's screen, 60..100 % (default 95)
+face size PCT       the face's size on the head's screen, 60..100 % (default 95);
+                    face width PCT / face height PCT set one direction
 face reset          the default face look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, keys)
-body figure NAME    neutral masculine feminine robot   body outfit NAME  pants skirt dress
+body figure NAME    neutral masculine feminine robot modern   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
@@ -202,7 +203,7 @@ _FACE_COLOR_WORDS = {
 def _parse_face(raw_args: list[str]) -> Command:
     usage = (
         "face: color|background|eyes|pupils|features|hair-color #RRGGBB, shape|hair|nose NAME, "
-        "brows|lashes on|off, lips #RRGGBB, size PCT, or reset"
+        "brows|lashes on|off, lips #RRGGBB, size|width|height PCT, or reset"
     )
     if raw_args == ["reset"]:
         return Command("face", ("reset",))
@@ -215,11 +216,11 @@ def _parse_face(raw_args: list[str]) -> Command:
         except ValueError as exc:
             raise CommandError(f"face {what}: {exc}") from exc
         return Command("face", (_FACE_COLOR_WORDS[what], value.upper()))
-    if what == "size":
-        (pct,) = _numbers("face size", [value])
+    if what in ("size", "width", "height"):
+        (pct,) = _numbers(f"face {what}", [value])
         if not 60 <= pct <= 100:
-            raise CommandError("face size: 60..100 (%)")
-        return Command("face", ("size", pct))
+            raise CommandError(f"face {what}: 60..100 (%)")
+        return Command("face", (what, pct))
     if what in ("brows", "lashes") and value.lower() in ("on", "off"):
         return Command("face", (what, value.lower() == "on"))
     if what == "nose" and value.lower() in ("on", "off"):
@@ -433,15 +434,19 @@ class CommandRunner:
             if fields.get("reset") and reply.get("ok"):
                 # A face reset keeps the face size remembered for this body.
                 figure = self._body_figure()
-                size = self.looks.sizes(figure or "").get("face_size")
-                if size is not None:
-                    await server.request(MsgType.FACE_STYLE, **face_style_fields(size=size))
-                    lines.append(f"face size {size} % kept for the {figure} body")
-            if "size" in fields and reply.get("ok"):
+                face = self._face_sizes(figure)
+                if face:
+                    await server.request(MsgType.FACE_STYLE, **face)
+                    lines.append(f"face size {self._size_text(face)} kept for the {figure} body")
+            changed = {k: fields[k] for k in ("size", "width", "height") if k in fields}
+            if changed and reply.get("ok"):
                 figure = self._body_figure()
-                self.looks.remember(figure, "face_size", fields["size"])
+                for key in ("width", "height"):
+                    if key in changed or "size" in changed:
+                        self.looks.remember(figure, f"face_{key}", changed.get(key, changed.get("size")))
                 if figure:
-                    lines.append(f"face size {fields['size']} % remembered for the {figure} body")
+                    what = " and ".join(k for k in ("size", "width", "height") if k in changed)
+                    lines.append(f"face {what} remembered for the {figure} body")
         # The body follows the skin (hands, neck, legs under a skirt) and the background.
         if ({"face", "background", "reset"} & fields.keys()) and await server.broadcast(
             MsgType.FACE_STYLE, roles=(Role.BODY,), **fields
@@ -494,6 +499,16 @@ class CommandRunner:
         figure = self._server.body.last_body_state.get("figure")
         return figure if isinstance(figure, str) else None
 
+    def _face_sizes(self, figure: str | None) -> dict[str, int]:
+        """face_style fields for the face width/height remembered for this figure."""
+        sizes = self.looks.sizes(figure or "")
+        return {k: sizes[f"face_{k}"] for k in ("width", "height") if f"face_{k}" in sizes}
+
+    @staticmethod
+    def _size_text(face: dict[str, int]) -> str:
+        w, h = face.get("width"), face.get("height")
+        return f"{w} %" if w == h else f"{w} % wide, {h} % high"
+
     async def _apply_sizes(self, figure: str) -> str:
         """After a figure change: that figure's remembered face and body sizes."""
         sizes = self.looks.sizes(figure)
@@ -505,10 +520,11 @@ class CommandRunner:
             )
             if reply.get("ok"):
                 notes.append(f"body {sizes['body_scale']} %")
-        if "face_size" in sizes and server.session(Role.HEAD) is not None:
-            reply = await server.request(MsgType.FACE_STYLE, **face_style_fields(size=sizes["face_size"]))
+        face = self._face_sizes(figure)
+        if face and server.session(Role.HEAD) is not None:
+            reply = await server.request(MsgType.FACE_STYLE, **face)
             if reply.get("ok"):
-                notes.append(f"face {sizes['face_size']} %")
+                notes.append(f"face {self._size_text(face)}")
         return f"\nremembered sizes for the {figure} body: {', '.join(notes)}" if notes else ""
 
     async def _body(self, args: tuple[float | str, ...]) -> str:

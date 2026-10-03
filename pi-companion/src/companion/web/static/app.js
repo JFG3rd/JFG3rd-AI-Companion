@@ -341,10 +341,11 @@ const FACE_PRESETS = {
 const LOOKS = [
   { label: "Classic robot", reset: true, face: {},
     body: { figure: "robot", top: "#B0BEC5", bottom: "#546E7A" } },
-  { label: "White robot", reset: true,
-    face: { shape: "square", nose: "none", color: "#ECEFF1", background: "#10161C", eyes: "#0D1B2A",
-            pupils: "#4FC3F7", features: "#37474F", brows: "off" },
-    body: { figure: "robot", top: "#ECEFF1", bottom: "#78909C" } },
+  { label: "White robot (modern)", reset: true,
+    // A black face screen with solid, glowing cyan eyes; brows, nose and mouth vanish (black on black).
+    face: { shape: "full", nose: "none", color: "#000000", background: "#000000", eyes: "#4FE3F0",
+            pupils: "#4FE3F0", features: "#000000", brows: "off" },
+    body: { figure: "modern", top: "#F4F6F7", bottom: "#6FD6CF" } },
   { reset: true, label: "Light skin, blonde, pink dress",
     face: { shape: "oval", hair: "long", nose: "dot", color: "#F5D5BE", background: "#1B2433",
             "hair-color": "#E0B860", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#6A4A3A",
@@ -430,8 +431,10 @@ function setupFace() {
   $("faceBrows").onchange = (e) => send(`face brows ${e.target.checked ? "on" : "off"}`);
   $("faceLashes").onchange = (e) => send(`face lashes ${e.target.checked ? "on" : "off"}`);
   // Sizes: the number follows the slider, the device gets the value when it is let go.
-  $("faceSize").oninput = (e) => ($("faceSizeOut").textContent = e.target.value);
-  $("faceSize").onchange = (e) => send(`face size ${e.target.value}`);
+  for (const [id, what] of [["faceWidth", "width"], ["faceHeight", "height"]]) {
+    $(id).oninput = (e) => ($(`${id}Out`).textContent = e.target.value);
+    $(id).onchange = (e) => send(`face ${what} ${e.target.value}`);
+  }
   $("bodyScale").oninput = (e) => ($("bodyScaleOut").textContent = e.target.value);
   $("bodyScale").onchange = (e) => send(`body scale ${e.target.value}`);
   document.querySelectorAll("button[data-preset]").forEach((b) => {

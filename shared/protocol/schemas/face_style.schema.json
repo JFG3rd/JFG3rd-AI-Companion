@@ -89,6 +89,18 @@
       "minimum": 60,
       "maximum": 100,
       "description": "the face's size on the head's screen in %, anchored at the bottom edge, where the body's neck is (default 95)"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 100,
+      "description": "the face's width in % (60..100); size sets width and height together"
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 60,
+      "maximum": 100,
+      "description": "the face's height in % (60..100), anchored at the bottom edge"
     }
   },
   "$defs": {

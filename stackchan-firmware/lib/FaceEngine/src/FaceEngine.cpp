@@ -82,7 +82,8 @@ void FaceEngine::setStyle(const FaceStyle& st)
     _c_hair        = to565(st.hair_color);
     _c_hair_edge   = to565(darker(st.hair_color));
     _c_lips        = to565(st.lips_set ? st.lips : st.features);
-    _k             = std::min(100, std::max(60, static_cast<int>(st.size_pct))) / 100.0f;
+    _kx            = std::min(100, std::max(60, static_cast<int>(st.size_pct))) / 100.0f;    // width
+    _ky            = std::min(100, std::max(60, static_cast<int>(st.height_pct))) / 100.0f;  // height
     _style_changed = true;
 }
 
@@ -115,7 +116,7 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
 
     const int64_t t0 = esp_timer_get_time();
     // A plain full-screen face needs no base layer: just fill.
-    const bool plain = !_base_ok || (_style.shape == FaceShape::Full && _style.hair == HairStyle::None && _k >= 0.995f);
+    const bool plain = !_base_ok || (_style.shape == FaceShape::Full && _style.hair == HairStyle::None && !scaled());
     if (force) {
         // Outside the face area: another screen's leftovers, or a new style.
         if (plain) {
@@ -150,12 +151,13 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
 void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure,
                          bool inner_right)
 {
-    const float k = _k;
-    const float h = kEyeH * k * e.open * (1.0f - closure);
-    const int w   = static_cast<int>(kEyeW * k);
-    if (h < 7.0f * k) {
+    // Width scales with kx, height with ky, strokes and round things with the smaller.
+    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
+    const float h  = kEyeH * ky * e.open * (1.0f - closure);
+    const int w    = static_cast<int>(kEyeW * kx);
+    if (h < 7.0f * ky) {
         // Shut: a soft line, curved down a little like a closed eyelid.
-        const int in = static_cast<int>(8 * k), dip = static_cast<int>(4 * k);
+        const int in = static_cast<int>(8 * kx), dip = static_cast<int>(4 * ky);
         _canvas.drawWideLine(cx - w / 2 + in, cy, cx, cy + dip, 3.0f * k, _c_features);
         _canvas.drawWideLine(cx, cy + dip, cx + w / 2 - in, cy, 3.0f * k, _c_features);
         return;
@@ -166,11 +168,11 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
     _canvas.fillSmoothRoundRect(cx - w / 2, top, w, ih, r, _c_eyes);
 
     // Pupil, kept inside the eye, with a highlight.
-    const float pr   = kPupilR * k * e.pupil * std::min(1.0f, h / (kEyeH * k * 0.6f));
+    const float pr   = kPupilR * k * e.pupil * std::min(1.0f, h / (kEyeH * ky * 0.6f));
     // The face looks at the viewer: the robot's left (gaze_x < 0) is the
     // screen's right, so the pupils move opposite to the sign on screen.
-    const float px   = cx - gx * (w / 2.0f - pr - 5.0f * k);
-    const float py   = cy - gy * std::max(0.0f, h / 2.0f - pr - 5.0f * k);
+    const float px   = cx - gx * std::max(0.0f, w / 2.0f - pr - 5.0f * kx);
+    const float py   = cy - gy * std::max(0.0f, h / 2.0f - pr - 5.0f * ky);
     _canvas.setClipRect(cx - w / 2, top, w, ih);
     _canvas.fillSmoothCircle(static_cast<int>(px), static_cast<int>(py), static_cast<int>(pr), _c_pupils);
     _canvas.fillSmoothCircle(static_cast<int>(px - pr * 0.35f), static_cast<int>(py - pr * 0.35f),
@@ -193,9 +195,9 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
     if (_style.lashes) {
         const float dir = inner_right ? -1.0f : 1.0f;  // outward, away from the nose
         for (int i = 0; i < 3; ++i) {
-            const float bx = cx + dir * (w / 2.0f - (6.0f + i * 9.0f) * k);
-            const float by = top + (i == 0 ? 7.0f : (i == 1 ? 2.0f : 0.0f)) * k;
-            _canvas.drawWideLine(bx, by, bx + dir * (9.0f - i) * k, by - (9.0f - i) * k, 2.5f * k, _c_features);
+            const float bx = cx + dir * (w / 2.0f - (6.0f + i * 9.0f) * kx);
+            const float by = top + (i == 0 ? 7.0f : (i == 1 ? 2.0f : 0.0f)) * ky;
+            _canvas.drawWideLine(bx, by, bx + dir * (9.0f - i) * kx, by - (9.0f - i) * ky, 2.5f * k, _c_features);
         }
     }
 
@@ -210,15 +212,15 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
 // drops the inner end (angry), < 0 lifts it (sad, worried).
 void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
 {
-    const float k      = _k;
-    const float base   = AY(kEyeY) - (kEyeH / 2.0f + 16.0f + e.brow_raise * 16.0f) * k;
-    const float half   = kEyeW * 0.45f * k;
+    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
+    const float base   = AY(kEyeY) - (kEyeH / 2.0f + 16.0f + e.brow_raise * 16.0f) * ky;
+    const float half   = kEyeW * 0.45f * kx;
     const float inner  = inner_right ? cx + half : cx - half;
     const float outer  = inner_right ? cx - half : cx + half;
-    const float in_y   = base + e.brow_tilt * 11.0f * k;
-    const float out_y  = base - e.brow_tilt * 5.0f * k;
+    const float in_y   = base + e.brow_tilt * 11.0f * ky;
+    const float out_y  = base - e.brow_tilt * 5.0f * ky;
     const float mid_x  = (inner + outer) / 2.0f;
-    const float mid_y  = (in_y + out_y) / 2.0f - 4.0f * k;  // the arch
+    const float mid_y  = (in_y + out_y) / 2.0f - 4.0f * ky;  // the arch
     _canvas.drawWideLine(outer, out_y, mid_x, mid_y, 4.5f * k, _c_features);
     _canvas.drawWideLine(mid_x, mid_y, inner, in_y, 4.5f * k, _c_features);
 }
@@ -226,13 +228,15 @@ void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
 // A small, soft nose between the eyes and the mouth.
 void FaceEngine::drawNose()
 {
-    const float k = _k;
+    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
     const int x = static_cast<int>(AX(kNoseX)), y = static_cast<int>(AY(kNoseY));
+    auto SX     = [kx](float v) { return static_cast<int>(std::lround(v * kx)); };
+    auto SY     = [ky](float v) { return static_cast<int>(std::lround(v * ky)); };
     auto S      = [k](float v) { return static_cast<int>(std::lround(v * k)); };
     switch (_style.nose) {
-        case NoseShape::Button:   _canvas.fillSmoothRoundRect(x - S(8), y - S(5), S(16), S(11), S(5), _c_features); break;
+        case NoseShape::Button:   _canvas.fillSmoothRoundRect(x - SX(8), y - SY(5), SX(16), SY(11), S(5), _c_features); break;
         case NoseShape::Dot:      _canvas.fillSmoothCircle(x, y, std::max(2, S(4)), _c_features); break;
-        case NoseShape::Triangle: _canvas.fillTriangle(x, y - S(10), x - S(9), y + S(6), x + S(9), y + S(6), _c_features); break;
+        case NoseShape::Triangle: _canvas.fillTriangle(x, y - SY(10), x - SX(9), y + SY(6), x + SX(9), y + SY(6), _c_features); break;
         case NoseShape::Round:    _canvas.fillSmoothCircle(x, y, S(9), _c_features); break;
         case NoseShape::None:
         default:                  break;
@@ -245,20 +249,22 @@ void FaceEngine::drawNose()
 void FaceEngine::drawBase()
 {
     M5Canvas& b = _base;
-    const float k = _k;
-    auto X = [k](float x) { return static_cast<int>(std::lround(160.0f + (x - 160.0f) * k)); };
-    auto Y = [k](float y) { return static_cast<int>(std::lround(240.0f + (y - 240.0f) * k)); };  // bottom-anchored
-    auto S = [k](float v) { return static_cast<int>(std::lround(v * k)); };
+    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
+    auto X  = [kx](float x) { return static_cast<int>(std::lround(160.0f + (x - 160.0f) * kx)); };
+    auto Y  = [ky](float y) { return static_cast<int>(std::lround(240.0f + (y - 240.0f) * ky)); };  // bottom-anchored
+    auto SX = [kx](float v) { return static_cast<int>(std::lround(v * kx)); };
+    auto SY = [ky](float v) { return static_cast<int>(std::lround(v * ky)); };
+    auto S  = [k](float v) { return static_cast<int>(std::lround(v * k)); };
     // A full-screen face shrunk below 100 % becomes a rounded face on the background.
-    const bool full = _style.shape == FaceShape::Full && k >= 0.995f;
+    const bool full = _style.shape == FaceShape::Full && !scaled();
     b.fillScreen(full ? _c_face : _c_background);
     switch (_style.shape) {
-        case FaceShape::Oval:   b.fillEllipse(X(160), Y(128), S(150), S(134), _c_face); break;
-        case FaceShape::Round:  b.fillCircle(X(160), Y(132), S(150), _c_face); break;
-        case FaceShape::Square: b.fillSmoothRoundRect(X(14), Y(6), S(292), S(262), S(70), _c_face); break;
+        case FaceShape::Oval:   b.fillEllipse(X(160), Y(128), SX(150), SY(134), _c_face); break;
+        case FaceShape::Round:  b.fillEllipse(X(160), Y(132), SX(150), SY(150), _c_face); break;
+        case FaceShape::Square: b.fillSmoothRoundRect(X(14), Y(6), SX(292), SY(262), S(70), _c_face); break;
         case FaceShape::Full:
         default:
-            if (!full) b.fillSmoothRoundRect(X(0), Y(0), S(320), S(240), S(40), _c_face);
+            if (!full) b.fillSmoothRoundRect(X(0), Y(0), SX(320), SY(240), S(40), _c_face);
             break;
     }
     if (_style.hair == HairStyle::None) {
@@ -266,8 +272,8 @@ void FaceEngine::drawBase()
     }
     // Every style starts with a cap over the top of the head.
     auto cap = [&]() {
-        b.fillEllipse(X(160), Y(0), S(156), S(46), _c_hair);
-        b.drawEllipse(X(160), Y(0), S(156), S(46), _c_hair_edge);
+        b.fillEllipse(X(160), Y(0), SX(156), SY(46), _c_hair);
+        b.drawEllipse(X(160), Y(0), SX(156), SY(46), _c_hair_edge);
     };
     switch (_style.hair) {
         case HairStyle::Short:
@@ -280,8 +286,8 @@ void FaceEngine::drawBase()
             }
             break;
         case HairStyle::Long:
-            b.fillSmoothRoundRect(X(2), Y(8), S(46), S(250), S(22), _c_hair);    // down both sides
-            b.fillSmoothRoundRect(X(272), Y(8), S(46), S(250), S(22), _c_hair);
+            b.fillSmoothRoundRect(X(2), Y(8), SX(46), SY(250), S(22), _c_hair);    // down both sides
+            b.fillSmoothRoundRect(X(272), Y(8), SX(46), SY(250), S(22), _c_hair);
             cap();
             break;
         case HairStyle::Bun:
@@ -309,15 +315,15 @@ void FaceEngine::drawBase()
 
 void FaceEngine::drawMouth(const face::FaceParams& p)
 {
-    const float k  = _k;
+    const float kx = _kx, ky = _ky, k = std::min(kx, ky);
     const float mx = AX(kMouthX), my = AY(kMouthY);
-    const float w  = kMouthW * k * p.mouth_width;
+    const float w  = kMouthW * kx * p.mouth_width;
     const float s  = p.mouth_smile;
     // Open mouth: a dark oval with a white rim, under the lip line.
     if (p.mouth_open > 0.05f) {
         const int rx = static_cast<int>(w * 0.30f);
-        const int ry = static_cast<int>((4 + p.mouth_open * 18.0f) * k);
-        const int oy = static_cast<int>(my + (4 + s * 4.0f) * k) + ry / 2;
+        const int ry = static_cast<int>((4 + p.mouth_open * 18.0f) * ky);
+        const int oy = static_cast<int>(my + (4 + s * 4.0f) * ky) + ry / 2;
         _canvas.fillEllipse(static_cast<int>(mx), oy, rx, ry, _c_lips);
         _canvas.fillEllipse(static_cast<int>(mx), oy, std::max(1, rx - 3), std::max(1, ry - 3), kMouthIn);
     }
@@ -327,7 +333,7 @@ void FaceEngine::drawMouth(const face::FaceParams& p)
     for (int i = 0; i <= kSegments; ++i) {
         const float u = -1.0f + 2.0f * i / kSegments;
         const float x = mx + u * w / 2.0f;
-        const float y = my + (s * 14.0f * (1.0f - u * u) - s * 6.0f) * k;
+        const float y = my + (s * 14.0f * (1.0f - u * u) - s * 6.0f) * ky;
         if (i > 0) {
             _canvas.drawWideLine(prev_x, prev_y, x, y, (_style.lips_set ? 4.0f : 3.0f) * k, _c_lips);
         }

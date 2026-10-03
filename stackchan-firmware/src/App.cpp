@@ -383,7 +383,9 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             if (u.has_nose) st.nose = static_cast<NoseShape>(u.nose);
             if (u.has_brows) st.brows = u.brows;
             if (u.has_lashes) st.lashes = u.lashes;
-            if (u.has_size) st.size_pct = u.size_pct;
+            if (u.has_size) st.size_pct = st.height_pct = u.size_pct;
+            if (u.has_width) st.size_pct = u.width_pct;
+            if (u.has_height) st.height_pct = u.height_pct;
             if (u.has_lips) {
                 st.lips     = u.lips;
                 st.lips_set = true;
@@ -558,12 +560,15 @@ void App::loadFaceStyle()
         return;  // nothing saved yet: defaults
     }
     FaceStyle st;
-    // Saved before the face size existed: the same layout without size_pct (it keeps its default).
-    constexpr size_t kOldSize = offsetof(FaceStyle, size_pct);
+    // Older saves are the same layout, cut short: before the face size (both
+    // sizes keep their defaults), and with one size (it becomes the height too).
+    constexpr size_t kNoSize  = offsetof(FaceStyle, size_pct);
+    constexpr size_t kOneSize = offsetof(FaceStyle, height_pct);
     const size_t len          = prefs.getBytesLength("style");
-    if ((len == sizeof(st) || len == kOldSize) && prefs.getBytes("style", &st, len) == len) {
+    if ((len == sizeof(st) || len == kNoSize || len == kOneSize) && prefs.getBytes("style", &st, len) == len) {
+        if (len == kOneSize) st.height_pct = st.size_pct;
         _face.setStyle(st);
-        ESP_LOGI(TAG, "face style restored%s", len == kOldSize ? " (from before the face size; size 95 %)" : "");
+        ESP_LOGI(TAG, "face style restored (%u bytes)", static_cast<unsigned>(len));
     }
     prefs.end();
 }

@@ -65,7 +65,7 @@ class FakeStackChan(FakeDevice):
         self.radar_cal: RadarCal | None = None
         self.person: tuple[int, int] | None = (0, 1500)
         self.track_enabled = False
-        self.last_face_size: int | None = None  # face_style "size" received (None: never)
+        self.last_face: dict[str, int] = {}  # the face's width/height as last set (face_style)
         self.face_rise_mm = 350
 
     # ------------------------------------------------------------------ public
@@ -176,9 +176,12 @@ class FakeStackChan(FakeDevice):
                 await self._radar_cal(msg)
             case MsgType.FACE_STYLE:
                 if msg.get("reset"):
-                    self.last_face_size = 95
+                    self.last_face = {"width": 95, "height": 95}
                 if isinstance(msg.get("size"), int):
-                    self.last_face_size = msg["size"]
+                    self.last_face = {"width": msg["size"], "height": msg["size"]}
+                for key in ("width", "height"):
+                    if isinstance(msg.get(key), int):
+                        self.last_face[key] = msg[key]
                 await self._ack(msg, True)
             case MsgType.TRACK:
                 if isinstance(msg.get("enabled"), bool):

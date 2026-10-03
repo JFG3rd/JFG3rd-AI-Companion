@@ -294,6 +294,8 @@ returns to the default look first. Anything malformed gets `invalid_fields` and 
 - `shape`: `full`, `oval`, `round`, `square`. `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
   `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round` (`true`/`false` = button/none).
 - `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
+- `width`, `height`: 60…100 each, the face's width and height in % (a robot's wide, flat face, a person's
+  taller one); `size` sets both at once.
 - `size`: 60…100, the face's size on the head's screen in %, anchored at the bottom edge, where the body's
   neck is (default 95). Below 100 a full-screen face becomes a rounded face on the background, and the hair
   moves down with the face.
@@ -352,7 +354,9 @@ The body figure and its clothes. Acked; every field optional, only the ones pres
 body's NVS. `reset: true` returns to the default look first. Anything malformed gets `invalid_fields`.
 - `figure`: `neutral`, `masculine` (broad waist, narrow hips), `feminine` (narrow waist, wider hips), `robot`
   (a machine: boxy plating in the `top` colour, a chest panel with the heart as its core, blinking status lights at the waist, joints, legs with
-  knee joints and grippers in the `bottom` colour, block feet; the outfit and the skin colour don't apply).
+  knee joints and grippers in the `bottom` colour, block feet; the outfit and the skin colour don't apply),
+  `modern` (a companion bot: a glossy egg in the `top` colour on a round base, a collar and paddle arms in
+  the `bottom` colour as the accent, the heart as a small light; it doesn't breathe).
 - `outfit`: `pants`, `skirt` (legs in skin colour below the hem), `dress` (top and skirt in the `top` colour).
 - `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
 - `scale`: 70…110, the figure's size in % around its neck, which stays under the real head (default 95).

@@ -306,21 +306,24 @@ presets. The body's hands and neck follow the skin colour and its background fol
 Both devices save the look. In the console: `face shape oval`, `face hair long`, `face color #F2C9A0`,
 `face hair-color #5A3825`, `face nose triangle`, `face lashes on`, `face lips #C8506A`, `face reset`.
 
-**Sizes, so head and body match on the real robot:** *Face size* (Face card, 60–100 %) shrinks the drawn
-face on the head's screen towards the bottom edge, where the neck is; *Body size* (Body display card, 70–110 %) resizes the body figure
-around its neck, which stays under the head. Both default to 95 %. Console: `face size 95`, `body scale 95`.
+**Sizes, so head and body match on the real robot:** *Face width* and *Face height* (Face card, 60–100 %
+each) shrink the drawn face on the head's screen, towards the bottom edge, where the neck is; *Body size* (Body display card, 70–110 %) resizes the body figure
+around its neck, which stays under the head. All default to 95 %. Console: `face width 90`,
+`face height 80`, `face size 95` (both), `body scale 95`.
 **Each body type remembers its own sizes:** set them once with the robot body, once with each person figure;
 switching the figure (menu, Looks, console) brings that figure's sizes back, and a face reset keeps them.
 The Pi keeps them in `pi-companion/state/looks.json` (never overwritten by a deploy).
 
 **The body's look:** the *Body display* card picks the figure (neutral, feminine, masculine, or **robot**:
-a machine with metal plating, a chest panel with the glowing heart, grippers, knee joints and block feet), the outfit
+a machine with metal plating, a chest panel with the glowing heart, grippers, knee joints and block feet, or
+**modern robot**: a white egg on a round base with a teal collar and paddle arms), the outfit
 (pants, skirt, dress) and the top and bottom colours; the body saves them. In the console:
 `body figure feminine`, `body outfit dress`, `body top #1FA59A`, `body bottom #1FA59A`, `body look reset`.
 
 **Looks:** the *Looks* card sets face and body together in one click: several feminine looks with light,
 medium, tan, brown and deep skin tones, different hairstyles and hair colours, a teal scrubs outfit, and the
-classic robot and a white robot, which reset the face and give the body the robot figure.
+classic robot (default face, metal robot body) and the white modern robot (a black face screen with glowing
+cyan eyes, the white egg body with teal accents).
 
 
 The head shows a face: it blinks, glances around when idle, follows the gaze (`look`, or the control
