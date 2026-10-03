@@ -69,6 +69,7 @@ function showState(s) {
   pill("pillHead", s.connected.head ? `head ${h.rtt_ms ?? "–"} ms` : "head offline", s.connected.head ? "ok" : "bad");
   pill("pillBody", s.connected.body ? `body ${b.rtt_ms ?? "–"} ms` : "body offline", s.connected.body ? "ok" : "bad");
 
+  showPages(s.pages || {});
   $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}` : "";
   const pose = h.pose || {};
   $("headLive").textContent = s.connected.head
@@ -92,6 +93,25 @@ function showState(s) {
   drawRadar(h);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
   showAttention(h.attention, s.connected && s.connected.head);
+}
+
+// ------------------------------------------------------------------ device pages
+
+function showPages(pages) {
+  const nav = $("devicePages");
+  const key = JSON.stringify(pages);
+  if (nav.dataset.key === key) return;
+  nav.dataset.key = key;
+  nav.replaceChildren();
+  for (const [role, label] of [["head", "Head's page"], ["body", "Body's page"]]) {
+    if (!pages[role]) continue;
+    const a = document.createElement("a");
+    a.href = pages[role];
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = `${label} ↗`;
+    nav.append(a);
+  }
 }
 
 // ------------------------------------------------------------------ follow people

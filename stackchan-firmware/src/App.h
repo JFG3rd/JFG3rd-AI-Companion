@@ -46,6 +46,10 @@ private:
     void saveFaceStyle(const FaceStyle& st);
     void updateAttention(uint32_t now);
     void updateGaze(uint32_t now);
+    void applyTrack(bool has_enabled, bool enabled, bool has_face_rise, int16_t face_rise_mm, uint32_t now);
+    void portalStatus(JsonDocument& doc);
+    const char* portalTrack(JsonObjectConst body);
+    const char* portalHead(const char* action);
     void loadTrackSettings();
     void saveTrackSettings();
     proto::AttentionReport attentionReport() const;

@@ -3,32 +3,21 @@
 #include <WebServer.h>
 #include <WiFi.h>
 
-#include <cstdio>
-
 #include "WebPortalAssets.h"
+#include "WebPortalPage.h"
 
 namespace {
 
 WebServer server(80);
+PortalCallbacks callbacks;
 BridgeStatus current_status;
-const char* current_device = "stackchan";
+const char* current_device   = "stackchan";
 const char* current_firmware = "unknown";
-
-const char kPage[] = R"HTML(
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StackChan Network</title><link rel="stylesheet" href="/style.css"></head>
-<body><main><div class="brand"><div class="brand-mark">SC</div><div><h1>StackChan</h1><div>Device network status</div></div></div>
-<p>This portal is the local device dashboard. Wi-Fi credentials remain compile-time configuration for now.</p>
-<h2>Live status</h2><div class="status-grid" id="status"><div class="status"><strong>Loading</strong><span>Contacting StackChan...</span></div></div>
-<h2>Next step</h2><p>Use the firmware settings in <code>include/secrets.h</code> to change the network, then flash normally over USB or OTA.</p>
-<script>function load(){fetch('/api/status').then(r=>r.json()).then(s=>{const rows=[['Device',s.device],['Firmware',s.firmware],['Wi-Fi',s.wifi?'Connected':'Disconnected'],['IP address',s.ip],['Pi link',s.websocket?'Connected':'Waiting'],['RSSI',s.rssi+' dBm']];document.getElementById('status').innerHTML=rows.map(x=>'<div class="status"><strong>'+x[0]+'</strong><span class="'+(x[1]==='Connected'?'online':'')+'">'+x[1]+'</span></div>').join('')}).catch(()=>{document.getElementById('status').innerHTML='<div class="status"><strong>Unavailable</strong><span>Could not read device status.</span></div>'})}load();setInterval(load,3000);</script>
-</main></body></html>
-)HTML";
+constexpr size_t kMaxBody    = 512;
 
 void sendPage()
 {
-    server.send(200, "text/html; charset=utf-8", kPage);
+    server.send_P(200, "text/html; charset=utf-8", kHeadPage);
 }
 
 void sendStyle()
@@ -38,32 +27,72 @@ void sendStyle()
 
 void sendStatus()
 {
-    char body[384];
-    const bool wifi = current_status.wifi_connected;
-    std::snprintf(body, sizeof(body),
-                  "{\"device\":\"%s\",\"firmware\":\"%s\",\"wifi\":%s,\"ip\":\"%s\",\"websocket\":%s,\"rssi\":%ld}",
-                  current_device, current_firmware, wifi ? "true" : "false", current_status.ip,
-                  current_status.ws_connected ? "true" : "false",
-                  static_cast<long>(current_status.rssi));
-    server.send(200, "application/json", body);
+    JsonDocument doc;
+    doc["device"]    = current_device;
+    doc["firmware"]  = current_firmware;
+    doc["wifi"]      = current_status.wifi_connected;
+    doc["ip"]        = current_status.ip;
+    doc["websocket"] = current_status.ws_connected;
+    doc["rssi"]      = current_status.rssi;
+    if (callbacks.status) callbacks.status(doc);
+    String out;
+    serializeJson(doc, out);
+    server.send(200, "application/json", out);
+}
+
+// Parse a small JSON POST body, or answer 400 and return false.
+bool readBody(JsonDocument& doc)
+{
+    const String& body = server.arg("plain");
+    if (body.length() == 0 || body.length() > kMaxBody) {
+        server.send(400, "text/plain", "Expected a small JSON body");
+        return false;
+    }
+    if (deserializeJson(doc, body) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        server.send(400, "text/plain", "Invalid JSON");
+        return false;
+    }
+    return true;
+}
+
+void postTrack()
+{
+    JsonDocument doc;
+    if (!readBody(doc)) return;
+    const char* err = callbacks.track ? callbacks.track(doc.as<JsonObjectConst>()) : "not available";
+    if (err) server.send(400, "text/plain", err);
+    else server.send(200, "text/plain", "Saved.");
+}
+
+void postHead()
+{
+    JsonDocument doc;
+    if (!readBody(doc)) return;
+    const char* action = doc["action"] | "";
+    const char* err    = callbacks.head ? callbacks.head(action) : "not available";
+    if (err) server.send(400, "text/plain", err);
+    else server.send(200, "text/plain", "OK.");
 }
 
 }  // namespace
 
-void WebPortal::begin(const char* device_id, const char* firmware)
+void WebPortal::begin(const char* device_id, const char* firmware, const PortalCallbacks& cb)
 {
-    _device_id = device_id;
-    _firmware = firmware;
-    current_device = device_id;
+    _device_id       = device_id;
+    _firmware        = firmware;
+    current_device   = device_id;
     current_firmware = firmware;
+    callbacks        = cb;
 }
 
 void WebPortal::startServer()
 {
     server.on("/", HTTP_GET, sendPage);
-    server.on("/wifi-setup.html", HTTP_GET, sendPage);
+    server.on("/index.html", HTTP_GET, sendPage);
     server.on("/style.css", HTTP_GET, sendStyle);
     server.on("/api/status", HTTP_GET, sendStatus);
+    server.on("/api/track", HTTP_POST, postTrack);
+    server.on("/api/head", HTTP_POST, postHead);
     server.onNotFound([]() { server.send(404, "text/plain", "Not found"); });
     server.begin();
     _started = true;

@@ -192,6 +192,12 @@ class WebPanel:
             "radar_cal": self._runner.radar_cal.status(),
             "body": {**body.snapshot(), "detail": body.last_body_state},
             "connected": {role.value: self._devices.session(role) is not None for role in Role},
+            # Each device's own web page (its address as seen by the device server).
+            "pages": {
+                role.value: f"http://{session.peer[0]}/"
+                for role in Role
+                if (session := self._devices.session(role)) is not None and session.peer
+            },
         }
 
 

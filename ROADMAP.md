@@ -34,6 +34,8 @@ on real hardware.
 
 ## Milestone 1.1: StackChan device console
 
+*First part done 2026-10-03:* the head's own page (status, follow people, radar plot, calibration in use, head buttons, links to the body and the panel). Still open below: Wi-Fi setup and settings on the head, logs, OTA upload, the AP fallback.
+
 A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").
 
 - Arduino `WebServer` portal starts after Wi-Fi initialization; expand it only after the read-only portal is stable

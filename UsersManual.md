@@ -56,14 +56,17 @@ laptop's address goes in both places.
 
 ## Web Pages and Network Ports
 
-Every page is local-network only; nothing is on the internet.
+Every page is local-network only; nothing is on the internet. **Your phone or computer must be on the
+robot's Wi-Fi** (the router the devices use), not a guest network like eduroam, or none of them answers.
+The three main pages link to each other: the head's and the body's pages have **Head · Body · Control panel**
+at the top, the control panel links to both devices' pages under its header.
 
 | Page | Address | Runs on | Login | What it is for |
 |---|---|---|---|---|
-| **Control panel** | `http://<pi-ip>:8080/` | the Pi (companion) | any user name + the panel password (see [Control Panel](#control-panel)) | Emotions, gestures, head (sliders, gaze pad, self-test), face look, body cards and orientation, live state, radar plot, console |
+| **Control panel** (everything) | `http://<pi-hostname>.local:8080/` or `http://<pi-ip>:8080/` | the Pi (companion) | any user name + the panel password (see [Control Panel](#control-panel)) | Emotions, gestures, head (sliders, gaze pad, self-test, follow people), face and body looks, body cards and orientation, radar calibration, live state, radar plot, console |
 | **Body device console** | `http://stackchan-body-xxxx.local/` or `http://<body-ip>/` | the body display | none | Status (network, Pi link, emotion, fps, radar bridge, memory), Pi host and port, orientation, brightness, status bar, restart |
 | **Body Wi-Fi setup** | `http://<body-ip>/wifi-setup.html`; in setup mode `http://192.168.4.1/` on the body's own network `StackChan-Body-XXXX` | the body display | setup mode: the Wi-Fi password shown on the body's screen | Join a network (up to 8 remembered), access-point mode, per-network static IP |
-| **Head status portal** | `http://<stackchan-ip>/` | the head | none | Read-only: firmware, Wi-Fi, IP, RSSI, Pi link |
+| **Head device console** | `http://stackchan-xxxxxx.local/` or `http://<head-ip>/` | the head | none | Works without the Pi: status (network, Pi link, owner, pose, servos, face, memory), **Follow people** on/off and where faces are, a live radar plot in the robot's directions with the person it attends to, the radar calibration in use, head buttons (back to following, look straight ahead, self-test) |
 
 Machine interfaces (for tools and scripts, not browsers):
 

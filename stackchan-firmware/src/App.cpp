@@ -131,7 +131,11 @@ void App::begin()
     bc.task_stack            = config::NET_TASK_STACK;
     bc.task_priority         = config::NET_TASK_PRIORITY;
     _bridge.begin(bc);
-    _portal.begin(_device_id, config::FIRMWARE_VERSION);
+    PortalCallbacks pc;
+    pc.status = [this](JsonDocument& doc) { portalStatus(doc); };
+    pc.track  = [this](JsonObjectConst body) { return portalTrack(body); };
+    pc.head   = [this](const char* action) { return portalHead(action); };
+    _portal.begin(_device_id, config::FIRMWARE_VERSION, pc);
 
 #if BOOT_SERVO_SELF_TEST
     ESP_LOGW(TAG, "BOOT_SERVO_SELF_TEST=1: running servo self-test");
@@ -339,13 +343,8 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 sendAck(in, false, "invalid_fields", now);
                 break;
             }
-            if (u.has_enabled) _track_enabled = u.enabled;
-            if (u.has_face_rise) _face_rise_mm = u.face_rise_mm;
-            saveTrackSettings();
-            ESP_LOGI(TAG, "follow people: %s, faces %+d mm from the eyes", _track_enabled ? "ON" : "off",
-                     _face_rise_mm);
             sendAck(in, true, nullptr, now);
-            sendState(now);
+            applyTrack(u.has_enabled, u.enabled, u.has_face_rise, u.face_rise_mm, now);
             break;
         }
 
@@ -665,6 +664,116 @@ proto::AttentionReport App::attentionReport() const
         r.pitch_deg        = dir.pitch_deg;
     }
     return r;
+}
+
+// The `track` setting, from the Pi or from the head's own web page.
+void App::applyTrack(bool has_enabled, bool enabled, bool has_face_rise, int16_t face_rise_mm, uint32_t now)
+{
+    if (has_enabled) _track_enabled = enabled;
+    if (has_face_rise) _face_rise_mm = face_rise_mm;
+    saveTrackSettings();
+    ESP_LOGI(TAG, "follow people: %s, faces %+d mm from the eyes", _track_enabled ? "ON" : "off", _face_rise_mm);
+    if (_session) sendState(now);  // the Pi's panel shows it at once
+}
+
+// ---- the head's web page (WebPortal); runs in the main loop ----
+
+void App::portalStatus(JsonDocument& doc)
+{
+    char board[40];
+    const char* tail = std::strrchr(_device_id, '-');
+    std::snprintf(board, sizeof(board), "StackChan Head %s", tail ? tail + 1 : _device_id);
+    doc["board"]     = board;
+    doc["pi_host"]   = PI_HOST;
+    doc["rtt_ms"]    = _rtt_ms;
+    doc["owner"]     = toString(_motion.owner());
+    JsonObject head  = doc["head"].to<JsonObject>();
+    head["yaw"]      = static_cast<int>(std::lround(_motion.commanded().yaw_deg));
+    head["pitch"]    = static_cast<int>(std::lround(_motion.commanded().pitch_deg));
+    doc["torque"]    = _motion.torqueEnabled();
+    doc["mood"]      = proto::toString(static_cast<proto::Emotion>(_mixer.mood()));
+    doc["uptime_ms"] = millis();
+    doc["free_heap"] = ESP.getFreeHeap();
+
+    const RadarSnapshot& s = _radar.snapshot();
+    JsonObject radar       = doc["radar"].to<JsonObject>();
+    radar["status"]        = ld2450::toString(s.status);
+    radar["hz"]            = std::lround(s.frame_rate_hz * 10.0f) / 10.0;
+    radar["valid"]         = s.stats.valid_frames;
+    radar["invalid"]       = s.stats.invalid_frames;
+    radar["source"]        = s.source == RadarSource::Network ? "body" : (s.source == RadarSource::Uart ? "head's own port" : "none");
+    JsonArray targets      = doc["targets"].to<JsonArray>();
+    for (int i = 0; i < 3; ++i) {
+        const auto& t = s.frame.targets[i];
+        if (!t.valid || s.status != ld2450::RadarStatus::Ok) continue;
+        int16_t bx = 0, by = 0;
+        _radar_cal.apply(t.x_mm, t.y_mm, bx, by);
+        JsonObject o = targets.add<JsonObject>();
+        o["x"]       = bx;
+        o["y"]       = by;
+    }
+    const proto::RadarCalReport rc = _radar_cal.report();
+    JsonObject cal       = doc["radar_cal"].to<JsonObject>();
+    cal["calibrated"]    = rc.calibrated;
+    cal["x_sign"]        = rc.x_sign;
+    cal["aim_deg"]       = std::lround(rc.aim_deg * 10.0f) / 10.0;
+    cal["offset_x_mm"]   = rc.offset_x_mm;
+    cal["offset_y_mm"]   = rc.offset_y_mm;
+
+    const proto::AttentionReport a = attentionReport();
+    JsonObject att    = doc["attention"].to<JsonObject>();
+    att["enabled"]    = a.enabled;
+    att["state"]      = a.state;
+    att["ghosts"]     = a.ghosts;
+    att["face_rise_mm"] = a.face_rise_mm;
+    if (a.has_target) {
+        att["x_mm"]    = a.x_mm;
+        att["y_mm"]    = a.y_mm;
+        att["yaw_deg"] = std::lround(a.yaw_deg * 10.0f) / 10.0;
+    }
+
+    // Links to the rest of the robot: the body (it sends the radar frames) and the Pi's panel.
+    JsonObject links = doc["links"].to<JsonObject>();
+    char url[64];
+    if (_radar.link().received() > 0) {
+        std::snprintf(url, sizeof(url), "http://%s/", _radar.sender().toString().c_str());
+        links["body"] = url;
+    }
+    std::snprintf(url, sizeof(url), "http://%s:8080/", PI_HOST);
+    links["panel"] = url;
+}
+
+const char* App::portalTrack(JsonObjectConst body)
+{
+    JsonVariantConst en = body["enabled"], fr = body["face_rise_mm"];
+    if (en.isNull() && fr.isNull()) return "Nothing to change";
+    if (!en.isNull() && !en.is<bool>()) return "enabled must be true or false";
+    if (!fr.isNull() && (!fr.is<int32_t>() || fr.as<int32_t>() < -proto::kFaceRiseMaxMm ||
+                         fr.as<int32_t>() > proto::kFaceRiseMaxMm)) {
+        return "face_rise_mm must be within -1000..1000";
+    }
+    applyTrack(!en.isNull(), en.as<bool>(), !fr.isNull(), static_cast<int16_t>(fr.as<int32_t>()), millis());
+    return nullptr;
+}
+
+const char* App::portalHead(const char* action)
+{
+    const uint32_t now = millis();
+    if (std::strcmp(action, "auto") == 0) {
+        _motion.setOwner(MotionOwner::AutoTrack);
+        ESP_LOGI(TAG, "web: -> AUTO_TRACK");
+        return nullptr;
+    }
+    if (std::strcmp(action, "ahead") == 0) {
+        _motion.setOwner(MotionOwner::ManualHead);
+        _motion.submit(MotionOwner::ManualHead, {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG}, 0.3f);
+        ESP_LOGI(TAG, "web: look straight ahead -> MANUAL_HEAD");
+        return nullptr;
+    }
+    if (std::strcmp(action, "selftest") == 0) {
+        return _motion.startSelfTest(now) ? nullptr : "Busy (a gesture or another test is running)";
+    }
+    return "Unknown action";
 }
 
 // Following people is a saved setting (NVS, namespace "attention"); off by default,

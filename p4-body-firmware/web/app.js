@@ -39,6 +39,10 @@ var SL_NAV = [
     { href: "/wifi-setup.html",  label: "Network" }
 ];
 
+/* The rest of the robot, from /api/status: the head (it subscribes to our radar
+ * frames, so we know its address) and the Pi's control panel. */
+var SL_ROBOT = [];
+
 /* Rendered into <nav id="slNav"> on every page. The active entry is matched on
  * the path alone, so a query string or a trailing index.html still highlights. */
 function renderNav() {
@@ -47,15 +51,25 @@ function renderNav() {
     var here = window.location.pathname;
     if (here === "/index.html") here = "/";
     host.innerHTML = "";
-    SL_NAV.forEach(function (item) {
+    SL_NAV.concat(SL_ROBOT).forEach(function (item) {
         var a = document.createElement("a");
         a.href = item.href;
-        a.textContent = item.label;
+        a.textContent = item.label + (item.ext ? " \u2197" : "");
         a.className = "sl-nav-link" + (item.href === here ? " active" : "");
         host.appendChild(a);
     });
 }
 document.addEventListener("DOMContentLoaded", renderNav);
+
+function robotLinks(s) {
+    var links = [];
+    if (s.radar && s.radar.head_ip) links.push({ href: "http://" + s.radar.head_ip + "/", label: "Head", ext: true });
+    if (s.pi_host) links.push({ href: "http://" + s.pi_host + ":" + (8080) + "/", label: "Control panel", ext: true });
+    if (JSON.stringify(links) !== JSON.stringify(SL_ROBOT)) {
+        SL_ROBOT = links;
+        renderNav();
+    }
+}
 
 /* ── clock ───────────────────────────────────────────────────────── */
 
@@ -94,6 +108,7 @@ function slFetchStatus(cb) {
  * [data-board] element, so two bodies on one LAN can be told apart. */
 document.addEventListener("DOMContentLoaded", function () {
     slFetchStatus(function (s) {
+        robotLinks(s);
         if (!s.board) return;
         document.querySelectorAll("[data-board]").forEach(function (el) {
             el.textContent = s.board;

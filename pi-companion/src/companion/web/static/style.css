@@ -61,3 +61,6 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
 .cal-inputs input[type=number] { width: 5em; padding: 4px 6px; border: 1px solid var(--grid); border-radius: 6px;
   background: none; color: inherit; font: inherit; }
 .cal-text { font-size: 0.95rem; line-height: 1.4; }
+nav.pages { display: flex; gap: 12px; flex-wrap: wrap; }
+nav.pages a { color: var(--accent); text-decoration: none; font-size: 0.9rem; }
+nav.pages a:hover { text-decoration: underline; }
