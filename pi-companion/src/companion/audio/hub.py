@@ -1,0 +1,134 @@
+"""The body's audio connection (ws://<pi>:8765/audio).
+
+Streams speech to the body's speaker in real time: never more than `lead_s`
+ahead of what the speaker has played (the body's jitter buffer holds 4 s), so
+a stop takes effect quickly. Receives the body's microphone frames (slice B)
+and hands them to `on_mic`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import AsyncIterator, Callable
+
+from websockets.asyncio.server import ServerConnection
+from websockets.exceptions import ConnectionClosed
+
+from companion.audio.frames import FRAME_BYTES, SAMPLE_RATE, Kind, decode, encode
+
+log = logging.getLogger(__name__)
+
+
+class AudioNotConnected(RuntimeError):
+    pass
+
+
+class AudioHub:
+    def __init__(self, lead_s: float = 1.5, hello_timeout_s: float = 5.0) -> None:
+        self._lead_s = lead_s
+        self._hello_timeout_s = hello_timeout_s
+        self._conn: ServerConnection | None = None
+        self.device: str | None = None
+        self._seq = 0
+        self._send_lock = asyncio.Lock()
+        self.playing = False
+        self.on_mic: Callable[[bytes], None] | None = None
+        self.frames_out = 0
+
+    @property
+    def connected(self) -> bool:
+        return self._conn is not None
+
+    async def handle(self, conn: ServerConnection) -> None:
+        """One body audio connection: a hello, then frames until it closes."""
+        peer = conn.remote_address
+        try:
+            first = await asyncio.wait_for(conn.recv(), self._hello_timeout_s)
+            frame = decode(first) if isinstance(first, bytes) else None
+            if frame is None or frame.kind != Kind.HELLO:
+                await conn.close(1008, "expected an audio hello")
+                return
+        except (TimeoutError, ValueError, ConnectionClosed):
+            with contextlib.suppress(ConnectionClosed):
+                await conn.close(1008, "no audio hello")
+            return
+        if self._conn is not None:
+            log.warning("a new audio connection replaces the old one")
+            with contextlib.suppress(ConnectionClosed):
+                await self._conn.close(1001, "replaced")
+        self._conn = conn
+        self.device = frame.payload.decode(errors="replace")
+        log.info("audio link from %s (%s)", self.device, peer[0] if peer else "?")
+        try:
+            async for raw in conn:
+                if not isinstance(raw, bytes):
+                    continue
+                try:
+                    f = decode(raw)
+                except ValueError:
+                    continue
+                if f.kind == Kind.MIC_PCM and self.on_mic is not None:
+                    self.on_mic(f.payload)
+        except ConnectionClosed:
+            pass
+        finally:
+            if self._conn is conn:
+                self._conn = None
+                self.playing = False
+                log.warning("audio link closed")
+
+    async def _send(self, kind: Kind, payload: bytes = b"") -> None:
+        conn = self._conn
+        if conn is None:
+            raise AudioNotConnected("the body's audio link is not connected")
+        async with self._send_lock:
+            self._seq = (self._seq + 1) & 0xFFFF
+            await conn.send(encode(kind, self._seq, payload))
+
+    async def play(self, pcm_chunks: AsyncIterator[bytes]) -> float:
+        """Stream 16 kHz mono PCM to the speaker; returns the seconds played.
+
+        Paced to real time plus `lead_s`. Cancelling it stops the speaker at once.
+        """
+        sent_s = 0.0
+        start = time.monotonic()
+        pending = b""
+        self.playing = True
+        try:
+            async for chunk in pcm_chunks:
+                pending += chunk
+                while len(pending) >= FRAME_BYTES:
+                    frame, pending = pending[:FRAME_BYTES], pending[FRAME_BYTES:]
+                    ahead = sent_s - (time.monotonic() - start)
+                    if ahead > self._lead_s:
+                        await asyncio.sleep(ahead - self._lead_s)
+                    await self._send(Kind.SPEAKER_PCM, frame)
+                    self.frames_out += 1
+                    sent_s += FRAME_BYTES / 2 / SAMPLE_RATE
+            if pending:
+                await self._send(Kind.SPEAKER_PCM, pending if len(pending) % 2 == 0 else pending[:-1])
+                sent_s += len(pending) / 2 / SAMPLE_RATE
+            await self._send(Kind.SPEAKER_END)
+            # Until the speaker has played it out (what is still buffered on the body).
+            await asyncio.sleep(max(0.0, sent_s - (time.monotonic() - start)) + 0.15)
+            return sent_s
+        except asyncio.CancelledError:
+            with contextlib.suppress(AudioNotConnected, ConnectionClosed):
+                await self._send(Kind.SPEAKER_STOP)
+            raise
+        finally:
+            self.playing = False
+
+    async def stop(self) -> None:
+        await self._send(Kind.SPEAKER_STOP)
+
+    async def set_volume(self, volume: int) -> None:
+        if not 0 <= volume <= 100:
+            raise ValueError("volume must be 0..100")
+        await self._send(Kind.VOLUME, bytes([volume]))
+
+    async def capture(self, on: bool) -> None:
+        await self._send(Kind.CAPTURE_START if on else Kind.CAPTURE_STOP)

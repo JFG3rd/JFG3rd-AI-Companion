@@ -33,6 +33,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
+from companion.audio.tts import VOICES
 from companion.cli import CommandError, CommandRunner, parse_command
 from companion.config import WebConfig
 from companion.stackchan.protocol import Role
@@ -190,6 +191,7 @@ class WebPanel:
                 "attention": head.last_state.get("attention"),
             },
             "radar_cal": self._runner.radar_cal.status(),
+            "voice": self._voice(),
             "body": {**body.snapshot(), "detail": body.last_body_state},
             "connected": {role.value: self._devices.session(role) is not None for role in Role},
             # Each device's own web page (its address as seen by the device server).
@@ -198,6 +200,14 @@ class WebPanel:
                 for role in Role
                 if (session := self._devices.session(role)) is not None and session.peer
             },
+        }
+
+    def _voice(self) -> dict[str, Any]:
+        hub, tts = self._devices.audio, self._runner.tts
+        return {
+            "connected": bool(hub and hub.connected),
+            "playing": bool(hub and hub.playing),
+            "voices": {lang: tts.available(lang) for lang in VOICES} if tts else {},
         }
 
 

@@ -21,6 +21,8 @@ import signal
 from pathlib import Path
 
 from companion import __version__
+from companion.audio.hub import AudioHub
+from companion.audio.tts import PiperTts
 from companion.cli import CommandRunner, interactive
 from companion.config import AppConfig, ConfigError, load_config
 from companion.looks_memory import LooksMemory
@@ -54,7 +56,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     radar_cal = RadarCalRoutine(server)
     server.on_card_action = radar_cal.on_card_action  # prompts and the menu on the body's touchscreen
     looks = LooksMemory(cfg.resolve("state/looks.json"))  # face/body sizes per body figure
-    runner = CommandRunner(server, latency, radar_cal=radar_cal, looks=looks)
+    server.audio = AudioHub()  # the body's voice link (/audio)
+    tts = PiperTts(cfg.resolve("state/voices"))
+    runner = CommandRunner(server, latency, radar_cal=radar_cal, looks=looks, tts=tts)
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()

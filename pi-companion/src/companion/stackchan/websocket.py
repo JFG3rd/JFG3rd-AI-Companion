@@ -24,6 +24,7 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from companion import __version__
+from companion.audio.hub import AudioHub
 from companion.config import StackChanConfig
 from companion.services import latency as lat
 from companion.services.latency import LatencyTracker
@@ -43,6 +44,8 @@ from companion.stackchan.session import REPLY_TYPES, DeviceSession, NotConnected
 from companion.stackchan.state import BodyState, DeviceInfo, DeviceState, StackChanState
 
 log = logging.getLogger(__name__)
+
+AUDIO_PATH = "/audio"
 
 __all__ = ["DeviceServer", "NotConnectedError", "StackChanServer"]
 
@@ -69,6 +72,8 @@ class DeviceServer:
         self._request_ids = itertools.count(1)
         self._ping_task: asyncio.Task[None] | None = None
         self._background: set[asyncio.Task[None]] = set()
+        # The body's audio link (/audio), when the companion has audio enabled.
+        self.audio: AudioHub | None = None
         # Called with (card_id, action) when the body reports a tap on a prompt card.
         self.on_card_action: Callable[[str, str], None] | None = None
 
@@ -171,6 +176,9 @@ class DeviceServer:
     async def _handle(self, conn: ServerConnection) -> None:
         path = conn.request.path if conn.request else ""
         peer = conn.remote_address
+        if path == AUDIO_PATH and self.audio is not None:
+            await self.audio.handle(conn)  # the body's voice link (binary frames)
+            return
         if path != self._cfg.path:
             log.warning("rejecting connection from %s on unknown path %r", peer, path)
             await conn.close(1008, "unknown path")

@@ -149,6 +149,7 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 | `lib/BodyModel` | pure C++ | `BodyModel`: emotion + intensity → pose (arm angles, heart rate and colour, breathing, glow) with easing; `BodyLayout`: geometry and touch hit-testing for landscape and portrait; `CardModel`: card lifetime; `StatusLeds`: keycap colours. Native-tested |
 | `shared/firmware/Protocol`, `Timing` | pure C++ | Same library as the head |
 | `src/PiLink` | FreeRTOS | `esp_websocket_client` in its own task: ring buffers, backoff, keepalive, RSSI polling |
+| `src/AudioLink` | FreeRTOS | Second WebSocket (`/audio`, binary): speech into a PSRAM jitter buffer, played by its own task through `components/audio_io` (ES8311); volume saved in NVS |
 | `src/RadarBridge` | FreeRTOS | Optional LD2450 on UART1 (J1 GPIO4/5): checks frames with the shared parser and forwards them to the subscribed head over UDP |
 | `src/App` | app | The non-blocking tick: link, messages, keys, touches, model, render, telemetry |
 | `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | The figure: a blue shirt tapering to a waist and navy pants flaring to the hips (filled polygons with bold outlines, drawn by LVGL triangles and polylines), sleeves, legs, belt, red sneakers, light-grey robot hands and neck, the heart; the text card (beside the body or full screen); bottom status bar and setup panel |
@@ -195,7 +196,9 @@ stopping audio and camera.
 | `services/logging.py` | M1 | Console + rotating file logs |
 | `cli.py` | M1 | Development console |
 | `sim/fake_stackchan.py`, `sim/fake_body.py` | M1, M1.2 | Protocol-faithful simulators of the head and the body display (shared base `sim/fake_device.py`) |
-| `audio/` | M4–5 | VAD, STT, TTS, playback (routing per config) |
+| `audio/frames.py`, `audio/hub.py` | M4 | The body's `/audio` link: binary framing; one body connection, paced playback, stop, volume, capture on/off |
+| `audio/tts.py` | M4 | Piper voices (en, de) sentence by sentence in a worker thread, resampled to 16 kHz |
+| `audio/` (more) | M4–5 | VAD, STT (next) |
 | `llm/` | M6 | Claude streaming client, prompts, emotion parser |
 | `conversation/` | M6–8 | Turn manager, state, memory |
 
@@ -323,7 +326,15 @@ camera captures an image.
 
 ## Audio routing
 
-Audio is configurable (`audio.input` / `audio.output`: `pi` | `stackchan`; planned for M4: `body`, streaming TTS to the body display's 3 W speaker, the user's preferred voice output). See HARDWARE.md for the three options. Lip-sync always uses a
+**Chosen in M4 (user, 2026-10-03): the body's microphone and the body's speaker; speech-to-text and the
+Piper voices run on the Pi.** Audio travels on its own WebSocket per body (`/audio`, binary 20 ms frames
+of 16 kHz PCM; PROTOCOL.md). On the body, `src/AudioLink` runs the socket (core 0) and a playback task
+(core 1, priority 6) that drains a 4 s PSRAM jitter buffer into the ES8311 (`components/audio_io`, one
+full-duplex I2S controller; the NS4150B amp on only while sound plays). On the Pi, `audio/hub.py` paces
+speech to real time plus a 1.5 s lead and `audio/tts.py` synthesizes sentence by sentence in a worker
+thread, resampled from 22.05 to 16 kHz.
+
+Earlier options, still in the config: `audio.input` / `audio.output`: `pi` | `stackchan`. See HARDWARE.md for the three options. Lip-sync always uses a
 mouth amplitude or viseme stream to the StackChan, or local playback analysis when audio plays on the StackChan.
 
 ## Physical interconnects

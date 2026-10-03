@@ -94,6 +94,24 @@ function showState(s) {
   drawRadar(h);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
   showAttention(h.attention, s.connected && s.connected.head);
+  showVoice(s.voice || {});
+}
+
+function showVoice(v) {
+  const missing = Object.keys(v.voices || {}).filter((k) => !v.voices[k]);
+  $("voiceState").textContent = !v.connected ? "body's audio link offline"
+    : (v.playing ? "speaking…" : "ready") + (missing.length ? ` · no voice for ${missing.join(", ")}` : "");
+}
+
+function setupVoice() {
+  const say = () => {
+    const text = $("sayText").value.trim().replace(/\s+/g, " ");
+    if (text) send(`say ${$("sayLang").value} ${text}`);
+  };
+  $("sayGo").onclick = say;
+  $("sayText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } };
+  $("volume").oninput = (e) => ($("volumeOut").textContent = e.target.value);
+  $("volume").onchange = (e) => send(`volume ${e.target.value}`);
 }
 
 // ------------------------------------------------------------------ device pages
@@ -486,5 +504,6 @@ setupGeneric();
 setupFace();
 setupLooks();
 setupTracking();
+setupVoice();
 $("calHeight").oninput = () => (calHeightTouched = true);
 connect();

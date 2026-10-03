@@ -1,0 +1,221 @@
+#include "AudioLink.h"
+
+#include <cstdio>
+#include <cstring>
+
+#include "AudioFrame.h"
+#include "audio_io.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+
+namespace {
+const char* TAG = "audio_link";
+constexpr size_t kBufferSamples  = audio::kSampleRate * 4;      // 4 s of speech
+constexpr size_t kPrefillSamples = audio::kSampleRate * 3 / 20; // 150 ms before playback starts
+constexpr uint32_t kAmpOffAfterMs = 300;                        // idle this long: amplifier off
+}  // namespace
+
+bool AudioLink::begin(const char* device_id, uint8_t volume)
+{
+    std::snprintf(_device_id, sizeof(_device_id), "%s", device_id);
+    _volume.store(volume > 100 ? 70 : volume);
+    _lock = xSemaphoreCreateMutex();
+    auto* store = static_cast<int16_t*>(heap_caps_malloc(kBufferSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+    if (!_lock || !store) {
+        ESP_LOGE(TAG, "no memory for the audio buffer");
+        return false;
+    }
+    _jb = new audio::JitterBuffer(store, kBufferSamples, kPrefillSamples);
+    if (audio_io_init(audio::kSampleRate) != ESP_OK) {
+        ESP_LOGE(TAG, "audio codec did not start: the body stays silent");
+        return false;
+    }
+    audio_io_set_volume(_volume.load());
+    xTaskCreatePinnedToCore(playbackEntry, "audio_out", 4096, this, 6, nullptr, 1);
+    xTaskCreatePinnedToCore(linkEntry, "audio_link", 4096, this, 4, nullptr, 0);
+    return true;
+}
+
+void AudioLink::setTarget(const char* host, uint16_t port)
+{
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    if (std::strncmp(host, _host, sizeof(_host)) != 0 || port != _port) {
+        std::snprintf(_host, sizeof(_host), "%s", host);
+        _port           = port;
+        _target_changed = true;
+    }
+    xSemaphoreGive(_lock);
+}
+
+AudioLinkStatus AudioLink::status() const
+{
+    AudioLinkStatus s;
+    s.connected = _connected.load();
+    s.playing   = _playing.load();
+    s.capturing = _capture.load() && !_privacy.load();
+    s.volume    = _volume.load();
+    s.frames_in = _frames_in.load();
+    if (_jb) {
+        s.underruns = _jb->underruns();
+        s.overruns  = _jb->overruns();
+    }
+    return s;
+}
+
+void AudioLink::playbackEntry(void* arg) { static_cast<AudioLink*>(arg)->playbackLoop(); }
+void AudioLink::linkEntry(void* arg) { static_cast<AudioLink*>(arg)->linkLoop(); }
+
+// 20 ms at a time to the speaker. audio_io_play() blocks on the I2S DMA, which
+// paces this loop at real time while something plays.
+void AudioLink::playbackLoop()
+{
+    int16_t frame[audio::kFrameSamples];
+    bool amp           = false;
+    TickType_t idle_since = xTaskGetTickCount();
+    for (;;) {
+        xSemaphoreTake(_lock, portMAX_DELAY);
+        const bool sound = _jb->pop(frame, audio::kFrameSamples);
+        xSemaphoreGive(_lock);
+        _playing.store(sound);
+        if (sound) {
+            if (!amp) {
+                audio_io_amp(true);
+                amp = true;
+            }
+            audio_io_play(frame, audio::kFrameSamples, pdMS_TO_TICKS(100));
+            idle_since = xTaskGetTickCount();
+        } else {
+            if (amp && xTaskGetTickCount() - idle_since > pdMS_TO_TICKS(kAmpOffAfterMs)) {
+                audio_io_amp(false);
+                amp = false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+}
+
+// Keeps the client pointed at the current target; esp_websocket_client
+// reconnects on its own (every 3 s) while the Pi is away.
+void AudioLink::linkLoop()
+{
+    char uri[96];
+    for (;;) {
+        xSemaphoreTake(_lock, portMAX_DELAY);
+        const bool changed = _target_changed;
+        _target_changed    = false;
+        std::snprintf(uri, sizeof(uri), "ws://%s:%u/audio", _host, static_cast<unsigned>(_port));
+        const bool have_target = _host[0] != '\0' && _port != 0;
+        xSemaphoreGive(_lock);
+
+        const bool want = have_target && _net_up.load();
+        if (_client && (changed || !want)) {
+            esp_websocket_client_stop(_client);
+            esp_websocket_client_destroy(_client);
+            _client = nullptr;
+            _connected.store(false);
+        }
+        if (!_client && want) {
+            esp_websocket_client_config_t cfg = {};
+            cfg.uri                  = uri;
+            cfg.reconnect_timeout_ms = 3000;
+            cfg.network_timeout_ms   = 5000;
+            cfg.buffer_size          = 1024;
+            cfg.task_stack           = 4096;
+            _client = esp_websocket_client_init(&cfg);
+            if (_client) {
+                esp_websocket_register_events(_client, WEBSOCKET_EVENT_ANY, onEvent, this);
+                esp_websocket_client_start(_client);
+                ESP_LOGI(TAG, "connecting to %s", uri);
+            }
+        }
+        // Stop the mic when the link is down; privacy is enforced where frames are sent (slice B).
+        if (!_connected.load()) _capture.store(false);
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+
+void AudioLink::onEvent(void* arg, esp_event_base_t, int32_t id, void* data)
+{
+    auto* self = static_cast<AudioLink*>(arg);
+    auto* ev   = static_cast<esp_websocket_event_data_t*>(data);
+    switch (id) {
+        case WEBSOCKET_EVENT_CONNECTED: {
+            self->_connected.store(true);
+            uint8_t hello[audio::kHeaderBytes + 24];
+            const size_t n = std::strlen(self->_device_id);
+            audio::Header h;
+            h.kind   = audio::Kind::Hello;
+            h.length = static_cast<uint16_t>(n);
+            audio::encodeHeader(hello, h);
+            std::memcpy(hello + audio::kHeaderBytes, self->_device_id, n);
+            esp_websocket_client_send_bin(self->_client, reinterpret_cast<const char*>(hello),
+                                          static_cast<int>(audio::kHeaderBytes + n), pdMS_TO_TICKS(500));
+            ESP_LOGI(TAG, "connected");
+            break;
+        }
+        case WEBSOCKET_EVENT_DISCONNECTED:
+        case WEBSOCKET_EVENT_CLOSED:
+            if (self->_connected.exchange(false)) ESP_LOGW(TAG, "disconnected");
+            self->_capture.store(false);
+            break;
+        case WEBSOCKET_EVENT_DATA:
+            if (ev->op_code != 0x2 && ev->op_code != 0x0) break;  // binary (and its continuations) only
+            // A frame may arrive in pieces: collect it, then handle it whole.
+            if (ev->payload_offset == 0) self->_rx_len = 0;
+            if (self->_rx_len + ev->data_len > sizeof(self->_rx)) {
+                self->_rx_len = 0;  // too big: drop
+                break;
+            }
+            std::memcpy(self->_rx + self->_rx_len, ev->data_ptr, ev->data_len);
+            self->_rx_len += ev->data_len;
+            if (static_cast<int>(self->_rx_len) >= ev->payload_len) {
+                self->handleFrame(self->_rx, self->_rx_len);
+                self->_rx_len = 0;
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+void AudioLink::handleFrame(const uint8_t* data, size_t len)
+{
+    audio::Header h;
+    if (!audio::decodeHeader(data, len, h)) return;
+    const uint8_t* payload = data + audio::kHeaderBytes;
+    switch (h.kind) {
+        case audio::Kind::SpeakerPcm: {
+            // The payload is little-endian 16-bit, which is the P4's own byte order.
+            xSemaphoreTake(_lock, portMAX_DELAY);
+            _jb->push(reinterpret_cast<const int16_t*>(payload), h.length / 2);
+            xSemaphoreGive(_lock);
+            _frames_in.fetch_add(1);
+            break;
+        }
+        case audio::Kind::SpeakerEnd:
+            xSemaphoreTake(_lock, portMAX_DELAY);
+            _jb->markEnd();
+            xSemaphoreGive(_lock);
+            break;
+        case audio::Kind::SpeakerStop:
+            xSemaphoreTake(_lock, portMAX_DELAY);
+            _jb->clear();
+            xSemaphoreGive(_lock);
+            break;
+        case audio::Kind::CaptureStart:
+            _capture.store(true);
+            break;
+        case audio::Kind::CaptureStop:
+            _capture.store(false);
+            break;
+        case audio::Kind::Volume:
+            if (h.length >= 1 && payload[0] <= 100) {
+                _volume.store(payload[0]);
+                audio_io_set_volume(payload[0]);
+                _volume_changed.store(payload[0]);
+            }
+            break;
+        default:
+            break;
+    }
+}

@@ -1,6 +1,6 @@
-"""Audio pipeline (Milestones 4-5): VAD, STT, TTS and playback.
+"""Audio (Milestone 4): the body's voice link, text-to-speech and (next) speech-to-text.
 
-Planned modules: vad.py, stt.py, tts.py, playback.py. Routing (Pi or StackChan
-microphone/speaker) comes from config `audio.input` / `audio.output`.
-Not implemented in Milestone 1.
+frames.py   the binary frame format of ws://<pi>:8765/audio (shared with the body firmware)
+hub.py      the body's audio connection: stream speech to its speaker, receive its mic
+tts.py      Piper voices (English, German), resampled to the link's 16 kHz
 """

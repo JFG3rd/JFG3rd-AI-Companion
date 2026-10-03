@@ -23,6 +23,7 @@
 
 #include "BodyLayout.h"
 #include "BodyModel.h"
+#include "AudioLink.h"
 #include "BodyView.h"
 #include "CardModel.h"
 #include "CardView.h"
@@ -115,6 +116,7 @@ private:
 
     // Devices and subsystems
     PiLink _link;
+    AudioLink _audio;   // the voice: speech from the Pi to the speaker, the mic to the Pi
     RadarBridge _radar;
     body::BodyModel _model;
     body::CardModel _card;

@@ -247,6 +247,12 @@ void App::initNetwork()
 {
     _link.begin();
     _link.setTarget(_settings.pi_host, _settings.pi_port);
+    uint8_t volume = 70;
+    settings_mgr_load_blob("vol", &volume, sizeof(volume));  // the speaker volume the Pi set last
+    if (_audio.begin(_device_id, volume)) {
+        _audio.setTarget(_settings.pi_host, _settings.pi_port);
+        _audio.setPrivacy(_privacy);
+    }
 
     _net_ok = net_mgr_init() == ESP_OK;
     if (!_net_ok) {
@@ -333,6 +339,7 @@ void App::applyPendingSettings()
         bsp_display_brightness_set(s.brightness);
     }
     _link.setTarget(s.pi_host, s.pi_port);
+    _audio.setTarget(s.pi_host, s.pi_port);
     ESP_LOGI(TAG, "settings applied: pi=%s:%u brightness=%u%% status=%d", s.pi_host[0] ? s.pi_host : "(unset)",
              s.pi_port, s.brightness, s.show_status);
 }
@@ -355,6 +362,9 @@ void App::pollNetwork(uint32_t)
 {
     _link_state = linkState();
     _link.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
+    _audio.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
+    const uint8_t vol = _audio.takeVolumeChange();
+    if (vol != 0xFF) settings_mgr_save_blob("vol", &vol, sizeof(vol));  // from the network task: saved here
     if (_net_ok) {
         net_mgr_get_status(_net_line, sizeof(_net_line));
     }
@@ -583,6 +593,7 @@ void App::pollInput(uint32_t now)
             updateLeds();
             // One NVS write per key press, from the app task (never the button task).
             settings_mgr_save_privacy(_privacy);
+            _audio.setPrivacy(_privacy);  // the mic stays off while privacy is on
         } else {
             ESP_LOGI(TAG, "key %s %s", key == proto::ButtonKey::Talk ? "talk" : "privacy",
                      action == proto::ButtonAction::Click ? "click" : "long_press");
@@ -949,6 +960,14 @@ size_t App::webStatus(char* buf, size_t cap)
     radar["head"]      = rs.head_subscribed ? rs.head_id : "";
     radar["head_ip"]   = rs.head_subscribed ? rs.head_ip : "";
     radar["sent"]      = rs.sent;
+    const AudioLinkStatus as = app._audio.status();
+    JsonObject audio   = doc["audio"].to<JsonObject>();
+    audio["connected"] = as.connected;
+    audio["playing"]   = as.playing;
+    audio["capturing"] = as.capturing;
+    audio["volume"]    = as.volume;
+    audio["frames_in"] = as.frames_in;
+    audio["underruns"] = as.underruns;
     if (app._net_ok) {
         char url[48];
         std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());

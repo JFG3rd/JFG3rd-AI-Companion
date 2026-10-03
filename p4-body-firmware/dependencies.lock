@@ -37,6 +37,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.1.6
+  espressif/es8311:
+    component_hash: 46b3117250344bb03f143d5e2becf81cfb111679fbd7b95cefc2d302d36cc393
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4,<6.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.0.0~1
   espressif/esp32_p4_function_ev_board:
     component_hash: 2a254420aaeab1e14895fa766ee2d2415af46289f9a60e5090a12632bd44d0ae
     dependencies:
@@ -254,6 +264,7 @@ dependencies:
     version: 9.6.0~1
 direct_dependencies:
 - espressif/button
+- espressif/es8311
 - espressif/esp32_p4_function_ev_board
 - espressif/esp_hosted
 - espressif/esp_lvgl_port
@@ -261,6 +272,6 @@ direct_dependencies:
 - espressif/esp_wifi_remote
 - espressif/led_strip
 - espressif/mdns
-manifest_hash: e8538290fcb4e790643c39840402845e89fc44b08d9d6bb7b43be34826df482d
+manifest_hash: 86747ea9a72247785287921223f1f054898934fe186cb8c2098398bec21af262
 target: esp32p4
 version: 2.0.0

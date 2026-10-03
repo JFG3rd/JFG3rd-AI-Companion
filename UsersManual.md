@@ -365,6 +365,27 @@ tilt below level; the eyes look down instead.
 `look`, `head`, gestures and the self-test still work while it is on; `auto` gives the head back to
 following. After power-on the head stays limp until following is on **and** someone is in view.
 
+## Making the Robot Speak
+
+The robot speaks through the **body's speaker**. The voices (Piper; English and German) run on the Pi, so
+nothing leaves the room. Once, on the Pi (it needs internet for this):
+
+```bash
+cd ~/JFG3rd-AI-Companion/pi-companion
+.venv/bin/pip install -e '.[voice]'
+../tools/get_voices.sh          # ~130 MB into state/voices/, kept across deploys
+systemctl --user restart companion
+```
+
+Then:
+- Control panel, *Voice* card: type a sentence, pick English or Deutsch, **Say it**; **Stop**; the
+  speaker volume slider (the body remembers it).
+- Console: `say Hello, I am your companion`, `say de Guten Morgen`, `voice stop`, `volume 60`.
+
+The body's page shows the audio link under *Status*. If nothing is heard: the *Voice* card says whether the
+body's audio link is connected and whether a voice is missing. Listening (the body's microphone) follows in
+the next step of Milestone 4.
+
 ## Calibrating the Radar
 
 The head turns the radar's targets into the robot's own directions (+x = its right, straight ahead = in front

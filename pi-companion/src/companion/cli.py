@@ -38,6 +38,8 @@ radar cal start [D] guided radar calibration, D = your distance from the face in
 radar cal           the head's radar calibration and the routine's step
 radar cal set sign|aim|x|y|height V   type a value (sign +1/-1, aim in degrees,
                     x/y/height in cm: the radar seen from the head); radar cal reset
+say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice stop
+volume PCT          the body's speaker volume 0..100 (saved on the body)
 latency             latency summary (p50/p95) collected so far
 help                this text
 quit                exit
@@ -55,6 +57,8 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+from companion.audio.hub import AudioHub
+from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
 from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
@@ -176,6 +180,24 @@ def parse_command(line: str) -> Command | None:
         return _parse_radar(raw_args)
     if name == "track":
         return _parse_track(raw_args)
+    if name == "say":
+        has_lang = len(raw_args) > 1 and raw_args[0].lower() in VOICES
+        lang = raw_args[0].lower() if has_lang else "en"
+        words = line.strip().split(None, 2 if has_lang else 1)
+        if len(words) < (3 if has_lang else 2):
+            raise CommandError("say: expected [en|de] TEXT")
+        return Command("say", (lang, words[-1]))
+    if name == "volume":
+        if len(raw_args) != 1:
+            raise CommandError("volume: expected 0..100")
+        (pct,) = _numbers("volume", raw_args)
+        if not 0 <= pct <= 100:
+            raise CommandError("volume: 0..100")
+        return Command("volume", (int(pct),))
+    if name == "voice":
+        if raw_args != ["stop"]:
+            raise CommandError("voice: expected 'stop'")
+        return Command("voice", ("stop",))
     raise CommandError(f"unknown command {parts[0]!r} (try 'help')")
 
 
@@ -328,11 +350,14 @@ class CommandRunner:
         body_console_port: int = BODY_CONSOLE_PORT,
         radar_cal: RadarCalRoutine | None = None,
         looks: LooksMemory | None = None,
+        tts: PiperTts | None = None,
     ) -> None:
         self._server = server
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
         self._figure_set: tuple[str, float] | None = None  # (figure, when) the Pi last set
+        self.tts = tts
+        self._speaking: asyncio.Task[None] | None = None
         self._latency = latency
         self._body_console_port = body_console_port
 
@@ -395,6 +420,17 @@ class CommandRunner:
                 return await self._radar(cmd.args)
             case "track":
                 return await self._track(cmd.args)
+            case "say":
+                return await self._say(str(cmd.args[0]), str(cmd.args[1]))
+            case "volume":
+                hub = self._audio_hub()
+                await hub.set_volume(int(cmd.args[0]))
+                return f"volume {int(cmd.args[0])} % (saved on the body)"
+            case "voice":
+                if self._speaking and not self._speaking.done():
+                    self._speaking.cancel()
+                    return "speech stopped"
+                return "nothing is playing"
             case "latency":
                 summary = self._latency.summary() if self._latency else {}
                 if not summary:
@@ -492,6 +528,43 @@ class CommandRunner:
                 return await routine.set_values(**{field: int(value) if field == "x_sign" else value})
             case action:
                 return await routine.action(str(action))
+
+    def _audio_hub(self) -> AudioHub:
+        hub = self._server.audio
+        if hub is None or not hub.connected:
+            raise NotConnectedError("the body's audio link is not connected")
+        return hub
+
+    async def _say(self, lang: str, text: str) -> str:
+        """Speak on the body: Piper on the Pi, streamed while it is being made."""
+        hub = self._audio_hub()
+        if self.tts is None:
+            return "no text-to-speech configured"
+        if self._speaking and not self._speaking.done():
+            self._speaking.cancel()  # a new sentence replaces the one playing
+        started = time.monotonic()
+
+        async def run() -> None:
+            try:
+                first = True
+
+                async def chunks():
+                    nonlocal first
+                    async for pcm in self.tts.speak(text, lang):
+                        if first:
+                            first = False
+                            log.info("say: first audio after %.0f ms", (time.monotonic() - started) * 1000)
+                        yield pcm
+
+                seconds = await hub.play(chunks())
+                log.info("say (%s): %.1f s of speech: %s", lang, seconds, text[:60])
+            except TtsUnavailable as exc:
+                log.warning("say: %s", exc)
+
+        if not self.tts.available(lang):
+            return f"voice for '{lang}' is not installed (pip install '.[voice]' and tools/get_voices.sh)"
+        self._speaking = asyncio.get_running_loop().create_task(run())
+        return f"speaking ({lang}): {text}"
 
     def _body_figure(self) -> str | None:
         """The body's current figure, as it reports it (body_state)."""

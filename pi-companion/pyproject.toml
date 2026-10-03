@@ -14,6 +14,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Speech on the Pi (Milestone 4): Piper voices; voices themselves: tools/get_voices.sh
+voice = [
+    "piper-tts>=1.2",
+    "numpy>=1.24",
+]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",

@@ -1,7 +1,8 @@
 # Roadmap
 
 **Where we are (2026-10-03):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first part (the
-head's own page); M2 built and calibrated on the unit, on-robot checks pending; M3 largely done. **Next: M4.**
+head's own page); M2 built and calibrated on the unit, on-robot checks pending; M3 largely done. **Now: M4**
+(slice A, the body speaks, built; to be heard on the unit).
 
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
@@ -122,6 +123,13 @@ expression gallery on the Mac. Open: a live simulator window and faster drawing.
 - Low-latency STT with partial transcripts and latency marks
 - Listening / hearing / processing states pushed to StackChan immediately
 - TTS abstraction: chunked/streaming output, cancellation, queueing, voice config (test phrases, no Claude yet)
+
+Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, local Piper voices on the body's speaker, English and German.
+- [x] A. The body speaks (built 2026-10-03): `/audio` link, ES8311 playback with a jitter buffer, Piper en/de on the Pi, `say`/`volume`/`voice stop`, panel *Voice* card. Tests: body 34, Pi 174. On the unit: the body runs it; hearing it waits for the Pi
+- [ ] Verify on the unit: an English and a German sentence from the body's speaker; time to first sound (target < 600 ms)
+- [ ] B. The body listens: mic capture behind the privacy key, VAD, faster-whisper (en/de), the Talk key
+- [ ] C. `speech_state` on the face and the body; echo and canned-reply modes
+- [ ] D. Panel (transcripts, latency) and docs
 
 ## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment
 

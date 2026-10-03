@@ -1,7 +1,7 @@
 ## ESP Component Manager manifest for the body display.
 ##
 ## Versions follow SpectraLab-P4's hardware-verified dependencies.lock
-## (SpectraLab commit 9cf6571). Dropped for now: esp-dsp, es8311 (audio),
+## (SpectraLab commit 9cf6571). Dropped for now: esp-dsp,
 ## usb_host_uac, esp_video, quirc and esp_ipa (no audio or camera yet).
 dependencies:
   ## Board support: LCD/touch pins, backlight, I2C. BSP 3.0.1 is the version
@@ -24,6 +24,11 @@ dependencies:
     version: "1.6.1"
   espressif/esp_hosted:
     version: "2.12.9"
+
+  ## ES8311 audio codec (components/audio_io: mic and speaker), the driver
+  ## SpectraLab-P4 verified on this board.
+  espressif/es8311:
+    version: "^1"
 
   ## Pi link (PiLink.cpp).
   espressif/esp_websocket_client:

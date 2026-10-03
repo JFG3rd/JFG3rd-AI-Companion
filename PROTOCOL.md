@@ -57,7 +57,7 @@ Every message carries:
    - With no common version: `hello_ack.accepted = false`, `error: "protocol_mismatch"`, then close code 1002.
    - With an unknown `role`: `hello_ack.accepted = false`, `error: "unknown_role"`, then close code 1008.
 4. A **breaking change** (renaming or removing a field, changing semantics or units) requires a new protocol version, a schema update, a PROTOCOL.md update, and a CHANGELOG entry.
-5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `gesture`, `speech`, `mouth` and `audio_*` for now; it shows `emotion` on its basic face (since 2026-09-25).
+5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `gesture`, `speech`, `mouth` and `audio_*` for now; it shows `emotion` on its basic face (since 2026-09-25). Audio does not use this link (see *Audio link*).
 6. A message type sent by the wrong role (for example `presence` from the body) is ignored by the Pi and logged once.
 
 ## Session sequence
@@ -470,6 +470,38 @@ The receiver answers `ping` with `pong`, echoing `request_id` and copying the pi
 {"v":1,"type":"pong","seq":20,"t_ms":40010,"request_id":"sc-12","echo_t_ms":64000}
 ```
 
+## Audio link: body ↔ Pi (binary, Milestone 4)
+
+A second WebSocket per body, beside the JSON control link, so bulk audio never delays control messages
+and the 1 KB JSON limit stays: `ws://<pi-host>:8765/audio`. The body connects as soon as it has Wi-Fi
+(reconnecting every 3 s), sends `hello` first, and the Pi closes a connection without one within 5 s
+(code 1008). A new audio connection replaces the old one.
+
+**Binary frames only**, each one message: an 8-byte header, then the payload.
+
+| Bytes | Field | Value |
+|---|---|---|
+| 0–1 | magic | `AU` |
+| 2 | version | 1 |
+| 3 | kind | see below |
+| 4–5 | seq | u16 little-endian, per sender, wraps |
+| 6–7 | length | u16 LE, payload bytes (at most 2048); must match the frame |
+
+| Kind | Direction | Payload |
+|---|---|---|
+| 1 `hello` | body → Pi | the body's `device_id` (UTF-8) |
+| 2 `speaker_pcm` | Pi → body | PCM to play: 16 kHz, mono, 16-bit LE; normally 20 ms = 640 bytes, the last one shorter |
+| 3 `mic_pcm` | body → Pi | captured PCM, same format (slice B; only while capturing **and** privacy is off) |
+| 4 `speaker_end` | Pi → body | none: the utterance is complete; play out what is buffered, then the amp goes off |
+| 5 `speaker_stop` | Pi → body | none: stop at once and drop what is buffered |
+| 6 `capture_start` / 7 `capture_stop` | Pi → body | none: start/stop sending `mic_pcm` (the body refuses while privacy is on) |
+| 8 `volume` | Pi → body | 1 byte, 0–100; the body saves it |
+
+Malformed frames (wrong magic, version or length, an unknown kind, odd-sized PCM) are dropped. The Pi sends
+speech paced to real time plus 1.5 s ahead; the body buffers up to 4 s in PSRAM and starts playing after
+150 ms of audio (a gap plays as silence and counts as an underrun). Its console status shows `audio`:
+connected, playing, capturing, volume, frames in, underruns.
+
 ## Reserved for later milestones (not implemented)
 
 Drafts only. Their fields may change before they're implemented, and they'll get schemas then.
@@ -481,7 +513,6 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | `display_show` cards | Pi → body | 6 / 11 | `weather`, `image` (by URL from the Pi), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` | Pi → SC | 5 | Mouth amplitude / viseme stream for lip-sync |
-| `audio_*` | head, body | 4–5 | Audio streaming when the routing puts the mic or speaker on a device; preferred: TTS to the body's speaker (binary frames, not the 1 KB JSON limit) |
 | raw radar mode | SC → Pi | later | Optional per-frame radar dump for diagnostics |
 
 ## Changing the protocol

@@ -168,6 +168,24 @@
     <dl class="kv" id="bodyLive"></dl>
   </section>
 
+  <section class="card" id="voice">
+    <h2>Voice <small id="voiceState"></small></h2>
+    <div class="row">
+      <textarea id="sayText" rows="2" maxlength="400" placeholder="What the robot should say"></textarea>
+    </div>
+    <div class="buttons">
+      <select id="sayLang"><option value="en">English</option><option value="de">Deutsch</option></select>
+      <button id="sayGo">Say it</button>
+      <button data-cmd="voice stop">Stop</button>
+    </div>
+    <div class="row">
+      <label for="volume">Speaker volume <output id="volumeOut">70</output> % <small>(saved on the body)</small></label>
+      <input type="range" id="volume" min="0" max="100" step="5" value="70">
+    </div>
+    <p class="hint">Spoken by Piper on the Pi and played on the body's speaker; nothing leaves the room.
+      Console: <code>say de Guten Morgen</code>, <code>volume 60</code>, <code>voice stop</code>.</p>
+  </section>
+
   <section class="card" id="radar">
     <h2>Radar <small id="radarStatus"></small></h2>
     <canvas id="radarPlot" width="360" height="300"></canvas>

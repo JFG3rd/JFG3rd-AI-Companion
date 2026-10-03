@@ -10,6 +10,7 @@ idf_component_register(
         "CardView.cpp"
         "StatusOverlay.cpp"
         "RadarBridge.cpp"
+        "AudioLink.cpp"
     INCLUDE_DIRS
         "."
         "../include"
@@ -32,4 +33,5 @@ idf_component_register(
         panel_button
         settings_mgr
         web_server
+        audio_io
 )

@@ -10,6 +10,8 @@
 #include "CardModel.h"
 #include "Protocol.h"
 #include "StatusLeds.h"
+#include "AudioFrame.h"
+#include "JitterBuffer.h"
 
 using namespace body;
 
@@ -478,6 +480,69 @@ void test_figure_scale_keeps_the_neck_under_the_head()
     }
 }
 
+void test_audio_frame_header_round_trip_and_refusals()
+{
+    uint8_t buf[16] = {};
+    audio::Header h;
+    h.kind   = audio::Kind::SpeakerPcm;
+    h.seq    = 0xBEEF;
+    h.length = 4;
+    TEST_ASSERT_EQUAL_size_t(audio::kHeaderBytes, audio::encodeHeader(buf, h));
+    audio::Header out;
+    TEST_ASSERT_TRUE(audio::decodeHeader(buf, 12, out));
+    TEST_ASSERT_EQUAL(static_cast<int>(audio::Kind::SpeakerPcm), static_cast<int>(out.kind));
+    TEST_ASSERT_EQUAL_UINT16(0xBEEF, out.seq);
+    TEST_ASSERT_EQUAL_UINT16(4, out.length);
+    TEST_ASSERT_FALSE(audio::decodeHeader(buf, 10, out));    // payload longer than the data
+    h.length = 3;                                            // odd PCM
+    audio::encodeHeader(buf, h);
+    TEST_ASSERT_FALSE(audio::decodeHeader(buf, 12, out));
+    buf[0] = 'X';
+    TEST_ASSERT_FALSE(audio::decodeHeader(buf, 12, out));    // magic
+    audio::encodeHeader(buf, h);
+    buf[3] = 99;
+    TEST_ASSERT_FALSE(audio::decodeHeader(buf, 12, out));    // unknown kind
+}
+
+void test_jitter_buffer_prefill_underrun_end_and_overrun()
+{
+    static int16_t store[1000];
+    audio::JitterBuffer jb(store, 1000, 400);
+    int16_t chunk[160], out[160];
+    for (int i = 0; i < 160; ++i) chunk[i] = static_cast<int16_t>(i + 1);
+    TEST_ASSERT_FALSE(jb.pop(out, 160));                     // nothing yet: silence, speaker off
+    TEST_ASSERT_EQUAL_INT16(0, out[0]);
+    jb.push(chunk, 160);
+    jb.push(chunk, 160);
+    TEST_ASSERT_FALSE(jb.pop(out, 160));                     // 320 < prefill 400: still waiting
+    jb.push(chunk, 160);
+    TEST_ASSERT_TRUE(jb.pop(out, 160));                      // 480 >= 400: playing
+    TEST_ASSERT_EQUAL_INT16(1, out[0]);
+    TEST_ASSERT_TRUE(jb.pop(out, 160));
+    TEST_ASSERT_TRUE(jb.pop(out, 160));
+    TEST_ASSERT_TRUE(jb.pop(out, 160));                      // empty in the middle: silence, keep playing
+    TEST_ASSERT_EQUAL_UINT32(1, jb.underruns());
+    TEST_ASSERT_EQUAL_INT16(0, out[0]);
+    jb.push(chunk, 100);
+    jb.markEnd();
+    TEST_ASSERT_TRUE(jb.pop(out, 160));                      // the last 100 samples, then silence
+    TEST_ASSERT_EQUAL_INT16(100, out[99]);
+    TEST_ASSERT_EQUAL_INT16(0, out[100]);
+    TEST_ASSERT_FALSE(jb.playing());                         // played out: stopped
+    // A short finished utterance plays without waiting for the prefill.
+    jb.push(chunk, 50);
+    jb.markEnd();
+    TEST_ASSERT_TRUE(jb.pop(out, 160));
+    TEST_ASSERT_EQUAL_INT16(50, out[49]);
+    // Overrun: refused whole, counted.
+    for (int i = 0; i < 6; ++i) jb.push(chunk, 160);
+    TEST_ASSERT_FALSE(jb.push(chunk, 160));
+    TEST_ASSERT_EQUAL_UINT32(1, jb.overruns());
+    jb.clear();
+    TEST_ASSERT_EQUAL_size_t(0, jb.buffered());
+    TEST_ASSERT_FALSE(jb.pop(out, 160));
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -513,5 +578,7 @@ int main(int, char**)
     RUN_TEST(test_prompt_buttons_fill_the_bottom_and_hit_test);
     RUN_TEST(test_menu_button_sits_in_the_status_bar);
     RUN_TEST(test_figure_scale_keeps_the_neck_under_the_head);
+    RUN_TEST(test_audio_frame_header_round_trip_and_refusals);
+    RUN_TEST(test_jitter_buffer_prefill_underrun_end_and_overrun);
     return UNITY_END();
 }
