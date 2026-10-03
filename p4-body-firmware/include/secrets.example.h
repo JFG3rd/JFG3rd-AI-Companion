@@ -11,3 +11,7 @@
 // most reliable choice; "" leaves it unset until it is entered in the console.
 #define PI_HOST ""
 #define PI_PORT 8765
+
+// Password for firmware uploads over Wi-Fi (the body's page, tools/body_ota.sh).
+// "" turns the upload off. Use a long random one.
+#define OTA_PASSWORD ""

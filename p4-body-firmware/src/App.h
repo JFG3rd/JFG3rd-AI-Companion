@@ -127,6 +127,7 @@ private:
     lv_display_t* _disp = nullptr;
     bool _display_ok    = false;
     bool _net_ok        = false;
+    bool _ota_probation = false;  // running a fresh OTA image not yet confirmed
     QueueHandle_t _input = nullptr;
 
     // Settings: the saved values, plus a change posted by the web console.

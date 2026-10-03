@@ -5,6 +5,7 @@ idf_component_register(
     SRCS
         "src/web_server.c"
         "src/web_assets.c"
+        "src/log_ring.c"
     INCLUDE_DIRS
         "include"
     PRIV_INCLUDE_DIRS
@@ -18,4 +19,7 @@ idf_component_register(
         json
         esp_timer
         esp_system
+        app_update
+        freertos
+        heap
 )

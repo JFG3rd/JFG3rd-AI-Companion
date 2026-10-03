@@ -22,6 +22,9 @@
 #include "net_mgr.h"
 #include "settings_mgr.h"
 #include "web_server.h"
+#include "log_ring.h"
+#include "esp_ota_ops.h"
+#include "esp_heap_caps.h"
 
 static const char *TAG = "web_server";
 
@@ -594,6 +597,127 @@ static esp_err_t reboot_post(httpd_req_t *req)
     return r;
 }
 
+/* ── firmware upload (OTA) ────────────────────────────────────── */
+
+#define OTA_CHUNK              4096
+#define OTA_FAIL_LOCKOUT_US    (3 * 1000 * 1000)  /* after a wrong password */
+
+static bool s_ota_busy;
+static int64_t s_ota_fail_us;
+
+static bool same_secret(const char *a, const char *b)
+{
+    /* Length leaks, contents do not. */
+    size_t la = strlen(a), lb = strlen(b);
+    unsigned diff = (unsigned)(la ^ lb);
+    for (size_t i = 0; i < la && i < lb; i++) diff |= (unsigned)(a[i] ^ b[i]);
+    return diff == 0;
+}
+
+static esp_err_t ota_reply(httpd_req_t *req, const char *status, const char *msg)
+{
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, msg);
+}
+
+/* POST /api/ota, the raw application image (.pio/build/<env>/firmware.bin) as
+ * the body, X-OTA-Password header. Written into the other app slot, checked
+ * (esp_ota_end verifies the image, chip and revision), made the boot slot,
+ * then the board restarts. The new image must reach Wi-Fi within 90 s or the
+ * bootloader goes back to this one (App: rollback). */
+static esp_err_t ota_post(httpd_req_t *req)
+{
+    const char *want = s_cb.ota_password;
+    if (!want || !want[0]) {
+        return ota_reply(req, "403 Forbidden", "Firmware upload is off: no OTA_PASSWORD in include/secrets.h.");
+    }
+    const int64_t now = esp_timer_get_time();
+    if (s_ota_fail_us && now - s_ota_fail_us < OTA_FAIL_LOCKOUT_US) {
+        return send_too_many_requests(req, "Wrong password just now; wait a few seconds.");
+    }
+    char given[65] = "";
+    if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", given, sizeof(given)) != ESP_OK ||
+        !same_secret(given, want)) {
+        s_ota_fail_us = now;
+        ESP_LOGW(TAG, "OTA refused: wrong or missing password");
+        return ota_reply(req, "401 Unauthorized", "Wrong or missing OTA password.");
+    }
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
+    if (!slot) return ota_reply(req, "500 Internal Server Error", "No OTA slot in the partition table.");
+    const size_t total = req->content_len;
+    if (total < 1024 || total > slot->size) {
+        return ota_reply(req, "413 Payload Too Large", "The image is empty or larger than the app slot.");
+    }
+    if (s_ota_busy) return ota_reply(req, "409 Conflict", "An upload is already running.");
+    s_ota_busy = true;
+
+    char *buf = malloc(OTA_CHUNK);
+    esp_ota_handle_t ota = 0;
+    esp_err_t err = buf ? esp_ota_begin(slot, total, &ota) : ESP_ERR_NO_MEM;
+    if (err != ESP_OK) {
+        free(buf);
+        s_ota_busy = false;
+        ESP_LOGE(TAG, "OTA begin: %s", esp_err_to_name(err));
+        return ota_reply(req, "500 Internal Server Error", esp_err_to_name(err));
+    }
+    ESP_LOGW(TAG, "OTA: receiving %u bytes into %s", (unsigned)total, slot->label);
+    size_t got = 0;
+    int timeouts = 0;
+    while (got < total) {
+        const size_t want_n = total - got < OTA_CHUNK ? total - got : OTA_CHUNK;
+        int n = httpd_req_recv(req, buf, want_n);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) continue;
+        if (n <= 0) {
+            err = ESP_FAIL;
+            break;
+        }
+        timeouts = 0;
+        err = esp_ota_write(ota, buf, (size_t)n);
+        if (err != ESP_OK) break;
+        got += (size_t)n;
+    }
+    free(buf);
+    if (err != ESP_OK) {
+        esp_ota_abort(ota);
+        s_ota_busy = false;
+        ESP_LOGE(TAG, "OTA: failed after %u bytes: %s", (unsigned)got, esp_err_to_name(err));
+        return ota_reply(req, "500 Internal Server Error", "Upload broke off; the running firmware stays.");
+    }
+    err = esp_ota_end(ota);
+    if (err == ESP_OK) err = esp_ota_set_boot_partition(slot);
+    if (err != ESP_OK) {
+        s_ota_busy = false;
+        ESP_LOGE(TAG, "OTA: image refused: %s", esp_err_to_name(err));
+        return ota_reply(req, "400 Bad Request",
+                         err == ESP_ERR_OTA_VALIDATE_FAILED ? "Not a valid image for this board; nothing changed."
+                                                            : esp_err_to_name(err));
+    }
+    ESP_LOGW(TAG, "OTA: %u bytes written to %s; restarting", (unsigned)got, slot->label);
+    esp_err_t r = ota_reply(req, "200 OK", "Firmware accepted. The body restarts now and is back in about 15 s.");
+    if (!s_reboot_timer) {
+        const esp_timer_create_args_t targs = { .callback = reboot_timer_cb, .name = "web_reboot" };
+        esp_timer_create(&targs, &s_reboot_timer);
+    }
+    if (s_reboot_timer) esp_timer_start_once(s_reboot_timer, 1200 * 1000);
+    else                esp_restart();
+    return r;
+}
+
+/* GET /api/log: the last part of the log as plain text, oldest first. */
+#define LOG_REPLY_MAX  (16 * 1024)
+static esp_err_t log_get(httpd_req_t *req)
+{
+    char *buf = heap_caps_malloc(LOG_REPLY_MAX, MALLOC_CAP_SPIRAM);
+    if (!buf) return ota_reply(req, "503 Service Unavailable", "no memory");
+    const size_t n = log_ring_read(buf, LOG_REPLY_MAX);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, buf, (ssize_t)n);
+    free(buf);
+    return r;
+}
+
 /* ── server ───────────────────────────────────────────────────── */
 
 esp_err_t web_server_start(const web_callbacks_t *callbacks)
@@ -629,6 +753,8 @@ esp_err_t web_server_start(const web_callbacks_t *callbacks)
         { .uri = "/api/network/mode",.method = HTTP_POST, .handler = network_mode_post },
         { .uri = "/api/time",        .method = HTTP_POST, .handler = time_post },
         { .uri = "/reboot",          .method = HTTP_POST, .handler = reboot_post },
+        { .uri = "/api/ota",         .method = HTTP_POST, .handler = ota_post },
+        { .uri = "/api/log",         .method = HTTP_GET,  .handler = log_get },
         /* MUST stay last — see catch_all_get(). */
         { .uri = "/*",               .method = HTTP_GET,  .handler = catch_all_get },
     };

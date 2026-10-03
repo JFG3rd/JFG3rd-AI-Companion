@@ -11,6 +11,7 @@ pio run -e esp32-p4x-evboard                                  # the body board (
 pio run -e esp32-p4-evboard                                   # v1.5.2 board (rev v1.x), keeps building
 pio run -e esp32-p4x-evboard -t upload --upload-port <port>   # ALWAYS name the port: the head is on USB too
 pio device monitor -e esp32-p4x-evboard --port <port>
+../tools/body_ota.sh <body-address>                            # over Wi-Fi: build + upload (OTA_PASSWORD in include/secrets.h)
 pio test -e native                                            # lib/BodyModel + protocol ordering, no hardware
 python3 tools/list_p4_ports.py                                # which USB port is which board (resets each board it probes)
 ```
@@ -18,6 +19,8 @@ python3 tools/list_p4_ports.py                                # which USB port i
 - **PlatformIO Core must be 6.1.x** (6.1.19 installed on 2026-09-25). Core 6.2.0 ships SCons 4.11.1 while
   platform 55.03.39 enforces SCons 4.8.1 for ESP-IDF builds; they swap `tool-scons` mid-build and the link
   fails with `No module named 'SCons.Tool.FortranCommon'`. The head (Arduino) is not affected.
+- OTA rollback is on: a new image is marked valid only once it reaches Wi-Fi (`App::pollNetwork`, 90 s).
+  Bootloader changes still need USB; keep the bootloader below 0x6000 (22.3 KB with rollback).
 - `tools/check_chip_rev.py` guards every upload; don't remove it. Never set `upload_protocol` to
   esp-builtin/OpenOCD for the P4X env.
 - `sdkconfig.<env>` is what compiles. `sdkconfig.defaults` only seeds keys missing from it, so change

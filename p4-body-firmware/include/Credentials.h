@@ -7,3 +7,7 @@
 #else
 #include "secrets.example.h"
 #endif
+
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""  // an older secrets.h: firmware upload off
+#endif

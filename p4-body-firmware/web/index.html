@@ -17,7 +17,7 @@
             var pi = s.pi_connected ? "connected" + (s.rtt_ms >= 0 ? " (" + s.rtt_ms + " ms)" : "")
                                     : "not connected";
             document.getElementById("status").textContent = [
-                row("Firmware", s.version),
+                row("Firmware", s.version + (s.app_slot ? " · " + s.app_slot + ", built " + s.built : "")),
                 row("Network", s.network),
                 row("Pi", (s.pi_host || "(not set)") + " · " + pi),
                 row("Body", s.emotion + (s.card_id ? " · card " + s.card_id : "") +
@@ -81,6 +81,37 @@
             }).catch(function (e) { slStatus("settingsMsg", e.message, "error"); });
         }
 
+        function uploadFirmware() {
+            var file = document.getElementById("fwFile").files[0];
+            var pw = document.getElementById("fwPassword").value;
+            if (!file) { slStatus("fwMsg", "Choose firmware.bin first.", "error"); return; }
+            if (!/\.bin$/i.test(file.name)) { slStatus("fwMsg", "That is not a .bin file.", "error"); return; }
+            if (!confirm("Install " + file.name + " (" + Math.round(file.size / 1024) + " KB) on the body? It restarts afterwards.")) return;
+            var bar = document.getElementById("fwProgress");
+            var xhr = new XMLHttpRequest();
+            xhr.open("POST", "/api/ota");
+            xhr.setRequestHeader("X-OTA-Password", pw);
+            xhr.upload.onprogress = function (e) {
+                if (e.lengthComputable) { bar.hidden = false; bar.value = e.loaded / e.total; }
+            };
+            xhr.onload = function () {
+                bar.hidden = true;
+                slStatus("fwMsg", xhr.responseText, xhr.status === 200 ? "" : "error");
+            };
+            xhr.onerror = function () { bar.hidden = true; slStatus("fwMsg", "The upload broke off.", "error"); };
+            slStatus("fwMsg", "Uploading…");
+            xhr.send(file);
+        }
+
+        function loadLog() {
+            fetch("/api/log").then(function (r) { return r.text(); }).then(function (t) {
+                var box = document.getElementById("log");
+                var atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+                box.textContent = t || "(empty)";
+                if (atEnd) box.scrollTop = box.scrollHeight;
+            }).catch(function () {});
+        }
+
         function restartDevice() {
             fetch("/reboot", { method: "POST" })
                 .then(function (r) { return r.text(); })
@@ -92,6 +123,8 @@
             loadStatus();
             loadSettings();
             setInterval(loadStatus, 2000);
+            loadLog();
+            setInterval(function () { if (document.getElementById("logLive").checked) loadLog(); }, 3000);
             document.getElementById("brightness").addEventListener("input", function (e) {
                 document.getElementById("brightnessVal").textContent = e.target.value + " %";
             });
@@ -133,6 +166,28 @@
         <button class="button btn-save" onclick="saveSettings()">💾 Save</button>
         <button class="button btn-test" onclick="restartDevice()" style="margin-top:10px;">🔁 Restart Device</button>
         <div class="flash-stats" id="settingsMsg" style="margin-top: 12px;"></div>
+
+        <hr style="margin: 24px 0;">
+
+        <h2>Log</h2>
+        <label><input type="checkbox" id="logLive" checked> Refresh every 3 s</label>
+        <pre id="log" style="max-height: 360px; overflow: auto; font-size: 12px; text-align: left; white-space: pre-wrap;
+             background: rgba(127,127,127,0.08); padding: 8px; border-radius: 8px;">loading…</pre>
+        <button class="button btn-info" onclick="loadLog()">↻ Refresh log</button>
+
+        <hr style="margin: 24px 0;">
+
+        <h2>Firmware update</h2>
+        <p style="text-align: left;">Install a new body firmware over Wi-Fi: <code>.pio/build/esp32-p4x-evboard/firmware.bin</code>
+           (or run <code>tools/body_ota.sh</code> on the Mac). If the new firmware does not reach Wi-Fi within 90 s,
+           the body goes back to the one it runs now.</p>
+        <label><strong>Firmware file:</strong></label>
+        <input type="file" id="fwFile" accept=".bin">
+        <label><strong>OTA password:</strong></label>
+        <input type="password" id="fwPassword" autocomplete="off">
+        <progress id="fwProgress" max="1" value="0" hidden style="width: 100%;"></progress>
+        <button class="button btn-save" onclick="uploadFirmware()">⬆ Install firmware</button>
+        <div class="flash-stats" id="fwMsg" style="margin-top: 12px;"></div>
 
         <footer>
             <p class="disclaimer"><span data-board>StackChan Body</span> — JFG3rd-AI-Companion</p>

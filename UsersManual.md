@@ -81,6 +81,8 @@ Machine interfaces (for tools and scripts, not browsers):
 | Head status API | `http://<stackchan-ip>/api/status` | The head portal page |
 | Radar link | UDP broadcast to port 8766 (head → body), UDP to port 8767 (body → head) | Radar frames from the body to the head ([PROTOCOL.md](PROTOCOL.md#device-to-device-radar-link-udp-not-the-pi)) |
 | Head OTA | TCP port 3232 on `<stackchan-ip>` | `pio run -e cores3_ota -t upload` (password `OTA_PASSWORD` in `secrets.h`) |
+| Body OTA | `http://<body>/api/ota` | `tools/body_ota.sh <body>` or the body's page (password `OTA_PASSWORD` in `p4-body-firmware/include/secrets.h`) |
+| Body log | `http://<body>/api/log` | The body's page, *Log* |
 
 ## First-Time Pi Setup
 
@@ -456,6 +458,22 @@ python3 tools/list_p4_ports.py                                  # which port is 
 pio run -e esp32-p4x-evboard -t upload --upload-port <port>
 pio device monitor -e esp32-p4x-evboard --port <port>
 ```
+
+**Updating the body over Wi-Fi (no USB cable).** Once the body runs a firmware with OTA (from 2026-10-03)
+and `include/secrets.h` has an `OTA_PASSWORD` (copy `secrets.example.h`; the head's password works too):
+
+```bash
+tools/body_ota.sh <body-address>      # builds, uploads, waits until the body is back
+```
+
+Or on the body's page: *Firmware update*, choose `.pio/build/esp32-p4x-evboard/firmware.bin`, enter the
+password, *Install firmware*. The new firmware goes into the second app slot and has to reach Wi-Fi within
+90 s, or the body goes back to the previous one by itself. A wrong password is refused (and the next try
+waits a few seconds); a firmware for another board is refused before anything changes. USB is still needed
+for the bootloader (changing `CONFIG_BOOTLOADER_*`) and if both slots ever fail.
+
+**The body's log** is on its page under *Log* (the last 16 KB, refreshed every 3 s; also `/api/log`), so the
+serial cable is not needed to see what it does.
 
 The upload first checks the chip revision and refuses to flash an image built for the other board.
 If the board keeps rebooting into "waiting for download", press its RST button.

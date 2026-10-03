@@ -8,6 +8,7 @@
 
 #include "Config.h"
 #include "Credentials.h"
+#include "log_ring.h"
 #include "bsp/esp32_p4_function_ev_board.h"
 #include "display_init.h"
 #include "esp_event.h"
@@ -61,6 +62,7 @@ App& App::instance()
 
 void App::begin()
 {
+    log_ring_init(config::LOG_RING_BYTES);  // the log on the device console (/api/log), without USB
     ESP_LOGI(TAG, "=== StackChan body display %s starting ===", config::FIRMWARE_VERSION);
 
     uint8_t mac[6] = {0};
@@ -93,8 +95,15 @@ void App::begin()
     _radar.begin(); // non-fatal: no radar wired here is fine (it may be on the head)
     initNetwork();  // non-fatal: the body animates without a network
 
-    // Everything is up: accept this image (no-op until OTA rollback is enabled).
-    esp_ota_mark_app_valid_cancel_rollback();
+    // A new image from an OTA upload is on probation until it reaches Wi-Fi
+    // (pollNetwork); otherwise the bootloader goes back to the previous one.
+    esp_ota_img_states_t ota_state;
+    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &ota_state) == ESP_OK &&
+        ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+        _ota_probation = true;
+        ESP_LOGW(TAG, "new firmware on probation: it must reach Wi-Fi within %lu s",
+                 static_cast<unsigned long>(config::OTA_PROBATION_MS / 1000));
+    }
 
     xTaskCreatePinnedToCore(taskEntry, "app", config::APP_TASK_STACK, this, config::APP_TASK_PRIORITY, nullptr,
                             config::APP_TASK_CORE);
@@ -259,7 +268,7 @@ void App::initNetwork()
         ESP_LOGW(TAG, "Wi-Fi unavailable; continuing without network");
         return;
     }
-    const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged};
+    const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged, OTA_PASSWORD};
     web_server_start(&cb);
     ESP_LOGI(TAG, "device console: http://%s.local/", net_mgr_get_mdns_host());
 }
@@ -358,9 +367,19 @@ body::LinkState App::linkState() const
     }
 }
 
-void App::pollNetwork(uint32_t)
+void App::pollNetwork(uint32_t now_ms)
 {
     _link_state = linkState();
+    if (_ota_probation) {
+        if (_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected) {
+            esp_ota_mark_app_valid_cancel_rollback();
+            _ota_probation = false;
+            ESP_LOGW(TAG, "new firmware reached Wi-Fi: kept");
+        } else if (now_ms > config::OTA_PROBATION_MS) {
+            ESP_LOGE(TAG, "new firmware found no Wi-Fi: going back to the previous one");
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+        }
+    }
     _link.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
     _audio.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
     const uint8_t vol = _audio.takeVolumeChange();
@@ -931,6 +950,8 @@ size_t App::webStatus(char* buf, size_t cap)
     }
     JsonDocument doc;
     doc["version"]      = config::FIRMWARE_VERSION;
+    doc["app_slot"]     = esp_ota_get_running_partition()->label;
+    doc["built"]        = __DATE__ " " __TIME__;
     doc["board"]        = app._board_name;
     doc["device_id"]    = app._device_id;
     doc["network"]      = s.network;

@@ -52,6 +52,13 @@ constexpr float TOUCH_MAX_RATE_HZ   = 5.0f;   // protocol limit for `touch`
 constexpr int MAX_INBOUND_PER_TICK  = 8;
 constexpr float ANGRY_TANTRUM_INTENSITY = 0.85f;  // "angry" at or above this also plays the huff (as the head)
 
+// ------------------------------------------------------------------ OTA, log
+// A firmware from an upload must reach Wi-Fi this soon after boot, or the
+// bootloader goes back to the previous one.
+constexpr uint32_t OTA_PROBATION_MS = 90000;
+// The log kept in PSRAM for the device console (/api/log).
+constexpr size_t LOG_RING_BYTES = 16 * 1024;
+
 // ------------------------------------------------------------------ tasks
 // The LVGL port task runs at priority 4; the app stays below it so rendering
 // is never starved, and takes the LVGL lock with a timeout (a missed frame,
