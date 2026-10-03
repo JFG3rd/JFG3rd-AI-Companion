@@ -158,23 +158,156 @@ static void test_idle_gaze_glances_and_returns()
     for (int i = 0; i < 3000; ++i) {  // 60 s
         now += 20;
         g.update(now, true);
-        TEST_ASSERT_TRUE(std::fabs(g.x()) <= 0.31f && std::fabs(g.y()) <= 0.21f);
-        const bool away = g.x() != 0.0f || g.y() != 0.0f;
+        // Glances up to 0.30 / 0.20, plus micro-saccades of at most 0.04 / 0.03.
+        TEST_ASSERT_TRUE(std::fabs(g.x()) <= 0.35f && std::fabs(g.y()) <= 0.24f);
+        const bool away = std::fabs(g.x()) > 0.05f || std::fabs(g.y()) > 0.04f;  // a glance, not a micro-saccade
         if (away && !was_away) ++glances;
         was_away = away;
     }
     TEST_ASSERT_TRUE(glances >= 8 && glances <= 25);  // every few seconds, not constantly
 }
 
-static void test_idle_gaze_off_when_steered()
+static void test_steered_gaze_micro_saccades_and_brief_look_aways()
 {
     IdleGaze g(7);
     uint32_t now = 0;
-    for (int i = 0; i < 1000; ++i) {
+    int micro_moves = 0, look_aways = 0;
+    uint32_t away_ms = 0, longest_away = 0;
+    float last_x = 0.0f;
+    bool was_away = false;
+    for (int i = 0; i < 3000; ++i) {  // 60 s of looking at someone
         now += 20;
         g.update(now, false);
-        TEST_ASSERT_EQUAL_FLOAT(0.0f, g.x());
+        const bool away = std::fabs(g.x()) > 0.06f;
+        if (away) {
+            away_ms += 20;
+            if (away_ms > longest_away) longest_away = away_ms;
+        } else {
+            away_ms = 0;
+            TEST_ASSERT_TRUE(std::fabs(g.x()) <= 0.04f && std::fabs(g.y()) <= 0.03f);  // only micro-saccades
+            if (g.x() != last_x) ++micro_moves;
+        }
+        if (away && !was_away) ++look_aways;
+        was_away = away;
+        last_x   = g.x();
     }
+    TEST_ASSERT_TRUE(micro_moves >= 30);                    // the eyes never freeze
+    TEST_ASSERT_TRUE(look_aways >= 3 && look_aways <= 10);  // every 6-12 s
+    TEST_ASSERT_TRUE(longest_away <= 720);                   // and briefly
+}
+
+static void test_gaze_pace_follows_the_mood()
+{
+    auto glances = [](float pace) {
+        IdleGaze g(11);
+        g.setPace(pace);
+        uint32_t now = 0;
+        int n        = 0;
+        bool was     = false;
+        for (int i = 0; i < 6000; ++i) {
+            now += 20;
+            g.update(now, true);
+            const bool away = std::fabs(g.x()) > 0.05f || std::fabs(g.y()) > 0.04f;
+            if (away && !was) ++n;
+            was = away;
+        }
+        return n;
+    };
+    TEST_ASSERT_TRUE(glances(1.8f) > glances(1.0f) * 1.3f);  // excited looks around more
+    TEST_ASSERT_TRUE(glances(0.4f) < glances(1.0f) * 0.7f);  // sleepy less
+}
+
+static void test_springs_overshoot_and_settle()
+{
+    ExpressionMixer m;
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Surprised, 1.0f);
+    float peak = 0.0f;
+    float early = 2.0f;
+    for (int i = 0; i < 100; ++i) {  // 2 s
+        now += 20;
+        m.update(now);
+        if (now <= 80) early = std::fmin(early, m.params().left.open);
+        peak = std::fmax(peak, m.params().left.open);
+    }
+    TEST_ASSERT_TRUE(early < 1.0f);                                    // anticipation: a dip first
+    TEST_ASSERT_TRUE(peak > 1.32f && peak <= 1.45f);                   // pops past its target (1.30), bounded
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 1.30f, m.params().left.open);     // and settles
+    // Sleepy: a damped droop, no bounce.
+    m.setMood(Mood::Sleepy, 1.0f);
+    float low = 2.0f;
+    for (int i = 0; i < 200; ++i) {
+        now += 20;
+        m.update(now);
+        low = std::fmin(low, m.params().left.open);
+    }
+    TEST_ASSERT_TRUE(low >= 0.28f);
+}
+
+static void test_blinks_per_eye_lag_and_winks()
+{
+    BlinkEngine b(3);
+    b.setWinks(true);
+    uint32_t now = 0;
+    int lagged = 0, winks = 0, blinks = 0;
+    bool in_blink = false, saw_diff = false;
+    float left_max = 0.0f, right_max = 0.0f;  // a wink: one eye never moves at all
+    for (int i = 0; i < 300000; ++i) {  // 100 minutes in 20 ms steps
+        now += 20;
+        b.update(now);
+        const bool active = b.left() > 0.0f || b.right() > 0.0f;
+        if (active) {
+            if (!in_blink) {
+                ++blinks;
+                saw_diff = false;
+                left_max = right_max = 0.0f;
+            }
+            if (std::fabs(b.left() - b.right()) > 0.2f) saw_diff = true;
+            left_max  = std::fmax(left_max, b.left());
+            right_max = std::fmax(right_max, b.right());
+            TEST_ASSERT_EQUAL_FLOAT(std::fmax(b.left(), b.right()), b.closure());
+        } else if (in_blink) {
+            if (left_max == 0.0f || right_max == 0.0f) ++winks;
+            else if (saw_diff) ++lagged;
+        }
+        in_blink = active;
+    }
+    TEST_ASSERT_TRUE(blinks > 800);
+    TEST_ASSERT_TRUE(lagged > blinks * 3 / 100 && lagged < blinks * 30 / 100);  // now and then one eye trails
+    TEST_ASSERT_TRUE(winks > 0 && winks < blinks * 8 / 100);                    // rare winks
+    BlinkEngine plain(3);  // no winks unless allowed: both eyes close in every blink
+    now      = 0;
+    in_blink = false;
+    for (int i = 0; i < 100000; ++i) {
+        now += 20;
+        plain.update(now);
+        const bool active = plain.left() > 0.0f || plain.right() > 0.0f;
+        if (active) {
+            if (!in_blink) left_max = right_max = 0.0f;
+            left_max  = std::fmax(left_max, plain.left());
+            right_max = std::fmax(right_max, plain.right());
+        } else if (in_blink) {
+            TEST_ASSERT_TRUE(left_max > 0.0f && right_max > 0.0f);
+        }
+        in_blink = active;
+    }
+}
+
+static void test_blink_rate_follows_the_mood()
+{
+    auto count = [](float rate) {
+        BlinkEngine b(9);
+        b.setRate(rate);
+        uint32_t now = 0;
+        for (int i = 0; i < 30000; ++i) {
+            now += 20;
+            b.update(now);
+        }
+        return b.blinks();
+    };
+    TEST_ASSERT_TRUE(count(1.6f) > count(1.0f) * 13 / 10);  // excited
+    TEST_ASSERT_TRUE(count(0.25f) < count(1.0f) / 3);       // a surprised stare
 }
 
 // ---------------------------------------------------------------- blinks
@@ -238,7 +371,11 @@ int main(int, char**)
     RUN_TEST(test_mood_order_matches_protocol);
     RUN_TEST(test_brows_express_the_mood);
     RUN_TEST(test_idle_gaze_glances_and_returns);
-    RUN_TEST(test_idle_gaze_off_when_steered);
+    RUN_TEST(test_steered_gaze_micro_saccades_and_brief_look_aways);
+    RUN_TEST(test_gaze_pace_follows_the_mood);
+    RUN_TEST(test_springs_overshoot_and_settle);
+    RUN_TEST(test_blinks_per_eye_lag_and_winks);
+    RUN_TEST(test_blink_rate_follows_the_mood);
     RUN_TEST(test_blink_rate_awake_and_sleepy);
     RUN_TEST(test_blink_shape);
     RUN_TEST(test_blink_clock_wrap);

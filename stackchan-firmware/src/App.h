@@ -41,6 +41,7 @@ private:
     void logRadar(uint32_t now);
     void renderStatus();
     void renderFace(uint32_t now, bool force);
+    void applyMoodToLife();
     void pollTouch(uint32_t now);
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     void loadFaceStyle();

@@ -20,6 +20,7 @@ struct EyeParams {
     float pupil    = 1.0f;  // pupil size scale: ~0.7 (surprised) .. ~1.3 (interested)
     float brow_raise = 0.0f;  // -1 = lowered .. 0 = rest .. +1 = raised high (surprise)
     float brow_tilt  = 0.0f;  // +1 = angry (inner end down) .. -1 = sad/worried (inner end up)
+    float closure    = 0.0f;  // this eye's blink: 0 = open .. 1 = shut (BlinkEngine, per eye)
 };
 
 struct FaceParams {

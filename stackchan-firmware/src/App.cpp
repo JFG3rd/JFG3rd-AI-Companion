@@ -893,23 +893,53 @@ void App::pollTouch(uint32_t now)
     }
 }
 
+// The mood sets the face's tempo, not just its pose: how often it blinks,
+// whether it may wink, how lively the gaze is.
+void App::applyMoodToLife()
+{
+    float blink = 1.0f, pace = 1.0f;
+    bool winks  = false;
+    switch (_mixer.mood()) {
+        case face::Mood::Excited:   blink = 1.6f; pace = 1.8f; winks = true; break;
+        case face::Mood::Happy:     blink = 1.1f; pace = 1.2f; winks = true; break;
+        case face::Mood::Curious:   blink = 0.9f; pace = 1.5f; winks = true; break;
+        case face::Mood::Thinking:  blink = 0.6f; pace = 0.7f; break;
+        case face::Mood::Angry:     blink = 0.6f; pace = 0.8f; break;
+        case face::Mood::Surprised: blink = 0.25f; pace = 0.5f; break;  // a held stare
+        case face::Mood::Sad:       blink = 0.8f; pace = 0.6f; break;
+        case face::Mood::Sleepy:    blink = 1.0f; pace = 0.4f; break;   // slow, heavy blinks (setSleepy)
+        case face::Mood::Neutral:
+        default:                    break;
+    }
+    _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);
+    _blink.setRate(blink);
+    _blink.setWinks(winks);
+    _idle_gaze.setPace(pace);
+}
+
 void App::renderFace(uint32_t now, bool force)
 {
     // Eyes: a gesture's keyframes (e.g. rolled up), else the steered gaze,
     // else idle glances.
     const Keyframe* frame = _motion.gestureFrame();
     const bool steered    = _eyes_steered;  // `look`, or a person being followed (updateGaze)
-    _idle_gaze.update(now, !steered && !_motion.gestureActive());
+    // Steered or idle, the eyes stay alive: idle glances, or (steered) micro-saccades
+    // and now and then a brief look away from the person.
+    _idle_gaze.update(now, !steered);
     if (_motion.gestureActive()) {
         _mixer.setGaze(0.0f, frame ? frame->eyes_y : 0.0f);
     } else {
-        _mixer.setGaze(steered ? _eye_x : _idle_gaze.x(), steered ? _eye_y : _idle_gaze.y());
+        _mixer.setGaze(steered ? _eye_x + _idle_gaze.x() : _idle_gaze.x(),
+                       steered ? _eye_y + _idle_gaze.y() : _idle_gaze.y());
     }
     _mixer.update(now);
-    _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);
+    applyMoodToLife();
     _blink.update(now);
     (void)force;  // the screen task knows when it comes back from the status screen
-    _screen.showFace(_mixer.params(), _blink.closure());
+    face::FaceParams p = _mixer.params();
+    p.left.closure     = _blink.left();
+    p.right.closure    = _blink.right();
+    _screen.showFace(p, 0.0f);
 }
 
 void App::renderStatus()

@@ -102,8 +102,9 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
     }
     // Quantize to what is visible (about a pixel), so a face at rest is not
     // redrawn for floating-point noise.
+    const float cl = std::max(closure, p.left.closure), cr = std::max(closure, p.right.closure);
     const int32_t key[16] = {
-        q(p.left.open * (1.0f - closure), 0.01f), q(p.right.open * (1.0f - closure), 0.01f),
+        q(p.left.open * (1.0f - cl), 0.01f), q(p.right.open * (1.0f - cr), 0.01f),
         q(p.left.lid_tilt, 0.02f),  q(p.right.lid_tilt, 0.02f),
         q(p.left.squint, 0.02f),    q(p.right.squint, 0.02f),
         q(p.left.pupil, 0.03f),     q(p.right.pupil, 0.03f),
@@ -165,8 +166,10 @@ void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, flo
 {
     // Width scales with kx, height with ky, strokes and round things with the smaller.
     const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(kx, ky);
+    closure        = std::max(closure, e.closure);  // the blink, per eye
     const float h  = kEyeH * ky * e.open * (1.0f - closure);
-    const int w    = static_cast<int>(kEyeW * kx);
+    // Squash and stretch: a closing eye gets a little wider.
+    const int w    = static_cast<int>(kEyeW * kx * (1.0f + 0.12f * closure));
     if (h < 7.0f * ky) {
         // Shut: a soft line, curved down a little like a closed eyelid.
         const int in = static_cast<int>(8 * kx), dip = static_cast<int>(4 * ky);
