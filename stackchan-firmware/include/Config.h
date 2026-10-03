@@ -91,6 +91,10 @@ constexpr float GAZE_SPEED_MAX           = 0.6f;
 constexpr float GAZE_HEAD_RATE_DEG_S     = 150.0f; // estimated head speed at speed 1.0 (tune on the unit)
 constexpr float GAZE_RETURN_SPEED        = 0.2f;   // easing back to neutral when everyone has left
 
+// --- Idle behaviour (Milestone 3): the face gets drowsy, then sleeps, when nobody interacts ---
+constexpr uint32_t IDLE_DROWSY_AFTER_MS  = 5u * 60u * 1000u;
+constexpr uint32_t IDLE_ASLEEP_AFTER_MS  = 15u * 60u * 1000u;
+
 // ------------------------------------------------------------------ networking
 constexpr const char* WS_PATH             = "/stackchan";
 constexpr uint32_t WS_RECONNECT_MIN_MS    = 500;

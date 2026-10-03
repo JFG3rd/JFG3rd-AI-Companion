@@ -70,7 +70,8 @@ function showState(s) {
   pill("pillBody", s.connected.body ? `body ${b.rtt_ms ?? "–"} ms` : "body offline", s.connected.body ? "ok" : "bad");
 
   showPages(s.pages || {});
-  $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}` : "";
+  const idle = h.idle && h.idle !== "awake" ? ` · ${h.idle}` : "";
+  $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}${idle}` : "";
   const pose = h.pose || {};
   $("headLive").textContent = s.connected.head
     ? `reported pose: yaw ${fmt(pose.yaw_deg)}° pitch ${fmt(pose.pitch_deg)}°${h.selftest ? " · self-test running" : ""}`

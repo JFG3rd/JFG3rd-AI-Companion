@@ -303,6 +303,7 @@ struct StateReport {
     uint32_t free_heap     = 0;
     RadarCalReport radar_cal;
     AttentionReport attention;
+    const char* idle       = nullptr;  // "awake" | "drowsy" | "asleep" | "waking"; nullptr leaves it out
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };

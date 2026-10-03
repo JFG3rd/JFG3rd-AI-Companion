@@ -156,6 +156,15 @@
           "type": "number"
         }
       }
+    },
+    "idle": {
+      "enum": [
+        "awake",
+        "drowsy",
+        "asleep",
+        "waking"
+      ],
+      "description": "the face's idle state: drowsy and asleep when nobody interacted for a while"
     }
   }
 }

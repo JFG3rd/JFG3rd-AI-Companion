@@ -78,7 +78,7 @@ function showStatus(s) {
     row("Network", (s.wifi ? "Wi-Fi " + s.ip + " (" + s.rssi + " dBm)" : "Wi-Fi not connected")),
     row("Pi", s.pi_host + " · " + pi),
     row("Head", s.owner + " · yaw " + s.head.yaw + "°, pitch " + s.head.pitch + "° · servos " + (s.torque ? "on" : "limp")),
-    row("Face", s.mood),
+    row("Face", s.mood + (s.idle && s.idle !== "awake" ? " \u00b7 " + s.idle : "")),
     row("Memory", Math.round(s.free_heap / 1024) + " KB free"),
     row("Uptime", Math.round(s.uptime_ms / 1000) + " s")
   ].join("\n");
@@ -162,6 +162,7 @@ document.addEventListener("DOMContentLoaded", function () {
   };
   $("btnAuto").onclick = function () { post("/api/head", { action: "auto" }); };
   $("btnAhead").onclick = function () { post("/api/head", { action: "ahead" }); };
+  $("btnSleep").onclick = function () { post("/api/head", { action: "sleep" }); };
   $("btnSelftest").onclick = function () {
     if (confirm("Run the servo self-test? The head moves left, right and up. Keep fingers clear.")) post("/api/head", { action: "selftest" });
   };
@@ -204,6 +205,7 @@ document.addEventListener("DOMContentLoaded", function () {
     <button class="button btn-save" id="btnAuto">&#8634; Back to following</button>
     <button class="button btn-info" id="btnAhead">Look straight ahead</button>
     <button class="button btn-test" id="btnSelftest">Servo self-test</button>
+    <button class="button btn-info" id="btnSleep">Fall asleep now</button>
   </div>
   <div class="flash-stats" id="msg" style="margin-top: 12px;"></div>
 

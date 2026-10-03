@@ -37,5 +37,6 @@
     "vy_mm_s": -10,
     "yaw_deg": -9.8,
     "pitch_deg": 18.3
-  }
+  },
+  "idle": "awake"
 }

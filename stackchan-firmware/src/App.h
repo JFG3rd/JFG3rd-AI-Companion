@@ -9,6 +9,7 @@
 #include "ExpressionMixer.h"
 #include "FaceEngine.h"
 #include "GazeController.h"
+#include "IdleBehaviour.h"
 #include "Gestures.h"
 #include "MotionController.h"
 #include "Protocol.h"
@@ -42,6 +43,7 @@ private:
     void renderStatus();
     void renderFace(uint32_t now, bool force);
     void applyMoodToLife();
+    void updateIdle(uint32_t now);
     void pollTouch(uint32_t now);
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     void loadFaceStyle();
@@ -78,6 +80,10 @@ private:
     face::ExpressionMixer _mixer;
     face::BlinkEngine _blink;
     face::IdleGaze _idle_gaze;
+    face::IdleBehaviour _idle;           // drowsy / asleep / waking when nobody interacts
+    face::Mood _pi_mood   = face::Mood::Neutral;  // the mood the Pi last set (restored after waking)
+    float _pi_intensity   = 0.7f;
+    attention::State _idle_seen = attention::State::NoTarget;  // attention state at the last idle update
     Keyframe _gesture_frames[gestures::kMaxFrames];
 
     RateLimiter _rate_radar_read;

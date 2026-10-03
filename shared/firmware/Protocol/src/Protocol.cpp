@@ -708,6 +708,9 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
         rc["offset_y_mm"]  = s.radar_cal.offset_y_mm;
         rc["height_mm"]    = s.radar_cal.height_mm;
     }
+    if (s.idle != nullptr) {
+        doc["idle"] = s.idle;
+    }
     if (s.attention.present) {
         JsonObject a      = doc["attention"].to<JsonObject>();
         a["enabled"]      = s.attention.enabled;

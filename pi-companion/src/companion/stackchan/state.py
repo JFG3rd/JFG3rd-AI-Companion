@@ -77,6 +77,7 @@ class StackChanState(DeviceState):
         return {
             **self.link_snapshot(),
             "owner": self.last_state.get("owner"),
+            "idle": self.last_state.get("idle"),
             "head": f"yaw {head.get('yaw_deg')} pitch {head.get('pitch_deg')}" if head else None,
             "torque": self.last_state.get("torque"),
             "selftest": self.last_state.get("selftest"),

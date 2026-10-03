@@ -43,6 +43,14 @@ MotionConfig motionConfig()
     return c;
 }
 
+face::IdleConfig idleConfig()
+{
+    face::IdleConfig c;
+    c.drowsy_after_ms = config::IDLE_DROWSY_AFTER_MS;
+    c.asleep_after_ms = config::IDLE_ASLEEP_AFTER_MS;
+    return c;
+}
+
 GazeConfig gazeConfig()
 {
     GazeConfig g;
@@ -67,6 +75,7 @@ App::App()
     : _radar_port(config::RADAR_UART_NUM),
       _motion(_actuator, motionConfig()),
       _gaze(gazeConfig()),
+      _idle(idleConfig()),
       _rate_radar_read(config::RADAR_READ_RATE_HZ),
       _rate_radar_process(config::RADAR_PROCESS_RATE_HZ),
       _rate_presence_occupied(config::PRESENCE_TELEMETRY_OCCUPIED_RATE_HZ),
@@ -262,6 +271,15 @@ void App::handleNetworkEvents(uint32_t now)
 void App::handleInbound(const proto::Inbound& in, uint32_t now)
 {
     using proto::InType;
+    // Anything someone does with the robot wakes the face (link housekeeping does not).
+    switch (in.type) {
+        case InType::Emotion: case InType::Gesture: case InType::Look: case InType::Head:
+        case InType::Auto: case InType::SelfTest: case InType::FaceStyle: case InType::Track:
+            _idle.interact(now);
+            break;
+        default:
+            break;
+    }
     switch (in.type) {
         case InType::HelloAck:
             _session = in.accepted;
@@ -330,6 +348,8 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 break;
             }
             _mixer.setMood(static_cast<face::Mood>(in.emotion), in.intensity);
+            _pi_mood      = static_cast<face::Mood>(in.emotion);
+            _pi_intensity = in.intensity;
             _blink.trigger(now);  // a blink on a change of mind looks natural
             ESP_LOGI(TAG, "emotion %s %.2f", proto::toString(in.emotion), static_cast<double>(in.intensity));
             // Really angry: a tantrum too. The body gets the same emotion and
@@ -507,6 +527,7 @@ void App::sendState(uint32_t now)
     st.free_heap       = ESP.getFreeHeap();
     st.radar_cal       = _radar_cal.report();
     st.attention       = attentionReport();
+    st.idle            = face::toString(_idle.state());
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -724,6 +745,7 @@ void App::portalStatus(JsonDocument& doc)
     head["pitch"]    = static_cast<int>(std::lround(_motion.commanded().pitch_deg));
     doc["torque"]    = _motion.torqueEnabled();
     doc["mood"]      = proto::toString(static_cast<proto::Emotion>(_mixer.mood()));
+    doc["idle"]      = face::toString(_idle.state());
     doc["uptime_ms"] = millis();
     doc["free_heap"] = ESP.getFreeHeap();
 
@@ -800,6 +822,11 @@ const char* App::portalHead(const char* action)
         _motion.setOwner(MotionOwner::ManualHead);
         _motion.submit(MotionOwner::ManualHead, {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG}, 0.3f);
         ESP_LOGI(TAG, "web: look straight ahead -> MANUAL_HEAD");
+        return nullptr;
+    }
+    if (std::strcmp(action, "sleep") == 0) {
+        _idle.sleepNow(now);  // a tap on the head, or any message, wakes it
+        ESP_LOGI(TAG, "web: sleep now");
         return nullptr;
     }
     if (std::strcmp(action, "selftest") == 0) {
@@ -887,9 +914,42 @@ void App::pollTouch(uint32_t now)
 {
     M5.update();
     if (M5.Touch.getCount() > 0 && M5.Touch.getDetail().wasPressed()) {
+        _idle.interact(now);  // a tap wakes the face too
         // Tap: show the status screen; tap again while it is up to go back.
         const bool showing = static_cast<int32_t>(_status_until_ms - now) > 0;
         _status_until_ms   = showing ? now : now + config::STATUS_ON_TAP_MS;
+    }
+}
+
+// Idle: nobody interacted for a while -> drowsy, then asleep; any interaction
+// (or a person the radar sees) wakes the face: a blink, a brief surprise, then
+// the mood the Pi last set. Only the face; the head never moves for this.
+void App::updateIdle(uint32_t now)
+{
+    // Someone arriving (the attention newly finds a person, or finds them again)
+    // is an interaction. Someone just sitting there is not: a robot left alone
+    // with a quiet person may get drowsy, and a tap or a word wakes it.
+    const attention::State as = _attention.output().state;
+    if (as != _idle_seen && (as == attention::State::Acquired || as == attention::State::Reacquiring)) {
+        _idle.interact(now);
+    }
+    _idle_seen = as;
+    _idle.update(now);
+    if (_idle.takeWakeUp()) {
+        _blink.trigger(now);
+        _mixer.setMood(face::Mood::Surprised, 0.5f);
+        ESP_LOGI(TAG, "idle: waking up");
+    }
+    if (_idle.takeAwake()) {
+        _mixer.setMood(_pi_mood, _pi_intensity);
+    }
+    const face::IdleState st = _idle.state();
+    if (st == face::IdleState::Drowsy || st == face::IdleState::Asleep) {
+        // Sleepier by the minute; setMood eases there, so calling it each frame is smooth.
+        if (_mixer.mood() != face::Mood::Sleepy || std::fabs(_mixer.intensity() - _idle.sleepiness()) > 0.02f) {
+            if (_mixer.mood() != face::Mood::Sleepy) ESP_LOGI(TAG, "idle: %s", face::toString(st));
+            _mixer.setMood(face::Mood::Sleepy, std::max(0.05f, _idle.sleepiness()));
+        }
     }
 }
 
@@ -932,13 +992,14 @@ void App::renderFace(uint32_t now, bool force)
         _mixer.setGaze(steered ? _eye_x + _idle_gaze.x() : _idle_gaze.x(),
                        steered ? _eye_y + _idle_gaze.y() : _idle_gaze.y());
     }
+    updateIdle(now);
     _mixer.update(now);
     applyMoodToLife();
     _blink.update(now);
     (void)force;  // the screen task knows when it comes back from the status screen
     face::FaceParams p = _mixer.params();
-    p.left.closure     = _blink.left();
-    p.right.closure    = _blink.right();
+    p.left.closure     = std::max(_blink.left(), _idle.sleepClosure());   // asleep: the lids breathe
+    p.right.closure    = std::max(_blink.right(), _idle.sleepClosure());
     _screen.showFace(p, 0.0f);
 }
 
