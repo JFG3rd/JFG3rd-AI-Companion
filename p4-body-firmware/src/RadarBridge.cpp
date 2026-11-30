@@ -85,8 +85,33 @@ void RadarBridge::taskLoop()
         // The read timeout paces the loop: the LD2450 sends ~10 frames/s.
         const int got = uart_read_bytes(port, buf, sizeof(buf), pdMS_TO_TICKS(20));
         const uint32_t now = nowMs();
+        // Bytes but no frames: show what arrives (at most every 10 s), and try the
+        // LD2450's other baud rates. A firmware update with Hi-Link's app can reset
+        // it to another rate; read at the wrong one, its frames arrive as zeros.
+        if (got > 0 && !_have_frame) {
+            _search_bytes += static_cast<uint32_t>(got);
+            if (got >= 8 && now - _last_dump_ms >= 10000) {
+                _last_dump_ms = now;
+                ESP_LOGW(TAG, "bytes but no LD2450 frames at %lu baud; the first %d:",
+                         static_cast<unsigned long>(kBauds[_baud_index]), got);
+                ESP_LOG_BUFFER_HEX_LEVEL(TAG, buf, got > 32 ? 32 : got, ESP_LOG_WARN);
+            }
+            if (_search_bytes >= 200 && now - _baud_since_ms >= 2000) {
+                _baud_index    = (_baud_index + 1) % (sizeof(kBauds) / sizeof(kBauds[0]));
+                _baud_since_ms = now;
+                _search_bytes  = 0;
+                uart_set_baudrate(port, kBauds[_baud_index]);
+                uart_flush_input(port);
+                ESP_LOGW(TAG, "no frames: trying %lu baud", static_cast<unsigned long>(kBauds[_baud_index]));
+            }
+        }
         for (int i = 0; i < got; ++i) {
             if (_parser.push(buf[i])) {
+                if (!_have_frame && kBauds[_baud_index] != config::RADAR_BAUD) {
+                    ESP_LOGW(TAG, "LD2450 frames at %lu baud (not the usual %lu): set it back in Hi-Link's app",
+                             static_cast<unsigned long>(kBauds[_baud_index]),
+                             static_cast<unsigned long>(config::RADAR_BAUD));
+                }
                 _rate.onFrame();
                 _last_frame_ms = now;
                 _have_frame    = true;
@@ -110,9 +135,11 @@ void RadarBridge::taskLoop()
         if (now - _last_log_ms >= config::RADAR_LOG_INTERVAL_MS) {
             _last_log_ms = now;
             const RadarBridgeStatus s = status();
-            ESP_LOGI(TAG, "%s %.1f Hz valid=%lu invalid=%lu -> head %s: sent=%lu errors=%lu",
+            // bytes: everything the UART delivered, frames or not (a wrong baud rate gives bytes, no frames).
+            ESP_LOGI(TAG, "%s %.1f Hz valid=%lu invalid=%lu bytes=%lu -> head %s: sent=%lu errors=%lu",
                      ld2450::toString(s.status), static_cast<double>(s.frame_rate_hz),
                      static_cast<unsigned long>(s.stats.valid_frames), static_cast<unsigned long>(s.stats.invalid_frames),
+                     static_cast<unsigned long>(s.stats.bytes_received),
                      s.head_subscribed ? s.head_ip : "(none subscribed)", static_cast<unsigned long>(s.sent),
                      static_cast<unsigned long>(s.send_errors));
         }

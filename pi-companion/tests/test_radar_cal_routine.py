@@ -1,4 +1,4 @@
-"""The guided radar calibration end to end: sim head with a crooked radar, sim body taps the buttons."""
+"""The guided radar calibration end to end: a sim head with a crooked radar, a sim person walking the line."""
 
 from __future__ import annotations
 
@@ -17,137 +17,146 @@ async def until(predicate, timeout: float = 5.0) -> None:
             await asyncio.sleep(0.02)
 
 
+def quick(server) -> RadarCalRoutine:
+    return RadarCalRoutine(server, start_delay_s=0, still_s=0.3, find_timeout_s=3, walk_timeout_s=5)
+
+
 @pytest.fixture
 def crooked(fake):
-    """The sim head's radar is flipped, turned 12° to the robot's left and sits left of the head."""
+    """The sim head's radar is flipped, turned 12° to the robot's left and sits left of the head;
+    the person stands at the right-hand end (the robot's right) of a line 1 m in front of it."""
     fake.fake.scenario = "person"
     fake.fake.presence_hz = (20.0, 20.0)
     fake.fake.mounting = RadarCal(x_sign=-1, aim_deg=12.0, offset_x_mm=-150, offset_y_mm=40)
-    fake.fake.person = (0, 1500)
+    fake.fake.person = (800, 1000)
     return fake.fake
 
 
-async def measure(routine: RadarCalRoutine, head, spot: tuple[int, int], via) -> None:
-    head.person = spot
-    await asyncio.sleep(0.15)  # let a presence with the new spot arrive
-    await via("next")
-    await until(lambda: not routine.status()["busy"])
+async def walk_line(head, x_to: int, distance: int = 1000, seconds: float = 1.2) -> None:
+    """Walk from where the person stands to x_to along the line, then stand still."""
+    x_from = head.person[0]
+    steps = 24
+    for i in range(1, steps + 1):
+        head.person = (round(x_from + (x_to - x_from) * i / steps), distance)
+        await asyncio.sleep(seconds / steps)
 
 
-async def test_routine_from_the_console_recovers_the_mounting(server, crooked):
-    runner = CommandRunner(
-        server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6, settle_s=0)
-    )
+async def run_walks(routine: RadarCalRoutine, head) -> None:
+    await until(lambda: routine.status()["step"] == "walk1")
+    await walk_line(head, -800)
+    await until(lambda: routine.status()["step"] == "walk2")
+    await walk_line(head, 800)
+    await until(lambda: routine.status()["step"] == "review")
+
+
+async def test_walks_from_the_console_recover_sign_and_aim(server, crooked):
+    runner = CommandRunner(server, server.latency, radar_cal=quick(server))
     routine = runner.radar_cal
+    spoken: list[str] = []
+
+    async def say(text: str) -> None:
+        spoken.append(text)
+
+    routine.say = say
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
 
     async def run(line: str) -> str:
         return await runner.run(parse_command(line))
 
-    text = await run("radar cal start 150")
-    assert "1.5 m" in text
-    for spot in ((0, 1500), (1000, 1500), (-1000, 1500)):
-        await measure(routine, crooked, spot, lambda a: run(f"radar cal {a}"))
+    # The ruler values first: the walk keeps them.
+    assert "saved" in await run("radar cal set x -15")
+    assert "saved" in await run("radar cal set y 4")
+    await until(lambda: (routine.current() or RadarCal()).offset_y_mm == 40)
+    assert "1.0 m in front" in await run("radar cal start 100")
+    assert "go to the start" in await run("radar cal go")
+    await run_walks(routine, crooked)
     s = routine.status()
-    assert s["step"] == "review", s
+    assert s["error"] is None, s
     assert s["result"]["x_sign"] == -1
-    assert s["result"]["aim_deg"] == pytest.approx(12.0, abs=0.3)
-    assert s["result"]["offset_x_mm"] == pytest.approx(-150, abs=5)
-    assert s["result"]["offset_y_mm"] == pytest.approx(40, abs=5)
+    assert s["result"]["aim_deg"] == pytest.approx(12.0, abs=1.5)
+    assert (s["result"]["offset_x_mm"], s["result"]["offset_y_mm"]) == (-150, 40)
+    assert "walks agree" in s["result_text"]
+    assert len(s["path"]) > 10 and s["line"] is not None
+    assert any("walk slowly" in t for t in spoken)  # the prompts are spoken
 
     assert "saved" in await run("radar cal save")
     assert crooked.radar_cal is not None and crooked.radar_cal.x_sign == -1
-    # the head now reports body coordinates: the person at (600, 2000) shows up there
+    # The head now reports body coordinates: the person at (600, 2000) shows up there.
     crooked.person = (600, 2000)
-    await until(lambda: server.state.radar.latest and server.state.radar.latest.calibrated)
-    await asyncio.sleep(0.15)
+    await asyncio.sleep(0.2)
     t = server.state.radar.latest.list[0]
-    assert (t.x_mm, t.y_mm) == (pytest.approx(600, abs=6), pytest.approx(2000, abs=6))
+    assert (t.x_mm, t.y_mm) == (pytest.approx(600, abs=60), pytest.approx(2000, abs=60))
     assert "calibrated" in await run("radar cal")
 
 
-async def test_routine_from_the_body_prompts_and_taps(server, crooked, fake_body):
-    routine = RadarCalRoutine(server, capture_s=0.6, settle_s=0)
+async def test_walks_from_the_body_with_the_radar_plot(server, crooked, fake_body):
+    routine = quick(server)
     server.on_card_action = routine.on_card_action
     body = fake_body.fake
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
 
-    await body.simulate_card_action(START_ACTION, card_id=MENU_CARD_ID)  # the body's own menu
-    await until(lambda: body.card is not None and body.card.get("card") == "prompt")
-    assert body.card["id"] == CARD_ID
-    assert [a["id"] for a in body.card["actions"]] == ["next", "cancel"]
+    await body.simulate_card_action(f"{START_ACTION}_100", card_id=MENU_CARD_ID)  # the body's own menu
+    await until(lambda: body.card is not None and body.card.get("id") == CARD_ID)
+    assert body.card["radar"] is True  # the live radar plot beside the card
+    assert [a["id"] for a in body.card["actions"]] == ["go", "cancel"]
+    assert routine.status()["distance_mm"] == 1000
 
-    async def tap(action: str) -> None:
-        before = routine.status()["step"]
-        await body.simulate_card_action(action)
-        await until(lambda: routine.status()["busy"] or routine.status()["step"] != before)
-
-    for spot in ((0, 1500), (1000, 1500)):
-        await measure(routine, crooked, spot, tap)
-    await body.simulate_card_action("skip")  # no room on the left
+    await body.simulate_card_action("go")
+    await until(lambda: routine.status()["step"] == "walk1")
+    await walk_line(crooked, -800)
+    await until(lambda: body.radar_view is not None and len(body.radar_view.get("path", [])) > 5)
+    await until(lambda: routine.status()["step"] == "walk2")
+    await walk_line(crooked, 800)
     await until(lambda: routine.status()["step"] == "review")
+    assert "line" in body.radar_view  # the fitted line is drawn too
     await until(lambda: [a["id"] for a in body.card["actions"]] == ["save", "retry", "cancel"])
     await body.simulate_card_action("save")
     await until(lambda: routine.status()["step"] == "done")
     assert crooked.radar_cal is not None
-    assert crooked.radar_cal.aim_deg == pytest.approx(12.0, abs=0.3)
+    assert crooked.radar_cal.aim_deg == pytest.approx(12.0, abs=1.5)
     await until(lambda: body.card is not None and body.card.get("card") == "text")
 
 
-async def test_routine_refuses_two_people_and_cancel_changes_nothing(server, fake):
-    runner = CommandRunner(
-        server, server.latency, radar_cal=RadarCalRoutine(server, capture_s=0.6, settle_s=0)
-    )
-    fake.fake.scenario = "walk"
+async def test_nobody_at_the_line_and_cancel_changes_nothing(server, fake):
+    runner = CommandRunner(server, server.latency, radar_cal=quick(server))
+    fake.fake.scenario = "empty"
     fake.fake.presence_hz = (20.0, 20.0)
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
-    fake.fake.targets = lambda t=None: [  # two people
-        {"id": 0, "x_mm": -400, "y_mm": 920, "speed_cm_s": 0, "res_mm": 360},  # both about 1 m away:
-        {"id": 1, "x_mm": 450, "y_mm": 900, "speed_cm_s": 0, "res_mm": 360},  # really ambiguous
-    ]
     await runner.run(parse_command("radar cal start"))
-    await runner.run(parse_command("radar cal next"))
-    await until(lambda: not runner.radar_cal.status()["busy"])
+    await runner.run(parse_command("radar cal go"))
+    await until(lambda: runner.radar_cal.status()["step"] == "review", timeout=6)
     s = runner.radar_cal.status()
-    assert "two people" in s["error"]
+    assert "didn't see you" in s["error"]
     assert [a["id"] for a in s["actions"]] == ["retry", "cancel"]
+    assert "Put a straight line" in await runner.run(parse_command("radar cal retry"))
     assert "cancelled" in await runner.run(parse_command("radar cal cancel"))
     assert fake.fake.radar_cal is None
-    assert "no radar calibration running" in await runner.run(parse_command("radar cal next"))
+    assert "no radar calibration running" in await runner.run(parse_command("radar cal go"))
 
 
-async def test_body_menu_picks_the_distance(server, crooked, fake_body):
-    routine = RadarCalRoutine(server, capture_s=0.6, settle_s=0)
-    server.on_card_action = routine.on_card_action
+async def test_a_short_walk_is_refused(server, crooked):
+    routine = quick(server)
     await until(lambda: server.state.last_state.get("radar_cal") is not None)
-    await fake_body.fake.simulate_card_action(f"{START_ACTION}_100", card_id=MENU_CARD_ID)
-    await until(lambda: routine.status()["step"] == "front")
-    assert routine.status()["distance_mm"] == 1000
-    assert "1.0 m away" in routine.status()["text"]
-    # a 1 m calibration with 70 cm side steps recovers the mounting too
-    for spot in ((0, 1000), (700, 1000), (-700, 1000)):
-        await measure(routine, crooked, spot, routine.action)
-    assert routine.status()["result"]["aim_deg"] == pytest.approx(12.0, abs=0.3)
-
-
-def test_side_step_scales_with_distance():
-    from companion.radar.cal_routine import side_step_mm
-
-    assert side_step_mm(1000) == 700
-    assert side_step_mm(1500) == 1000
-    assert side_step_mm(3000) == 1000
+    await routine.start(1000)
+    await routine.action("go")
+    await until(lambda: routine.status()["step"] == "walk1")
+    await walk_line(crooked, 500)  # only 30 cm, then stops
+    await until(lambda: routine.status()["step"] == "review", timeout=8)
+    assert "followed only" in routine.status()["error"]
 
 
 def test_console_parsing():
     assert parse_command("radar cal").args == ("show",)
     assert parse_command("radar cal start 120").args == ("start", 120.0)
+    assert parse_command("radar cal go").args == ("go",)
     assert parse_command("radar cal set sign -1").args == ("set", "sign", -1.0)
     for bad in (
         "radar",
         "radar cal start 20",
         "radar cal set sign 0",
         "radar cal set tilt 3",
-        "radar cal next 1",
+        "radar cal go 1",
+        "radar cal skip",
     ):
         with pytest.raises(ValueError):
             parse_command(bad)
@@ -161,17 +170,6 @@ async def test_typed_values_and_reset(server, fake):
     assert fake.fake.radar_cal.x_sign == -1 and fake.fake.radar_cal.offset_x_mm == -150
     assert "reset" in await runner.run(parse_command("radar cal reset"))
     assert fake.fake.radar_cal is None
-
-
-async def test_countdown_before_measuring(server, crooked):
-    routine = RadarCalRoutine(server, capture_s=0.6, settle_s=2)
-    await until(lambda: server.state.last_state.get("radar_cal") is not None)
-    await routine.start(1500)
-    await routine.action("next")
-    s = routine.status()
-    assert s["busy"] and "Measuring in 2 s" in s["text"]
-    await until(lambda: "Measuring in 1 s" in routine.status()["text"])
-    await until(lambda: routine.status()["step"] == "right", timeout=6)
 
 
 async def test_track_commands(server, fake):

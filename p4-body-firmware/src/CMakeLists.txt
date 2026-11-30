@@ -13,6 +13,7 @@ idf_component_register(
         "AudioLink.cpp"
         "MenuView.cpp"
         "OtaView.cpp"
+        "RadarPlot.cpp"
     INCLUDE_DIRS
         "."
         "../include"

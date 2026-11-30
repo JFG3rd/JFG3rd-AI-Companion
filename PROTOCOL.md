@@ -393,14 +393,30 @@ Show an information card; the body returns to its animation when the card is cle
   bottom; a tap sends `card_action`. `actions` on a text card is `invalid_fields`.
 - `id` (optional, ≤ 23 characters), `title` (optional, ≤ 48 bytes), `text` (≤ 480 bytes UTF-8).
 - `ttl_s`: seconds until the card expires; `0` = until cleared or replaced (maximum 3600).
+- `radar` (optional, boolean): show the body's own live radar plot (raw sensor view) on one half of the
+  screen and the card on the other. The radar calibration uses it; its marks arrive as `radar_view`.
 - Images will travel as a URL the body fetches from the Pi, never inline (frame limit).
 
 ```json
 {"v":1,"type":"display_show","seq":52,"t_ms":90500,"request_id":"pi-17","card":"text","id":"hello",
  "title":"Hello","text":"Nice to see you again!","ttl_s":30}
-{"v":1,"type":"display_show","seq":71,"t_ms":98500,"request_id":"pi-31","card":"prompt","id":"radar-cal",
- "title":"Radar calibration 1/3","text":"Stand straight in front of the robot's face, 1.5 m away. Then tap Ready.",
- "actions":[{"id":"next","label":"Ready"},{"id":"cancel","label":"Cancel"}]}
+{"v":1,"type":"display_show","seq":71,"t_ms":98500,"card":"prompt","id":"radar-cal","radar":true,
+ "title":"Radar calibration - walk 1/2","text":"Now walk slowly along the line to the other end, then stand still.",
+ "actions":[{"id":"cancel","label":"Cancel"}]}
+```
+
+### `radar_view`
+Marks over the live radar plot of a `radar` card: what the Pi makes of the radar during the calibration.
+All in raw sensor coordinates (mm, `x` lateral, `y` ahead, `0 <= y <= 8000`, `|x| <= 8000`). Each field
+is optional and each message replaces every mark, so a field left out is cleared. Sent about twice a
+second while the Pi records a walk; not acked. The marks go when the card goes.
+- `path`: up to 24 points `[x, y]`, the person's path so far, oldest first.
+- `you`: `[x, y]`, where the Pi thinks the person is now.
+- `line`: two points, the line fitted to the last walk, from its start to its end.
+
+```json
+{"v":1,"type":"radar_view","seq":40,"t_ms":52000,"path":[[-650,1010],[-420,1004],[-150,995],[90,1002]],
+ "you":[90,1002],"line":[[-700,1012],[690,991]]}
 ```
 
 ### `display_clear`

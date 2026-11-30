@@ -63,6 +63,7 @@ class MsgType(StrEnum):
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
+    RADAR_VIEW = "radar_view"  # marks on the live radar plot beside a "radar" card
     # Pi -> every embodiment device (broadcast)
     EMOTION = "emotion"
     GESTURE = "gesture"

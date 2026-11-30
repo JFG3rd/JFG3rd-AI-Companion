@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:radar_view",
+  "title": "radar_view (Pi -> body)",
+  "description": "What the Pi makes of the radar during the calibration, drawn over the body's own live radar plot beside a display_show card with radar: true. Raw sensor coordinates. Sent about twice a second while recording; not acked. Each message replaces every mark: an absent field clears it.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "properties": {
+    "type": {
+      "const": "radar_view"
+    },
+    "path": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": -8000,
+            "maximum": 8000
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8000
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2,
+        "items": false,
+        "description": "[x, y] in mm, raw sensor coordinates (x lateral, y ahead)"
+      },
+      "description": "the person's path so far, oldest first"
+    },
+    "you": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer",
+          "minimum": -8000,
+          "maximum": 8000
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8000
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": false,
+      "description": "where the Pi thinks the person is now"
+    },
+    "line": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": -8000,
+            "maximum": 8000
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8000
+          }
+        ],
+        "minItems": 2,
+        "maxItems": 2,
+        "items": false,
+        "description": "[x, y] in mm, raw sensor coordinates (x lateral, y ahead)"
+      },
+      "description": "the line fitted to the last walk, from its start to its end"
+    }
+  }
+}

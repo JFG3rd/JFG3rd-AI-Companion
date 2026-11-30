@@ -33,8 +33,8 @@ body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
 track on|off        the head follows the nearest person (radar); saved on the head
 track faces WHERE   where people's faces are: above | level | below, or cm above the
                     robot's eyes (negative = below); track shows the attention state
-radar cal start [D] guided radar calibration, D = your distance from the face in cm
-                    (default 100); then: radar cal next|skip|retry|save|cancel
+radar cal start [D] guided radar calibration: walk a line D cm in front of the face,
+                    parallel to it (default 100); then: radar cal go|retry|save|cancel
 radar cal           the head's radar calibration and the routine's step
 radar cal set sign|aim|x|y|height V   type a value (sign +1/-1, aim in degrees,
                     x/y/height in cm: the radar seen from the head); radar cal reset
@@ -114,7 +114,7 @@ _BODY_SUBCOMMANDS = (
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
-_RADAR_CAL_ACTIONS = ("next", "skip", "retry", "save", "cancel")
+_RADAR_CAL_ACTIONS = ("go", "next", "retry", "save", "cancel")  # "next" = "go" (older habits)
 # radar cal set NAME: the radar_cal field and the console unit (cm -> mm x10)
 _RADAR_CAL_SET = {
     "sign": ("x_sign", 1),
@@ -381,7 +381,7 @@ def _parse_radar(raw_args: list[str]) -> Command:
         if rest[1] == "sign" and value not in (1.0, -1.0):
             raise CommandError("radar cal set sign: +1 or -1")
         return Command("radar", ("set", rest[1], value))
-    raise CommandError("radar cal: start|next|skip|retry|save|cancel|set|reset")
+    raise CommandError("radar cal: start|go|retry|save|cancel|set|reset")
 
 
 class CommandRunner:
@@ -621,6 +621,10 @@ class CommandRunner:
         v = VOICE_BY_ID[c.voice]
         speaker = f", speaker {c.speaker}" if v.speakers > 1 else ""
         return f"{v.name}{speaker} ({v.label}); pitch {c.pitch:+d} %, speed {c.speed} %"
+
+    async def say(self, text: str, lang: str = "en") -> str:
+        """Speak on the body (the radar calibration's prompts)."""
+        return await self._say(lang, text)
 
     async def _say(self, lang: str, text: str, choice: VoiceChoice | None = None) -> str:
         """Speak on the body: Piper on the Pi, streamed while it is being made."""

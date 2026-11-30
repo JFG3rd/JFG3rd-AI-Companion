@@ -89,6 +89,14 @@ def test_pi_commands_validate():
         enc.encode(MsgType.TRACK, request_id="pi-18", **track_fields(enabled=False)),
         enc.encode(MsgType.FACE_STYLE, request_id="pi-19", **face_style_fields(size=95)),
         enc.encode(MsgType.BODY_STYLE, request_id="pi-20", **body_style_fields(scale=95)),
+        enc.encode(
+            MsgType.DISPLAY_SHOW,
+            radar=True,
+            **prompt_card_fields("radar-cal", "Walk", [("go", "Start"), ("cancel", "Cancel")], "Radar"),
+        ),
+        enc.encode(MsgType.RADAR_VIEW, path=[[-650, 1010], [90, 1002]], you=[90, 1002]),
+        enc.encode(MsgType.RADAR_VIEW, line=[[-700, 1012], [690, 991]]),
+        enc.encode(MsgType.RADAR_VIEW),
     ):
         validate(json.loads(text))
 

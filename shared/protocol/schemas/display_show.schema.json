@@ -61,6 +61,10 @@
           }
         }
       }
+    },
+    "radar": {
+      "type": "boolean",
+      "description": "show the body's live radar plot beside the card (radar calibration); marks arrive as radar_view"
     }
   }
 }

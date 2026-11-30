@@ -61,6 +61,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     tts = PiperTts(cfg.resolve("state/voices"), VoiceSettings(cfg.resolve("state/voice.json")))
     preload = asyncio.create_task(tts.preload())  # so the first sentence is not 2 s late
     runner = CommandRunner(server, latency, radar_cal=radar_cal, looks=looks, tts=tts)
+    radar_cal.say = runner.say  # the calibration's prompts are spoken too: you are away from the screen
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()

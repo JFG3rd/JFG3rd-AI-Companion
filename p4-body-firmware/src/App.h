@@ -31,6 +31,7 @@
 #include "CardView.h"
 #include "MenuView.h"
 #include "OtaView.h"
+#include "RadarPlot.h"
 #include "PiLink.h"
 #include "RadarBridge.h"
 #include "Protocol.h"
@@ -94,6 +95,7 @@ private:
     void pollInput(uint32_t now);
     void render(uint32_t now);
     bool handlePromptTap(int32_t x, int32_t y, uint32_t now);
+    const body::Rect& cardRect() const;
     void openMenu(uint32_t now);
     void fillMenu(MenuInfo& m, uint32_t now);
     void applyMenu(const MenuChanges& c, uint32_t now);
@@ -136,6 +138,11 @@ private:
     StatusOverlay _overlay;
     MenuView _menu;      // on the top layer: survives a figure rebuild
     OtaView _ota_view;   // on the top layer, above the menu
+    RadarPlot _card_plot;  // beside a "radar" card (the radar calibration)
+    body::Rect _radar_plot_rect;  // a radar card: the plot on one half of the screen,
+    body::Rect _radar_card_rect;  // the card on the other
+    proto::RadarViewUpdate _radar_marks;  // the Pi's marks on that plot (radar_view)
+    bool _marks_dirty = false;
     lv_display_t* _disp = nullptr;
     bool _display_ok    = false;
     bool _net_ok        = false;
@@ -221,5 +228,6 @@ private:
     RateLimiter _body_state_rate{0.0f};
     RateLimiter _snapshot_rate{0.0f};
     RateLimiter _touch_rate{0.0f};
+    RateLimiter _plot_rate{0.0f};
     uint32_t _last_ping_ms = 0;
 };

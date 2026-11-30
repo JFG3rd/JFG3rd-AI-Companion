@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "LD2450Parser.h"
+#include "RadarPlot.h"
 #include "lvgl.h"
 
 struct MenuInfo {
@@ -58,12 +59,9 @@ private:
     lv_obj_t* sliderRow(lv_obj_t* parent, const char* name, int32_t min, int32_t max, lv_obj_t** value);
     lv_obj_t* switchRow(lv_obj_t* parent, const char* name);
     lv_obj_t* button(lv_obj_t* parent, const char* text, int32_t w, int32_t h);
-    void buildPlot(lv_obj_t* parent, int32_t w, int32_t h);
-    void updatePlot(const MenuInfo& m);
 
     bool _open = false;
     MenuChanges _changes;
-    float _range_mm = 6000.0f;
 
     lv_obj_t* _root   = nullptr;
     lv_obj_t* _close  = nullptr;
@@ -76,12 +74,7 @@ private:
     lv_obj_t* _audio  = nullptr;
     lv_obj_t* _radar  = nullptr;
 
-    lv_obj_t* _plot = nullptr;
-    lv_obj_t* _plot_caption = nullptr;
-    lv_obj_t* _targets[ld2450::kMaxTargets] = {};
-    lv_point_precise_t _fov[2][2] = {};  // lv_line keeps a pointer: the points live here
-    int32_t _sensor_x = 0, _sensor_y = 0;
-    float _px_per_mm  = 0.0f;
+    RadarPlot _plot;
 
     lv_obj_t* _volume = nullptr;
     lv_obj_t* _volume_value = nullptr;

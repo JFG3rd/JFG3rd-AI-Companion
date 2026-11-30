@@ -359,6 +359,47 @@ void test_parse_display_card_minimal()
     TEST_ASSERT_EQUAL_STRING("", card.id);
     TEST_ASSERT_EQUAL_STRING("", card.title);
     TEST_ASSERT_EQUAL_UINT32(0, card.ttl_s);
+    TEST_ASSERT_FALSE(card.radar);
+}
+
+void test_parse_display_card_radar()
+{
+    DisplayCard card;
+    const char* on = R"({"v":1,"type":"display_show","card":"prompt","id":"radar-cal","text":"Walk",)"
+                     R"("actions":[{"id":"cancel","label":"Cancel"}],"radar":true})";
+    TEST_ASSERT_EQUAL(CardResult::Ok, parseDisplayCard(on, std::strlen(on), card));
+    TEST_ASSERT_TRUE(card.radar);
+    const char* bad = R"({"v":1,"type":"display_show","card":"text","text":"x","radar":1})";
+    TEST_ASSERT_EQUAL(CardResult::Invalid, parseDisplayCard(bad, std::strlen(bad), card));
+}
+
+void test_parse_radar_view()
+{
+    RadarViewUpdate u;
+    const char* msg = R"({"v":1,"type":"radar_view","path":[[-700,1000],[-650,1010],[0,990]],)"
+                      R"("you":[0,990],"line":[[-800,1000],[800,1000]]})";
+    TEST_ASSERT_TRUE(parseRadarView(msg, std::strlen(msg), u));
+    TEST_ASSERT_EQUAL_UINT8(3, u.path_count);
+    TEST_ASSERT_EQUAL_INT16(-650, u.path[1][0]);
+    TEST_ASSERT_TRUE(u.has_you);
+    TEST_ASSERT_EQUAL_INT16(990, u.you[1]);
+    TEST_ASSERT_TRUE(u.has_line);
+    TEST_ASSERT_EQUAL_INT16(800, u.line[1][0]);
+
+    Inbound in;
+    parseStr(msg, in);
+    TEST_ASSERT_EQUAL(InType::RadarView, in.type);
+
+    const char* empty = R"({"v":1,"type":"radar_view"})";  // clears every mark
+    TEST_ASSERT_TRUE(parseRadarView(empty, std::strlen(empty), u));
+    TEST_ASSERT_EQUAL_UINT8(0, u.path_count);
+    TEST_ASSERT_FALSE(u.has_you);
+    TEST_ASSERT_FALSE(u.has_line);
+
+    const char* behind = R"({"type":"radar_view","you":[0,-5]})";  // the radar sees nothing behind it
+    TEST_ASSERT_FALSE(parseRadarView(behind, std::strlen(behind), u));
+    const char* odd = R"({"type":"radar_view","line":[[0,100]]})";
+    TEST_ASSERT_FALSE(parseRadarView(odd, std::strlen(odd), u));
 }
 
 void test_parse_display_card_refusals()
@@ -809,6 +850,8 @@ int main(int, char**)
     RUN_TEST(test_parse_display_clear);
     RUN_TEST(test_parse_display_card);
     RUN_TEST(test_parse_display_card_minimal);
+    RUN_TEST(test_parse_display_card_radar);
+    RUN_TEST(test_parse_radar_view);
     RUN_TEST(test_parse_display_card_refusals);
     RUN_TEST(test_parse_display_card_length_limits);
     RUN_TEST(test_encode_hello_role);

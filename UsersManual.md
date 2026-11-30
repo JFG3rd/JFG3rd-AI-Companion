@@ -429,33 +429,46 @@ the next step of Milestone 4.
 ## Calibrating the Radar
 
 The head turns the radar's targets into the robot's own directions (+x = its right, straight ahead = in front
-of the face). For that it needs to know where the radar sits and which way it points. A guided routine
-measures this once, with one person following prompts; the head saves the result.
+of the face). For that it needs to know where the radar sits and which way it points. Where it sits is measured
+with a ruler and typed in once; which way it points is found by walking a line in front of the robot.
 
-**You need:** a tape measure, a free spot straight in front of the robot's face, 1 m away (1.5 m if the room
-allows), room to step about 70 cm (1 m at 1.5 m) to each side at the same distance, and only one person in
-front of the robot.
+**Why walking:** the LD2450 follows a moving person well, but loses and wanders off a person standing still,
+and its distances are only good to about 15 cm. A walk gives it dozens of positions along a straight line, and
+the direction of that line is what the calibration needs.
+
+**Once, with a ruler:** how far the radar sits from the head's turning axis, to the robot's right (+) or left
+(−) and in front (+) or behind (−), and how far below the eyes. Enter them in the panel's *Radar* card or with
+`radar cal set x 4`, `radar cal set y -3`, `radar cal set height 12` (cm). They stay on the head.
+
+**You need:** a straight line on the floor (tape) parallel to the robot's face, 1 m in front of it (1.5 m if
+the room allows), about 1 m long to each side of the centre, and only you in front of the robot.
 
 **Start it** in one of three ways:
 - On the body's touchscreen: tap **≡ Menu** at the bottom right, then **Calibrate radar at 1 m** or
   **at 1.5 m**.
-- In the control panel: the *Radar* card, **Start calibration** (set your distance and, once, how far the
-  radar sits below the head's eyes).
-- In the console: `radar cal start 100` (the distance in cm).
+- In the control panel: the *Radar* card, **Start calibration** (the line's distance, and the ruler values).
+- In the console: `radar cal start 100` (the line's distance in cm), then `radar cal go`.
 
-**Then follow the prompts** (on the body's screen and in the panel at the same time):
-1. Tap **Ready**, then within 5 seconds stand straight in front of the face at the measured distance
-   (from the face to your chest) and hold still for about 3 seconds.
-2. **Ready**, then step to the **robot's right** (your left when you face it), about 70 cm (1 m at 1.5 m), same
-   distance; hold still.
-3. Step to the robot's left, same distance. **Ready**, or **Skip** if there is no room.
-4. Check the result (left/right, how far the radar is turned, where it sits) and tap **Save**, or **Again**.
+**Then follow the prompts.** They appear on the body's screen beside a live radar plot, in the panel, and are
+spoken, so you don't need to go back to the screen:
+1. The plot shows what the radar sees right now (each dot a target). Check that only you show up, then tap
+   **Start**.
+2. Go to the end of the line on **your left** (the robot's right) and stand still, facing the robot. When the
+   robot has found you (a white ring on the plot), it says *walk*.
+3. Walk slowly along the line to the other end, and stand still there. Your path appears in violet.
+4. When it says so, walk slowly back to where you started and stand still.
+5. Check the result (left/right, how far the radar is turned, where along the line it saw you) and tap
+   **Save**, or **Again**.
 
-If something goes wrong (nobody seen, two people, you moved, or the steps don't add up) the prompt says what
-to do and offers **Retry**. **Cancel** changes nothing.
+The two walks must agree. If something goes wrong (nobody found, the radar lost you, the walk was too short
+or not straight, the walks disagree) the prompt says what to do and offers **Again**. **Cancel** changes
+nothing. If the result says the line came out at a different distance than the one you set, check the
+ruler values.
 
 **Check it:** stand in front of the face: the panel's radar plot shows you on the centre line at your
-distance; step to the robot's right: your dot moves right. The grey rings are what the sensor sees raw.
+distance; step to the robot's right: your dot moves right. The grey rings are what the sensor sees raw. If the
+radar never shows you on one side (as happened on the robot's left in November 2026), look for something
+next to the radar that blocks or reflects on that side.
 
 **By hand:** `radar cal` shows the values in use; `radar cal set sign -1`, `radar cal set aim 10` (degrees),
 `radar cal set x -15`, `radar cal set y 4`, `radar cal set height 12` (cm, the radar seen from the head);

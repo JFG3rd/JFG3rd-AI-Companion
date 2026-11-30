@@ -83,7 +83,11 @@ class FakeStackChan(FakeDevice):
         if self.scenario == "person":
             if self.person is None:
                 return []
-            return [{"id": 0, "x_mm": self.person[0], "y_mm": self.person[1], "speed_cm_s": 0, "res_mm": 360}]
+            # A real person is never perfectly still: a few mm of jitter (the calibration
+            # treats a target that never moves a millimetre as a ghost).
+            jx, jy = round(2 * math.sin(7.3 * t)), round(2 * math.cos(5.1 * t))
+            x, y = self.person[0] + jx, self.person[1] + jy
+            return [{"id": 0, "x_mm": x, "y_mm": y, "speed_cm_s": 0, "res_mm": 360}]
         if self.scenario == "static":
             return [{"id": 0, "x_mm": -420, "y_mm": 1830, "speed_cm_s": 0, "res_mm": 360}]
         people = [

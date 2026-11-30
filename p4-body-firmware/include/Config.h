@@ -66,6 +66,10 @@ constexpr uint32_t MENU_IDLE_CLOSE_MS   = 60000;   // closes by itself after thi
 constexpr float MENU_RADAR_RANGE_MM     = 6000.0f; // plot range, as on the head's status screen
 constexpr uint32_t MENU_SAVE_DELAY_MS   = 1000;    // a slider is saved this long after it stops moving
 
+// ------------------------------------------------------------------ radar card (calibration)
+constexpr float CAL_RADAR_RANGE_MM  = 2500.0f;  // the plot beside a radar card: the calibration line is 1-1.5 m away
+constexpr float RADAR_PLOT_RATE_HZ  = 10.0f;    // the LD2450's own frame rate
+
 // ------------------------------------------------------------------ tasks
 // The LVGL port task runs at priority 4; the app stays below it so rendering
 // is never starved, and takes the LVGL lock with a timeout (a missed frame,

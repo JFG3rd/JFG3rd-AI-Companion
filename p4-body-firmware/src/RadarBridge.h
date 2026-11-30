@@ -57,6 +57,12 @@ private:
     uint32_t _last_frame_ms = 0;
     bool _have_frame        = false;
     uint32_t _last_log_ms   = 0;
+    uint32_t _last_dump_ms  = 0;  // raw bytes shown while no frame was recognised
+    // Baud rates tried while bytes arrive but no frame does; the first is config::RADAR_BAUD.
+    static constexpr uint32_t kBauds[] = {256000, 115200, 57600, 38400, 230400, 460800, 9600, 19200};
+    size_t _baud_index      = 0;
+    uint32_t _baud_since_ms = 0;
+    uint32_t _search_bytes  = 0;
 
     mutable std::mutex _mutex;  // guards _status
     RadarBridgeStatus _status;

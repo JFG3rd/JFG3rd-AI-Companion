@@ -132,6 +132,7 @@ void App::begin()
     _body_state_rate.setHz(config::BODY_STATE_RATE_HZ);
     _snapshot_rate.setHz(config::WEB_SNAPSHOT_RATE_HZ);
     _touch_rate.setHz(config::TOUCH_MAX_RATE_HZ);
+    _plot_rate.setHz(config::RADAR_PLOT_RATE_HZ);
 
     initSettings();
     initDisplay();  // non-fatal: the body still talks to the Pi without a screen
@@ -265,6 +266,20 @@ void App::buildUi()
 
     _body_view.create(screen, _layout, _look, _skin);
     _card_view.create(screen);
+    // A radar card: the live plot on the left (top in portrait), the card beside it.
+    const body::Rect& full = _layout.card_full;
+    constexpr int32_t gap  = 12;
+    if (_layout.portrait) {
+        _radar_plot_rect = {full.x, full.y, full.w, full.h / 2 - gap / 2};
+        _radar_card_rect = {full.x, full.y + full.h / 2 + gap / 2, full.w, full.h / 2 - gap / 2};
+    } else {
+        _radar_plot_rect = {full.x, full.y, full.w / 2 - gap / 2, full.h};
+        _radar_card_rect = {full.x + full.w / 2 + gap / 2, full.y, full.w / 2 - gap / 2, full.h};
+    }
+    _card_plot.create(screen, _radar_plot_rect.x, _radar_plot_rect.y, _radar_plot_rect.w, _radar_plot_rect.h,
+                      config::CAL_RADAR_RANGE_MM);
+    _card_plot.setHidden(true);
+    _marks_dirty = true;  // a rebuilt plot gets its marks back
     _overlay.create(screen, _layout);
     _body_view.update(_model.pose());
     _card_dirty = true;  // show a card that was up before the rebuild
@@ -598,11 +613,15 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 sendAck(in, false, proto::ackError(r), now);
                 break;
             }
+            if (!incoming.radar || std::strcmp(incoming.id, _card_content.id) != 0) {
+                _radar_marks = proto::RadarViewUpdate{};  // marks belong to the card they came with
+                _marks_dirty = true;
+            }
             _card_content = incoming;
             _pressed_button = -1;
             _card.show(_card_content.id, _card_content.ttl_s, now);
             // A prompt takes the whole screen: big buttons, nothing else to tap by mistake.
-            _card_full = _card_content.kind == proto::CardKind::Prompt ||
+            _card_full = _card_content.kind == proto::CardKind::Prompt || _card_content.radar ||
                          !body::cardFits(_layout.card, std::strlen(_card_content.title), std::strlen(_card_content.text));
             _card_dirty = true;
             ESP_LOGI(TAG, "card '%s' shown%s (ttl %lu s)", _card_content.id, _card_full ? " full screen" : "",
@@ -616,6 +635,15 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 ESP_LOGI(TAG, "card cleared");
             }
             sendAck(in, true, nullptr, now);  // clearing an absent card is not an error
+            break;
+
+        case InType::RadarView:
+            // Marks for the plot beside a radar card; ~2 a second while the Pi records, no ack.
+            if (proto::parseRadarView(_rx, len, _radar_marks)) {
+                _marks_dirty = true;
+            } else {
+                ESP_LOGW(TAG, "radar_view refused (invalid fields)");
+            }
             break;
 
         case InType::Look:
@@ -657,7 +685,7 @@ void App::pollInput(uint32_t now)
                 openMenu(now);  // the Menu button, or a long press anywhere on the status bar
                 continue;
             }
-            const body::Rect* card = !_card.visible() ? nullptr : _card_full ? &_layout.card_full : &_layout.card;
+            const body::Rect* card = _card.visible() ? &cardRect() : nullptr;
             const auto region      = static_cast<proto::TouchRegion>(
                 body::hitTest(_layout, ev.x, ev.y, card, pose.arm_left_deg, pose.arm_right_deg));
             ESP_LOGI(TAG, "touch gesture=%u region=%u at %d,%d", ev.a, static_cast<unsigned>(region), ev.x, ev.y);
@@ -879,12 +907,21 @@ void App::pollOta(uint32_t now)
                                                                     : "notice closed");
 }
 
+// Where the card on screen is: beside the body, the whole screen, or beside the radar plot.
+const body::Rect& App::cardRect() const
+{
+    if (_card_content.radar) {
+        return _radar_card_rect;
+    }
+    return _card_full ? _layout.card_full : _layout.card;
+}
+
 bool App::handlePromptTap(int32_t x, int32_t y, uint32_t now)
 {
     if (!_card.visible() || _card_content.kind != proto::CardKind::Prompt) {
         return false;
     }
-    const body::Rect& where = _card_full ? _layout.card_full : _layout.card;
+    const body::Rect& where = cardRect();
     const int i             = body::promptButtonAt(where, _card_content.action_count, x, y);
     if (i < 0) {
         return false;
@@ -953,15 +990,29 @@ void App::render(uint32_t now)
         // The body stays put beside a normal card; a long text takes the
         // whole screen and the body comes back when the card goes.
         _body_view.setHidden(_card.visible() && _card_full);
+        _card_plot.setHidden(!(_card.visible() && _card_content.radar));
+        if (!_card.visible() && (_radar_marks.path_count || _radar_marks.has_you || _radar_marks.has_line)) {
+            _radar_marks = proto::RadarViewUpdate{};
+            _marks_dirty = true;
+        }
         if (_card.visible()) {
             const char* labels[proto::kCardMaxActions];
             const int n = _card_content.kind == proto::CardKind::Prompt ? _card_content.action_count : 0;
             for (int i = 0; i < n; ++i) labels[i] = _card_content.actions[i].label;
-            _card_view.show(_card_content.title, _card_content.text, _card_full ? _layout.card_full : _layout.card,
+            _card_view.show(_card_content.title, _card_content.text, cardRect(),
                             labels, n, _pressed_button);
         } else {
             _card_view.hide();
         }
+    }
+    // The live radar beside a radar card (the calibration): targets ~10 a second, the Pi's marks on change.
+    if (_card.visible() && _card_content.radar && _plot_rate.due(now)) {
+        const RadarBridgeStatus rs = _radar.status();
+        _card_plot.setTargets(rs.frame, rs.status == ld2450::RadarStatus::Ok);
+    }
+    if (_marks_dirty) {
+        _marks_dirty = false;
+        _card_plot.setMarks(_radar_marks);
     }
     if (status_due) {
         StatusInfo s;
@@ -1214,6 +1265,7 @@ size_t App::webStatus(char* buf, size_t cap)
     radar["hz"]        = static_cast<int>(rs.frame_rate_hz * 10.0f + 0.5f) / 10.0;
     radar["valid"]     = rs.stats.valid_frames;
     radar["invalid"]   = rs.stats.invalid_frames;
+    radar["bytes"]     = rs.stats.bytes_received;
     radar["head"]      = rs.head_subscribed ? rs.head_id : "";
     radar["head_ip"]   = rs.head_subscribed ? rs.head_ip : "";
     radar["sent"]      = rs.sent;

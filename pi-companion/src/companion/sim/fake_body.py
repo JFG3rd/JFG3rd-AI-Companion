@@ -60,6 +60,7 @@ class FakeBody(FakeDevice):
         self.card: dict[str, Any] | None = None
         self._card_until: float | None = None
         self.privacy = False
+        self.radar_view: dict[str, Any] | None = None
         self.touches = 0
 
     # ------------------------------------------------------------------ simulated input
@@ -155,7 +156,9 @@ class FakeBody(FakeDevice):
                 if not isinstance(msg.get("text"), str):
                     await self._ack(msg, False, "invalid_fields")
                     return
-                self.card = {k: msg.get(k) for k in ("card", "id", "title", "text", "ttl_s", "actions")}
+                self.card = {
+                    k: msg.get(k) for k in ("card", "id", "title", "text", "ttl_s", "actions", "radar")
+                }
                 ttl = int(msg.get("ttl_s") or 0)
                 self._card_until = time.monotonic() + ttl if ttl > 0 else None
                 log.info("card shown: %r", msg["text"][:40])
@@ -165,6 +168,8 @@ class FakeBody(FakeDevice):
                     self.card = None
                     self._card_until = None
                 await self._ack(msg, True)
+            case MsgType.RADAR_VIEW:
+                self.radar_view = msg  # marks on the radar card's plot; not acked
             case _:
                 await super()._handle_command(msg)
 

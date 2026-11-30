@@ -49,6 +49,7 @@ enum class InType : uint8_t {
     RadarCal,      // head: radar mounting calibration; read with parseRadarCal()
     Track,         // head: follow people on/off and where their faces are; read with parseTrack()
     Mouth,         // head: how far the mouth is open while the robot speaks (lip-sync), ~25 per second
+    RadarView,     // body: marks on the live radar plot of a "radar" card; read with parseRadarView()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -128,6 +129,7 @@ struct DisplayCard {
     uint32_t ttl_s           = 0;  // 0 = until cleared or replaced
     CardAction actions[kCardMaxActions];
     uint8_t action_count     = 0;  // Prompt: 1..kCardMaxActions; Text: 0
+    bool radar               = false;  // show the live radar plot beside the card (radar calibration)
 };
 
 enum class CardResult : uint8_t {
@@ -211,6 +213,20 @@ struct TrackUpdate {
     bool has_face_rise = false;  int16_t face_rise_mm = 0;
 };
 bool parseTrack(const char* json, size_t len, TrackUpdate& out);
+
+// radar_view (Pi -> body): what the Pi makes of the radar, drawn over the body's
+// own live plot on a "radar" card. Raw sensor coordinates in mm. Each field is
+// optional; a message replaces all marks (an absent field clears it).
+constexpr size_t kRadarPathMax = 24;
+struct RadarViewUpdate {
+    int16_t path[kRadarPathMax][2] = {};  // the person's path so far
+    uint8_t path_count = 0;
+    bool has_you       = false;            // where the Pi thinks the person is now
+    int16_t you[2]     = {};
+    bool has_line      = false;            // a fitted line, from one end to the other
+    int16_t line[2][2] = {};
+};
+bool parseRadarView(const char* json, size_t len, RadarViewUpdate& out);
 
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);

@@ -92,7 +92,7 @@ function showState(s) {
   }
 
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
-  drawRadar(h);
+  drawRadar(h, s.radar_cal);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
   showAttention(h.attention, s.connected && s.connected.head);
   showVoice(s.voice || {});
@@ -250,16 +250,25 @@ function setupTracking() {
 // ------------------------------------------------------------------ radar calibration
 
 let calHeightTouched = false;
+const calOffsetTouched = { x: false, y: false };
 
 function showRadarCal(rc, headConnected) {
   if (!rc) return;
   $("calState").textContent = rc.calibrated ? "calibrated" : "not calibrated";
   $("calCurrent").textContent = rc.current_text ? `Now: ${rc.current_text}.` : "";
-  $("radarHint").textContent = rc.calibrated
+  $("radarHint").textContent = rc.active
+    ? "Calibrating: the raw radar view; violet = your walk, ring = you, yellow = the fitted line."
+    : rc.calibrated
     ? "Top view in the robot's frame (+x = its right), origin under the head; grey rings = raw sensor."
     : "Top view, raw sensor coordinates (not calibrated yet); rings every metre.";
   if (!calHeightTouched && rc.current && document.activeElement !== $("calHeight")) {
     $("calHeight").value = Math.round(rc.current.height_mm / 10);
+  }
+  for (const k of ["x", "y"]) {                          // the ruler values the head has
+    const input = $(k === "x" ? "calOffsetX" : "calOffsetY");
+    if (!calOffsetTouched[k] && rc.current && document.activeElement !== input) {
+      input.value = rc.current[`offset_${k}_mm`] / 10;
+    }
   }
   const text = rc.active || rc.step === "done" || rc.step === "cancelled" ? rc.text : null;
   if (text) $("calText").textContent = rc.error && !text.includes(rc.error) ? `${text} (${rc.error})` : text;
@@ -290,6 +299,10 @@ function startCalibration() {
   const d = Number($("calDistance").value), h = Number($("calHeight").value);
   if (calHeightTouched) send(`radar cal set height ${h}`);
   calHeightTouched = false;
+  for (const k of ["x", "y"]) {
+    if (calOffsetTouched[k]) send(`radar cal set ${k} ${Number($(k === "x" ? "calOffsetX" : "calOffsetY").value)}`);
+    calOffsetTouched[k] = false;
+  }
   send(`radar cal start ${d}`);
 }
 
@@ -299,7 +312,7 @@ function fmt(v) {
 
 // ------------------------------------------------------------------ radar plot
 
-function drawRadar(h) {
+function drawRadar(h, rc) {
   const c = $("radarPlot"), g = c.getContext("2d");
   const css = getComputedStyle(document.body);
   const W = c.width, H = c.height, range = 6000;              // mm shown ahead of the radar
@@ -317,6 +330,10 @@ function drawRadar(h) {
   }
   g.fillStyle = css.getPropertyValue("--accent");
   g.fillRect(W / 2 - 8, H - 12, 16, 6);                          // the radar
+  if (rc && rc.active) {                                        // calibrating: the raw view and the walk
+    drawCalibration(g, css, h, rc, toX, toY);
+    return;
+  }
   if (h.radar_calibrated) {                                     // raw sensor points, for comparison
     g.strokeStyle = css.getPropertyValue("--muted");
     for (const t of h.target_list || []) {
@@ -343,6 +360,36 @@ function drawRadar(h) {
     g.fill();
     g.fillStyle = css.getPropertyValue("--fg");
     g.fillText(`#${t.id} ${(t.y_mm / 1000).toFixed(1)} m`, toX(t.x_mm) + 11, toY(t.y_mm) + 4);
+  }
+}
+
+// During the calibration: what the radar sees (raw), the walk so far and the fitted line.
+function drawCalibration(g, css, h, rc, toX, toY) {
+  const line = (pts, color, width) => {
+    if (!pts || pts.length < 2) return;
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(toX(x), toY(y)) : g.moveTo(toX(x), toY(y))));
+    g.stroke();
+    g.lineWidth = 1;
+  };
+  line(rc.line, "#f0d040", 3);
+  line(rc.path, "#8060f0", 3);
+  for (const t of h.target_list || []) {
+    const [x, y] = t.raw || [t.x_mm, t.y_mm];
+    g.beginPath();
+    g.arc(toX(x), toY(y), 6, 0, 2 * Math.PI);
+    g.fillStyle = css.getPropertyValue("--muted");
+    g.fill();
+  }
+  if (rc.you) {
+    g.strokeStyle = css.getPropertyValue("--fg");
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(toX(rc.you[0]), toY(rc.you[1]), 12, 0, 2 * Math.PI);
+    g.stroke();
+    g.lineWidth = 1;
   }
 }
 
@@ -604,4 +651,6 @@ setupLooks();
 setupTracking();
 setupVoice();
 $("calHeight").oninput = () => (calHeightTouched = true);
+$("calOffsetX").oninput = () => (calOffsetTouched.x = true);
+$("calOffsetY").oninput = () => (calOffsetTouched.y = true);
 connect();

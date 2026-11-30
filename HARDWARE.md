@@ -200,6 +200,21 @@ head turns, so the tracking loop needs no head-yaw compensation. If the sensor i
 ever moved onto the head, target positions would have to be rotated by the
 current yaw before use.
 
+**Mount the module upright** (found on the unit, 2026-11-30): antenna side facing the user, the board
+standing on its short edge. With its long edge horizontal, the radar still measured distance well but hardly
+any sideways position (a 1.3 m sideways step showed as about 20 cm, one side not at all). Upright, a
+guided test read big steps as −49 cm / 0 / +60 to +67 cm and a walk as a smooth +67 → −68 cm at 1 m.
+Keep the antenna side clear; a few cm of air from the display or the case is enough.
+
+**Firmware 2.14.25112412** (updated with Hi-Link's HLKRadarTool app, multi-target and close detection on):
+- The update set the UART to **9600 baud**. The body now tries 256000, 115200, 57600, 38400, 230400,
+  460800, 9600 and 19200 by itself while bytes arrive but no frames do, and logs the rate it finds. At 9600
+  a frame takes ~30 ms on the wire; set it back to 256000 in the app.
+- A person standing still is reported with **frozen coordinates** (the same x/y frame after frame); the old
+  firmware jittered. The radar calibration accepts that. The head's attention still treats a track that
+  never moves for 30 s as a reflection (`static_after_ms`): a person sitting still may need that rule
+  revisited.
+
 ### LD2450 coordinate convention (calibrated on the unit, not by hand)
 
 The LD2450 reports `y` as the distance in front of the sensor and `x` as lateral; which physical side is +x

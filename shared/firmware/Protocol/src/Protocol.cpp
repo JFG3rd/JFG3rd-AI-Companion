@@ -20,6 +20,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
     {"radar_cal", InType::RadarCal}, {"track", InType::Track},       {"mouth", InType::Mouth},
+    {"radar_view", InType::RadarView},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},
 };
@@ -155,6 +156,8 @@ const char* toString(InType t)
             return "track";
         case InType::Mouth:
             return "mouth";
+        case InType::RadarView:
+            return "radar_view";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -342,6 +345,13 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out)
         }
     } else if (!obj["actions"].isNull()) {
         return CardResult::Invalid;
+    }
+    JsonVariantConst radar = obj["radar"];
+    if (!radar.isNull()) {
+        if (!radar.is<bool>()) {
+            return CardResult::Invalid;
+        }
+        out.radar = radar.as<bool>();
     }
     return CardResult::Ok;
 }
@@ -598,6 +608,51 @@ bool parseRadarCal(const char* json, size_t len, RadarCalUpdate& out)
         any       = any || out.reset;
     }
     return any;
+}
+
+namespace {
+// [x, y] in mm, within the LD2450's reach (|x| <= 8 m, 0 <= y <= 8 m).
+bool radarPoint(JsonVariantConst v, int16_t (&out)[2])
+{
+    JsonArrayConst a = v.as<JsonArrayConst>();
+    if (a.isNull() || a.size() != 2 || !a[0].is<int>() || !a[1].is<int>()) return false;
+    const int x = a[0].as<int>(), y = a[1].as<int>();
+    if (x < -8000 || x > 8000 || y < 0 || y > 8000) return false;
+    out[0] = static_cast<int16_t>(x);
+    out[1] = static_cast<int16_t>(y);
+    return true;
+}
+}  // namespace
+
+bool parseRadarView(const char* json, size_t len, RadarViewUpdate& out)
+{
+    out = RadarViewUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    JsonVariantConst path = obj["path"];
+    if (!path.isNull()) {
+        JsonArrayConst a = path.as<JsonArrayConst>();
+        if (a.isNull() || a.size() > kRadarPathMax) return false;
+        for (JsonVariantConst p : a) {
+            if (!radarPoint(p, out.path[out.path_count])) return false;
+            ++out.path_count;
+        }
+    }
+    if (!obj["you"].isNull()) {
+        if (!radarPoint(obj["you"], out.you)) return false;
+        out.has_you = true;
+    }
+    if (!obj["line"].isNull()) {
+        JsonArrayConst a = obj["line"].as<JsonArrayConst>();
+        if (a.isNull() || a.size() != 2 || !radarPoint(a[0], out.line[0]) || !radarPoint(a[1], out.line[1])) {
+            return false;
+        }
+        out.has_line = true;
+    }
+    return true;
 }
 
 bool parseTrack(const char* json, size_t len, TrackUpdate& out)

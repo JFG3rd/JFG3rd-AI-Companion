@@ -1,104 +1,118 @@
-"""Radar mounting calibration: synthetic mountings must be recovered from the three spots."""
+"""Radar calibration maths: following one person, fitting their walk, solving the mounting."""
 
 from __future__ import annotations
 
+import math
+import random
+
 import pytest
 
-from companion.radar.calibration import CalibrationError, Point, RadarCal, capture_point, solve
+from companion.radar.calibration import (
+    STUCK_FRAMES,
+    CalibrationError,
+    Follower,
+    RadarCal,
+    fit_line,
+    solve_walk,
+)
+
+MOUNTING = RadarCal(x_sign=-1, aim_deg=8.0, offset_x_mm=40, offset_y_mm=-30, height_mm=250)
 
 
-def sensor_reading(cal: RadarCal, bx: float, by: float) -> tuple[float, float]:
-    """Where a radar mounted as `cal` sees a person standing at body point (bx, by)."""
-    return cal.sensor_of(bx, by)
+def walk(cal: RadarCal, distance_mm: float, toward_right: bool, noise_mm: float = 40, seed: int = 1):
+    """What the radar reports while someone walks the line from one end to the other (5 frames a second)."""
+    rng = random.Random(seed)
+    xs = [800 - 1600 * i / 30 for i in range(31)]  # from the robot's right to its left
+    if toward_right:
+        xs.reverse()
+    return [cal.sensor_of(x + rng.gauss(0, noise_mm), distance_mm + rng.gauss(0, noise_mm)) for x in xs]
 
 
-def spots(cal: RadarCal, distance: float = 1500.0, step: float = 1000.0) -> tuple[Point, Point, Point]:
-    def p(bx: float) -> Point:
-        x, y = sensor_reading(cal, bx, distance)
-        return Point(x, y, 20.0, 10)
+def test_follower_keeps_to_the_person_and_ignores_a_stuck_ghost() -> None:
+    ghost = (300.0, 900.0)  # a reflection that never moves
+    person = [(-600.0 + 40 * i, 1000.0 + (i % 3)) for i in range(30)]
+    f = Follower(person[0])
+    for i, p in enumerate(person[1:], 1):
+        targets = [ghost, p] if i % 2 else [p, ghost]
+        assert f.push(targets) == p
+    assert f.moved_mm() == pytest.approx(40 * 29, abs=3)
+    # The ghost is never chosen, even when the person is gone and it is the only target.
+    for _ in range(STUCK_FRAMES):
+        f.push([ghost])
+    assert f.push([ghost]) is None
 
-    return p(0.0), p(step), p(-step)
+
+def test_follower_keeps_a_person_standing_still_with_frozen_coordinates() -> None:
+    # LD2450 firmware 2.14 repeats a still person's coordinates exactly, frame after frame.
+    f = Follower((-220.0, 867.0))
+    for _ in range(3 * STUCK_FRAMES):
+        assert f.push([(-220.0, 867.0)]) == (-220.0, 867.0)
+    assert f.push([(-180.0, 880.0)]) == (-180.0, 880.0)  # and walks off again
+
+
+def test_follower_skips_a_target_too_far_away() -> None:
+    f = Follower((0.0, 1000.0))
+    assert f.push([(1200.0, 1000.0)]) is None  # someone else, across the room
+    assert f.missed == 1
+    assert f.push([(80.0, 1010.0)]) == (80.0, 1010.0)
+
+
+def test_fit_line_ignores_outliers() -> None:
+    path = [(-700 + 50 * i, 1000 + 0.2 * (-700 + 50 * i)) for i in range(29)]
+    path[7] = (path[7][0], path[7][1] + 600)  # a jump to a reflection
+    path[19] = (path[19][0] + 400, 300.0)
+    line = fit_line(path)
+    angle = math.degrees(math.atan2(line.direction[1], line.direction[0]))
+    assert angle == pytest.approx(math.degrees(math.atan(0.2)), abs=0.5)
+    assert len(line.inliers) == 27
+    start, end = line.ends()
+    assert start[0] < end[0]  # it points the way the person walked
 
 
 @pytest.mark.parametrize(
-    "mounting",
+    ("path", "why"),
     [
-        RadarCal(),
-        RadarCal(x_sign=-1),
-        RadarCal(aim_deg=10.0),
-        RadarCal(offset_x_mm=-150, offset_y_mm=40),
-        RadarCal(x_sign=-1, aim_deg=-12.0, offset_x_mm=180, offset_y_mm=-60),
+        ([(float(i), 1000.0) for i in range(5)], "too little"),
+        ([(-200 + 20 * i, 1000.0) for i in range(20)], "only 38 cm"),
+        ([(-700 + 50 * i, 1000.0 + (250 if i % 2 else -250)) for i in range(29)], "straight"),
     ],
 )
-def test_solve_recovers_the_mounting(mounting: RadarCal) -> None:
-    front, right, left = spots(mounting)
-    for use_left in (left, None):
-        cal = solve(front, right, use_left, 1500.0, height_mm=120)
-        assert cal.x_sign == mounting.x_sign
-        assert cal.aim_deg == pytest.approx(mounting.aim_deg, abs=0.2)
-        assert cal.offset_x_mm == pytest.approx(mounting.offset_x_mm, abs=3)
-        assert cal.offset_y_mm == pytest.approx(mounting.offset_y_mm, abs=3)
-        assert cal.height_mm == 120
-        # and the front spot really lands at (0, D)
-        bx, by = cal.apply(front.x_mm, front.y_mm)
-        assert (bx, by) == (pytest.approx(0, abs=3), pytest.approx(1500, abs=3))
+def test_fit_line_refuses_a_bad_walk(path, why) -> None:
+    with pytest.raises(CalibrationError, match=why):
+        fit_line(path)
 
 
-def test_solve_refuses_bad_spots() -> None:
-    front, right, left = spots(RadarCal())
-    with pytest.raises(CalibrationError, match="too small"):
-        solve(front, Point(front.x_mm + 100, front.y_mm, 10, 10), None, 1500)
-    with pytest.raises(CalibrationError, match="turned"):
-        solve(front, Point(front.x_mm + 500, front.y_mm + 800, 10, 10), None, 1500)  # stepped diagonally
-    with pytest.raises(CalibrationError, match="check the distance"):
-        solve(front, right, left, 2600)  # distance typed wrong by more than 0.5 m
-    with pytest.raises(CalibrationError, match="distance must be"):
-        solve(front, right, left, 5000)
-    # left spot at a different distance than right
-    bad_left = Point(left.x_mm, left.y_mm - 600, 10, 10)
-    with pytest.raises(CalibrationError, match=r"same distance|turned"):
-        solve(front, right, bad_left, 1500)
+def test_solve_walk_recovers_sign_and_aim_and_keeps_the_typed_values() -> None:
+    walks = [
+        (fit_line(walk(MOUNTING, 1000, False)), False),
+        (fit_line(walk(MOUNTING, 1000, True, seed=2)), True),
+    ]
+    base = RadarCal(offset_x_mm=40, offset_y_mm=-30, height_mm=250)
+    result = solve_walk(walks, 1000, base)
+    assert result.cal.x_sign == -1
+    assert result.cal.aim_deg == pytest.approx(8.0, abs=1.5)
+    assert (result.cal.offset_x_mm, result.cal.offset_y_mm, result.cal.height_mm) == (40, -30, 250)
+    assert result.line_distance_mm == pytest.approx(1000, abs=60)
+    assert result.seen_from_mm < -600 and result.seen_to_mm > 600
+    assert not result.notes
+    assert "walks agree" in result.describe()
 
 
-def test_capture_point_median_and_refusals() -> None:
-    samples = [[(100.0 + i, 1500.0 - i)] for i in range(10)]
-    p = capture_point(samples)
-    assert p.x_mm == pytest.approx(104.5)
-    assert p.samples == 10
-    with pytest.raises(CalibrationError, match="too few"):
-        capture_point(samples[:3])
-    with pytest.raises(CalibrationError, match="nobody"):
-        capture_point([[] for _ in range(10)])
-    with pytest.raises(CalibrationError, match="more than one"):
-        capture_point([[(0.0, 1000.0), (500.0, 2000.0)]] * 8 + [[(0.0, 1000.0)]] * 2)
-    with pytest.raises(CalibrationError, match="two people"):
-        capture_point([[(-400.0, 920.0), (450.0, 900.0)]] * 10, expect_range_mm=1000)
-    with pytest.raises(CalibrationError, match="moved"):
-        capture_point([[(i * 100.0, 1500.0)] for i in range(10)])
+def test_solve_walk_notes_a_wrong_offset() -> None:
+    walks = [(fit_line(walk(MOUNTING, 1000, False)), False)]
+    result = solve_walk(walks, 1000, RadarCal(offset_y_mm=-500))  # the radar typed in 47 cm too far back
+    assert result.notes and "came out" in result.notes[0]
 
 
-def test_capture_picks_the_person_not_the_ghost() -> None:
-    # The person at ~1 m in every frame; a reflection at ~2.4 m in most; furniture flickering.
-    samples = [[(300.0 + i % 3 * 10, 950.0), (-800.0, 2300.0)] for i in range(10)]
-    samples += [[(305.0, 955.0), (-810.0, 2290.0), (1500.0, 400.0)] for _ in range(3)]
-    p = capture_point(samples, expect_range_mm=1000)
-    assert (p.x_mm, p.y_mm) == (pytest.approx(310, abs=15), pytest.approx(950, abs=10))
-    # A side spot: the front spot is still "seen" (a ghost of where you stood), the person moved.
-    front = Point(0.0, 1000.0, 20.0, 10)
-    side = [[(0.0, 1000.0), (700.0, 1010.0)] for _ in range(10)]
-    p = capture_point(side, expect_range_mm=1220, away_from=front)
-    assert p.x_mm == pytest.approx(700)
-    # Still standing at the front spot: say so, not "losing you".
-    with pytest.raises(CalibrationError, match="step further"):
-        capture_point([[(50.0, 1020.0)]] * 10, expect_range_mm=1220, away_from=front)
-    # Without a hint, two steady spots stay ambiguous.
-    with pytest.raises(CalibrationError, match="more than one"):
-        capture_point(side)
-
-
-def test_capture_ignores_one_jumpy_frame() -> None:
-    samples = [[(0.0, 1000.0 + i * 5)] for i in range(12)] + [[(0.0, 1280.0)]]
-    assert capture_point(samples, expect_range_mm=1000).y_mm == pytest.approx(1030, abs=10)
+def test_solve_walk_refuses_disagreeing_walks() -> None:
+    other = RadarCal(x_sign=-1, aim_deg=-6.0)
+    walks = [(fit_line(walk(MOUNTING, 1000, False)), False), (fit_line(walk(other, 1000, True)), True)]
+    with pytest.raises(CalibrationError, match="apart"):
+        solve_walk(walks, 1000, RadarCal())
+    # The same walk read the wrong way round: left and right disagree.
+    same = fit_line(walk(MOUNTING, 1000, False))
+    with pytest.raises(CalibrationError, match="left and right"):
+        solve_walk([(same, False), (same, True)], 1000, RadarCal())
 
 
 def test_sensor_of_inverts_apply() -> None:

@@ -211,14 +211,18 @@
     <h2>Calibration <small id="calState"></small></h2>
     <p class="live" id="calCurrent"></p>
     <div class="row cal-inputs">
-      <label>Your distance from the face <input type="number" id="calDistance" min="50" max="300" step="5" value="100"> cm</label>
+      <label>Line in front of the face <input type="number" id="calDistance" min="50" max="300" step="5" value="100"> cm</label>
       <label>Radar below the eyes <input type="number" id="calHeight" min="-200" max="200" step="1" value="0"> cm</label>
+      <label>Radar right of the head's axis <input type="number" id="calOffsetX" min="-50" max="50" step="0.5" value="0"> cm</label>
+      <label>Radar in front of the head's axis <input type="number" id="calOffsetY" min="-50" max="50" step="0.5" value="0"> cm</label>
     </div>
-    <p class="cal-text" id="calText">Measure a spot straight in front of the robot's face with a tape (1 m, or 1.5 m if there is room),
-      and room to step about 70 cm (1 m) to each side at the same distance. One person only.</p>
+    <p class="cal-text" id="calText">Put a straight line on the floor in front of the robot's face, parallel to it (1 m, or 1.5 m
+      if there is room), about 1 m to each side. You walk along it twice; the robot finds how the radar is turned.
+      Measure the radar's position from the head's turning axis with a ruler (negative = left / behind). One person only.</p>
     <div class="buttons" id="calButtons"></div>
     <p class="hint">The same prompts appear on the body's screen (tap ≡ Menu there to start).
-      Console: <code>radar cal start 100</code>, <code>radar cal set sign -1</code>.</p>
+      While it runs, the plot shows the radar's raw view: your path (violet), where it thinks you are (ring) and the fitted line (yellow).
+      Console: <code>radar cal start 100</code>, <code>radar cal set x 4</code>.</p>
   </section>
 
   <section class="card wide" id="console">
