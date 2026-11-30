@@ -104,6 +104,8 @@ void RadarBridge::taskLoop()
             _status.status = ld2450::classifyStatus(_status.stats.valid_frames, _status.last_frame_age_ms,
                                                     config::RADAR_STALE_MS);
             _status.head_subscribed = _sub.active(now);
+            _status.frame           = _parser.lastFrame();
+            _status.paused          = _paused.load();
         }
         if (now - _last_log_ms >= config::RADAR_LOG_INTERVAL_MS) {
             _last_log_ms = now;
@@ -149,8 +151,8 @@ void RadarBridge::pollSubscribes(uint32_t now_ms)
 
 void RadarBridge::forward(const uint8_t* frame, uint32_t now_ms)
 {
-    if (_sock < 0 || !_sub.active(now_ms)) {
-        return;  // nobody asked (no head, or it went away): keep the air quiet
+    if (_sock < 0 || !_sub.active(now_ms) || _paused.load()) {
+        return;  // nobody asked (no head, or it went away), or an upload is running: keep the air quiet
     }
     uint8_t dgram[radarlink::kFrameDatagramSize];
     const size_t n = radarlink::encodeFrame(dgram, sizeof(dgram), _seq++, frame);

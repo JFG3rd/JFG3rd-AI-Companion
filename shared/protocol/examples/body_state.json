@@ -10,6 +10,8 @@
   "free_heap": 245120,
   "free_psram": 30112000,
   "uptime_ms": 15010,
+  "volume": 70,
+  "muted": false,
   "net": "wifi",
   "wifi_rssi": -48,
   "ip": "192.0.2.47",

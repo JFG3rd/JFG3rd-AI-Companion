@@ -81,6 +81,7 @@ function showState(s) {
   kv.innerHTML = "";
   const rows = s.connected.body
     ? [["screen", b.screen], ["emotion", b.emotion], ["card", b.card || "–"], ["privacy", b.privacy ? "ON" : "off"],
+       ["speaker", b.volume == null ? "–" : `${b.volume} %${b.muted ? " (muted)" : ""}`],
        ["fps", b.fps], ["last touch", b.last_touch || "–"], ["last key", b.last_button || "–"],
        ["network", `${b.net ?? "?"} ${b.ip ?? ""}`]]
     : [["status", "body not connected"]];

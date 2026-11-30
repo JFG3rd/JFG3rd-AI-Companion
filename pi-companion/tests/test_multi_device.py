@@ -143,6 +143,7 @@ async def test_body_cards_and_status(server, fake_body):
     assert body.card is None
     status = await run_cli(server, "body status")
     assert status.startswith("body:") and "privacy" in status
+    assert "volume" in status and "muted" in status
     too_long = "x" * 481
     assert "longer than 480 bytes" in await run_cli(server, f"body show {too_long}")
 

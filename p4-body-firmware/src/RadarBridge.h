@@ -32,12 +32,16 @@ struct RadarBridgeStatus {
     bool head_subscribed        = false;
     char head_ip[16]            = "";
     char head_id[radarlink::kIdMax + 1] = "";
+    ld2450::Frame frame;              // the latest valid frame (sensor coordinates), for the body's menu
+    bool paused                 = false;
 };
 
 class RadarBridge {
 public:
     bool begin();
     RadarBridgeStatus status() const;
+    // While paused (a firmware upload), frames are still read but not sent to the head.
+    void setPaused(bool on) { _paused.store(on); }
 
 private:
     static void taskEntry(void* arg);
@@ -58,4 +62,5 @@ private:
     RadarBridgeStatus _status;
     std::atomic<uint32_t> _sent{0};
     std::atomic<uint32_t> _send_errors{0};
+    std::atomic<bool> _paused{false};
 };

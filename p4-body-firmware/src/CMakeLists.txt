@@ -11,6 +11,8 @@ idf_component_register(
         "StatusOverlay.cpp"
         "RadarBridge.cpp"
         "AudioLink.cpp"
+        "MenuView.cpp"
+        "OtaView.cpp"
     INCLUDE_DIRS
         "."
         "../include"

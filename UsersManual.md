@@ -292,6 +292,20 @@ both together), the body's to one saved network in its Wi-Fi setup page (other s
 the Pi's to its wired profile (see *A fixed Pi address per place*). An invalid fixed address falls back to
 DHCP with a warning in the head's log. An older `secrets.h` without these lines still builds and uses DHCP.
 
+The body can also take its fixed addresses from `p4-body-firmware/include/secrets.h`, one line per
+saved network, so they survive a reflash and travel with the firmware:
+
+```cpp
+#define WIFI_STATIC_IPS \
+    {"HomeWiFi",  "<body-ip>",  "<router-ip>", "255.255.255.0", "<router-ip>"}, \
+    {"OtherWiFi", "<body-ip-2>", "<router-2>",  "255.255.255.0", ""},
+```
+
+Each line is SSID, address, gateway, netmask and DNS (`""` = the gateway; an address of `""` = DHCP).
+They apply at every start, before the body joins, and win over its Wi-Fi setup page for those networks;
+other saved networks keep their own setting. The network must already be saved on the body (its password
+comes from the setup portal); an unknown SSID or an invalid address is skipped with a warning in its log.
+
 Build and upload over USB:
 
 ```bash
@@ -423,8 +437,8 @@ allows), room to step about 70 cm (1 m at 1.5 m) to each side at the same distan
 front of the robot.
 
 **Start it** in one of three ways:
-- On the body's touchscreen: tap **≡ Menu** at the bottom right, then **Calibrate at 1 m** or
-  **Calibrate at 1.5 m**.
+- On the body's touchscreen: tap **≡ Menu** at the bottom right, then **Calibrate radar at 1 m** or
+  **at 1.5 m**.
 - In the control panel: the *Radar* card, **Start calibration** (set your distance and, once, how far the
   radar sits below the head's eyes).
 - In the console: `radar cal start 100` (the distance in cm).
@@ -492,6 +506,12 @@ password, *Install firmware*. The new firmware goes into the second app slot and
 waits a few seconds); a firmware for another board is refused before anything changes. USB is still needed
 for the bootloader (changing `CONFIG_BOOTLOADER_*`) and if both slots ever fail.
 
+While the firmware arrives, the body's screen shows **Updating firmware** with a progress bar, then
+**Update installed** before it restarts (or **Update failed** for a few seconds, and the body carries on with
+its current firmware). The voice link and the radar forwarding to the head pause during the upload.
+A body still running a firmware from before 2026-11-30 may crash during an upload over Wi-Fi (nothing is lost:
+it restarts on its current firmware); flash it over USB once.
+
 **The body's log** is on its page under *Log* (the last 16 KB, refreshed every 3 s; also `/api/log`), so the
 serial cable is not needed to see what it does.
 
@@ -515,6 +535,21 @@ log and the status bar). It shows the status and lets you set:
 **Screen.** The body sits top left, under the head; short info cards appear to its right. A long
 text takes the whole screen and the body comes back when the card is cleared or expires. The status
 bar along the bottom shows Wi-Fi, the Pi link and its round trip, privacy and the frame rate.
+
+**The body's menu.** Tap **≡ Menu** at the bottom right, or long-press anywhere on the status bar. It
+takes the whole screen and closes with **Close**, or by itself after a minute untouched:
+
+- **Status** (left), like the head's status screen: board, firmware and its slot, uptime and why it last
+  started, frame rate and free memory; Wi-Fi with its signal, the Pi link and its round trip, the head
+  (once it asks for the radar); the radar (rate, good and bad frames, frames sent to the head); the voice
+  link.
+- **Radar plot**: the people the radar sees right now, from above, in the sensor's own view (rings every
+  metre, up to 6 m).
+- **Controls**: speaker **Volume** and **Brightness** sliders, **Speaker mute** and **Privacy (mic off)**
+  switches, and **Calibrate radar at 1 m / 1.5 m** (needs the Pi). The volume is shared with the Pi: the
+  last change wins, from the menu or from the Pi, and the control panel shows the body's current volume
+  and mute. Mute is the body's own switch: speech still arrives and is dropped. Changes are saved on the
+  body.
 
 **Keycaps.**
 

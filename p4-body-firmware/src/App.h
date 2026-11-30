@@ -12,6 +12,8 @@
 //   button task    keycap events     -> _input queue
 //   httpd task     settings changes  -> _pending (mutex)
 //                  /api/status       <- _snap (mutex)
+//                  firmware upload   -> _ota_state/_ota_got/_ota_total (atomics)
+//   LVGL task      menu controls     -> MenuView (under the LVGL lock), taken in render()
 #pragma once
 
 #include <freertos/FreeRTOS.h>
@@ -27,6 +29,8 @@
 #include "BodyView.h"
 #include "CardModel.h"
 #include "CardView.h"
+#include "MenuView.h"
+#include "OtaView.h"
 #include "PiLink.h"
 #include "RadarBridge.h"
 #include "Protocol.h"
@@ -91,6 +95,11 @@ private:
     void render(uint32_t now);
     bool handlePromptTap(int32_t x, int32_t y, uint32_t now);
     void openMenu(uint32_t now);
+    void fillMenu(MenuInfo& m, uint32_t now);
+    void applyMenu(const MenuChanges& c, uint32_t now);
+    void setPrivacy(bool on, uint32_t now);
+    void pollOta(uint32_t now);
+    void savePending(uint32_t now);
     void updateLeds();
     void updateSnapshot(uint32_t now);
     body::LinkState linkState() const;
@@ -112,6 +121,7 @@ private:
     static size_t webStatus(char* buf, size_t cap);                 // httpd task
     static void webGetSettings(body_settings_t* out);
     static void webSettingsChanged(const body_settings_t* s);
+    static void webOtaProgress(int state, size_t got, size_t total);
     void postInput(const InputEvent& ev);
 
     // Devices and subsystems
@@ -124,6 +134,8 @@ private:
     BodyView _body_view;
     CardView _card_view;
     StatusOverlay _overlay;
+    MenuView _menu;      // on the top layer: survives a figure rebuild
+    OtaView _ota_view;   // on the top layer, above the menu
     lv_display_t* _disp = nullptr;
     bool _display_ok    = false;
     bool _net_ok        = false;
@@ -156,6 +168,19 @@ private:
 
     // Body state
     bool _privacy = false;
+    bool _audio_ok = false;          // the speaker works: volume and mute go into body_state
+    bool _muted   = false;           // speaker mute, the body's own switch (saved)
+    bool _menu_open = false;         // wanted; render() shows or hides the view
+    uint32_t _menu_used_ms = 0;      // last opened or touched: closes after MENU_IDLE_CLOSE_MS
+    uint32_t _volume_save_ms = 0;    // a volume set on the menu is saved then (0 = nothing to save)
+    uint32_t _settings_save_ms = 0;  // the same for the brightness
+
+    // Firmware upload, reported by the httpd task (WEB_OTA_*; -1 = none).
+    std::atomic<int> _ota_state{-1};
+    std::atomic<uint32_t> _ota_got{0};
+    std::atomic<uint32_t> _ota_total{0};
+    int _ota_seen = -1;              // the state the app last acted on
+    uint32_t _ota_failed_ms = 0;
     proto::DisplayCard _card_content;
     bool _card_dirty = false;                  // card shown or hidden since the last frame
     bool _card_full  = false;                  // the shown card needed the whole screen (prompts always do)

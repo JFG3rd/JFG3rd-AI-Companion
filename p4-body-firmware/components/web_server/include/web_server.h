@@ -26,7 +26,14 @@ typedef struct {
     /* Firmware upload (POST /api/ota) needs this in the X-OTA-Password header;
      * NULL or "" turns the upload off. */
     const char *ota_password;
+    /* Firmware upload progress, for the screen: RECEIVING with the bytes so far
+     * (at the start and every few percent), then DONE (restarting) or FAILED
+     * (the running firmware stays). Runs in the httpd task; must not block.
+     * May be NULL. */
+    void (*ota_progress)(int state, size_t got, size_t total);
 } web_callbacks_t;
+
+enum { WEB_OTA_RECEIVING = 0, WEB_OTA_DONE = 1, WEB_OTA_FAILED = 2 };
 
 esp_err_t web_server_start(const web_callbacks_t *callbacks);
 

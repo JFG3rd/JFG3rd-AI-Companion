@@ -423,6 +423,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `card_id` | Id of the card on screen, if it has one |
 | `figure`, `scale` | The body's figure and figure size (`body_style`); the Pi remembers face and body sizes per figure |
 | `privacy` | Privacy mode (Key 2); also reported as an event, see `privacy` |
+| `volume`, `muted` | Speaker volume 0–100 and the body's speaker mute. The volume is shared: the last change wins, whether it came from the Pi (audio link `volume`) or the body's menu. The mute is the body's own switch; while on, speech still arrives and is dropped. Left out when the body has no speaker |
 | `fps`, `free_heap`, `free_psram`, `uptime_ms` | Rendering and memory health |
 | `net`, `wifi_rssi`, `ip` | `wifi`, `eth` or `ap` (own setup network) |
 | `touches` | Touch events since boot |
@@ -430,7 +431,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 
 ```json
 {"v":1,"type":"body_state","seq":12,"t_ms":15010,"screen":"body","emotion":"neutral","privacy":false,
- "fps":58.5,"free_heap":245120,"free_psram":30112000,"uptime_ms":15010,"net":"wifi","wifi_rssi":-48,
+ "volume":70,"muted":false,"fps":58.5,"free_heap":245120,"free_psram":30112000,"uptime_ms":15010,"net":"wifi","wifi_rssi":-48,
  "ip":"192.0.2.47","touches":3,"link":{"ws_connects":1,"rtt_ms":6.2,"tx_dropped":0,"rx_dropped":0}}
 ```
 

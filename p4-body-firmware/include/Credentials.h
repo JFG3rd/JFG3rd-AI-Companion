@@ -11,3 +11,7 @@
 #ifndef OTA_PASSWORD
 #define OTA_PASSWORD ""  // an older secrets.h: firmware upload off
 #endif
+
+#ifndef WIFI_STATIC_IPS
+#define WIFI_STATIC_IPS  // an older secrets.h: every network keeps its own addressing
+#endif

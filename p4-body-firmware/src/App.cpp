@@ -50,6 +50,50 @@ void formatIp(uint32_t ip, char* out, size_t cap)
                   static_cast<unsigned>(ip & 0xFF));
 }
 
+// "a.b.c.d" -> host order; false for anything else.
+bool parseIp(const char* text, uint32_t* out)
+{
+    unsigned a, b, c, d;
+    char extra;
+    if (!text || std::sscanf(text, "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4 || a > 255 || b > 255 ||
+        c > 255 || d > 255) {
+        return false;
+    }
+    *out = (a << 24) | (b << 16) | (c << 8) | d;
+    return true;
+}
+
+// Fixed addresses per Wi-Fi network from secrets.h (WIFI_STATIC_IPS); the null entry ends the list.
+struct StaticIp {
+    const char* ssid;
+    const char* ip;
+    const char* gateway;
+    const char* netmask;
+    const char* dns;
+};
+constexpr StaticIp kStaticIps[] = {WIFI_STATIC_IPS{nullptr, nullptr, nullptr, nullptr, nullptr}};
+
+// Hands them to net_mgr before it joins; an invalid entry is skipped with a warning (DHCP stays).
+void presetStaticIps()
+{
+    for (const StaticIp& s : kStaticIps) {
+        if (!s.ssid) {
+            break;
+        }
+        net_ip_cfg_t cfg = {};
+        cfg.use_static = s.ip && s.ip[0];
+        if (cfg.use_static &&
+            (!parseIp(s.ip, &cfg.ip) || !parseIp(s.gateway, &cfg.gateway) || !parseIp(s.netmask, &cfg.netmask) ||
+             (s.dns && s.dns[0] && !parseIp(s.dns, &cfg.dns)))) {
+            ESP_LOGW(TAG, "secrets.h: invalid address for '%s', skipped", s.ssid);
+            continue;
+        }
+        if (net_mgr_preset_network_ip(s.ssid, &cfg) != ESP_OK) {
+            ESP_LOGW(TAG, "secrets.h: addressing for '%s' rejected", s.ssid);
+        }
+    }
+}
+
 }  // namespace
 
 App& App::instance()
@@ -145,6 +189,10 @@ void App::initSettings()
     defaults.show_status = config::DEFAULT_SHOW_STATUS;
     settings_mgr_load(&_settings, &defaults);
     _privacy = settings_mgr_load_privacy();
+    uint8_t muted = 0;
+    if (settings_mgr_load_blob("mute", &muted, sizeof(muted))) {
+        _muted = muted != 0;
+    }
     uint32_t skin = 0;
     if (settings_mgr_load_skin(&skin)) {
         _skin = skin;  // applied when the UI is built
@@ -193,6 +241,10 @@ void App::initDisplay()
 
     lvgl_port_lock(0);
     buildUi();
+    const int32_t w = lv_display_get_horizontal_resolution(_disp);
+    const int32_t h = lv_display_get_vertical_resolution(_disp);
+    _menu.create(lv_layer_top(), w, h, config::MENU_RADAR_RANGE_MM);
+    _ota_view.create(lv_layer_top(), w, h);  // created last: drawn above the menu
     lvgl_port_unlock();
 }
 
@@ -258,17 +310,20 @@ void App::initNetwork()
     _link.setTarget(_settings.pi_host, _settings.pi_port);
     uint8_t volume = 70;
     settings_mgr_load_blob("vol", &volume, sizeof(volume));  // the speaker volume the Pi set last
-    if (_audio.begin(_device_id, volume)) {
+    _audio_ok = _audio.begin(_device_id, volume);
+    if (_audio_ok) {
         _audio.setTarget(_settings.pi_host, _settings.pi_port);
         _audio.setPrivacy(_privacy);
+        _audio.setMuted(_muted);
     }
 
+    presetStaticIps();
     _net_ok = net_mgr_init() == ESP_OK;
     if (!_net_ok) {
         ESP_LOGW(TAG, "Wi-Fi unavailable; continuing without network");
         return;
     }
-    const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged, OTA_PASSWORD};
+    const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress};
     web_server_start(&cb);
     ESP_LOGI(TAG, "device console: http://%s.local/", net_mgr_get_mdns_host());
 }
@@ -287,11 +342,18 @@ void App::taskEntry(void* arg)
 void App::tick(uint32_t now)
 {
     applyPendingSettings();
+    pollOta(now);
     if (_net_rate.due(now)) {
         pollNetwork(now);
     }
     pollLink(now);
     pollInput(now);
+    savePending(now);
+    if (_menu_open && now - _menu_used_ms >= config::MENU_IDLE_CLOSE_MS) {
+        _menu_open = false;
+        ESP_LOGI(TAG, "menu closed (untouched for %lu s)",
+                 static_cast<unsigned long>(config::MENU_IDLE_CLOSE_MS / 1000));
+    }
 
     if (_card.expire(now)) {
         ESP_LOGI(TAG, "card expired");
@@ -581,6 +643,9 @@ void App::pollInput(uint32_t now)
     InputEvent ev;
     while (xQueueReceive(_input, &ev, 0) == pdTRUE) {
         if (ev.kind == InputEvent::Kind::Touch) {
+            if (_menu_open || _ota_state.load() >= 0) {
+                continue;  // the menu's own controls handle it (swipes still bubble up to the screen)
+            }
             ++_touches;
             const body::Pose& pose = _model.pose();
             const auto gesture     = static_cast<proto::TouchGesture>(ev.a);
@@ -605,68 +670,213 @@ void App::pollInput(uint32_t now)
 
         const auto key    = static_cast<proto::ButtonKey>(ev.a);
         const auto action = static_cast<proto::ButtonAction>(ev.b);
-        if (key == proto::ButtonKey::Privacy && action == proto::ButtonAction::Click) {
-            // The body owns the privacy state; it works (and shows red) without the Pi.
-            _privacy = !_privacy;
-            ESP_LOGI(TAG, "privacy %s", _privacy ? "ON" : "off");
-            updateLeds();
-            // One NVS write per key press, from the app task (never the button task).
-            settings_mgr_save_privacy(_privacy);
-            _audio.setPrivacy(_privacy);  // the mic stays off while privacy is on
-        } else {
-            ESP_LOGI(TAG, "key %s %s", key == proto::ButtonKey::Talk ? "talk" : "privacy",
-                     action == proto::ButtonAction::Click ? "click" : "long_press");
-        }
+        ESP_LOGI(TAG, "key %s %s", key == proto::ButtonKey::Talk ? "talk" : "privacy",
+                 action == proto::ButtonAction::Click ? "click" : "long_press");
         if (_session) {
             transmit(proto::encodeButton(_tx, sizeof(_tx), key, action, ++_seq, now));
-            if (key == proto::ButtonKey::Privacy && action == proto::ButtonAction::Click) {
-                transmit(proto::encodePrivacy(_tx, sizeof(_tx), _privacy, ++_seq, now));
-            }
+        }
+        if (key == proto::ButtonKey::Privacy && action == proto::ButtonAction::Click) {
+            setPrivacy(!_privacy, now);
         }
     }
 }
 
-// The body's own menu: a local prompt (no Pi needed to open it). Its actions go
-// to the Pi as card_action with card id "body-menu", except Close.
+// The body owns the privacy state; it works (and shows red) without the Pi.
+// From the Privacy key or the menu's switch.
+void App::setPrivacy(bool on, uint32_t now)
+{
+    if (on == _privacy) {
+        return;
+    }
+    _privacy = on;
+    ESP_LOGI(TAG, "privacy %s", _privacy ? "ON" : "off");
+    updateLeds();
+    // One NVS write per change, from the app task (never the button or LVGL task).
+    settings_mgr_save_privacy(_privacy);
+    _audio.setPrivacy(_privacy);  // the mic stays off while privacy is on
+    if (_session) {
+        transmit(proto::encodePrivacy(_tx, sizeof(_tx), _privacy, ++_seq, now));
+    }
+}
+
+// The body's own menu (MenuView): status, radar plot and controls; no Pi needed
+// to open it. The radar calibration goes to the Pi as card_action with card id
+// "body-menu" (the distance in cm in the action id); the Pi answers with its
+// own prompt cards.
 namespace {
 constexpr const char* kMenuCardId = "body-menu";
-constexpr uint32_t kMenuTtlS      = 30;
+
+void formatUptime(uint32_t ms, char* out, size_t cap)
+{
+    const uint32_t min = ms / 60000;
+    if (min < 60) {
+        std::snprintf(out, cap, "%lu min", static_cast<unsigned long>(min));
+    } else if (min < 48 * 60) {
+        std::snprintf(out, cap, "%lu h %lu min", static_cast<unsigned long>(min / 60),
+                      static_cast<unsigned long>(min % 60));
+    } else {
+        std::snprintf(out, cap, "%lu days %lu h", static_cast<unsigned long>(min / 1440),
+                      static_cast<unsigned long>(min / 60 % 24));
+    }
+}
 }  // namespace
 
 void App::openMenu(uint32_t now)
 {
-    proto::DisplayCard m;
-    m.kind = proto::CardKind::Prompt;
-    std::snprintf(m.id, sizeof(m.id), "%s", kMenuCardId);
-    std::snprintf(m.title, sizeof(m.title), "%s", "Menu");
-    int n = 0;
-    if (_session) {
-        std::snprintf(m.text, sizeof(m.text), "%s",
-                      "Radar calibration: you stand at a few spots in front of the robot while it measures. "
-                      "Mark a spot straight in front of the face, 1 m away (1.5 m if the room allows), "
-                      "with room to step to each side.");
-        // The distance travels in the action id (cm), read by the Pi.
-        std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "radar_cal_start_100");
-        std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Calibrate at 1 m");
-        ++n;
-        std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "radar_cal_start_150");
-        std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Calibrate at 1.5 m");
-        ++n;
-    } else {
-        std::snprintf(m.text, sizeof(m.text), "%s",
-                      "Not connected to the Pi. The radar calibration needs the Pi; set its address in the "
-                      "body's web console.");
-    }
-    std::snprintf(m.actions[n].id, sizeof(m.actions[n].id), "%s", "close");
-    std::snprintf(m.actions[n].label, sizeof(m.actions[n].label), "%s", "Close");
-    m.action_count  = static_cast<uint8_t>(n + 1);
-    m.ttl_s         = kMenuTtlS;
-    _card_content   = m;
-    _pressed_button = -1;
-    _card.show(m.id, m.ttl_s, now);
-    _card_full  = true;
-    _card_dirty = true;
+    _menu_open    = true;
+    _menu_used_ms = now;
     ESP_LOGI(TAG, "menu opened");
+}
+
+// App task, inside render() (LVGL lock held): quick copies only.
+void App::fillMenu(MenuInfo& m, uint32_t now)
+{
+    std::snprintf(m.device, sizeof(m.device), "%s, firmware %s (%s, built %s)", _board_name,
+                  config::FIRMWARE_VERSION, esp_ota_get_running_partition()->label, __DATE__);
+    char up[24];
+    formatUptime(now, up, sizeof(up));
+    std::snprintf(m.uptime, sizeof(m.uptime), "Up %s; started after: %s", up, _reset_reason);
+    std::snprintf(m.health, sizeof(m.health), "%.0f fps, %lu KB RAM, %lu MB PSRAM free", static_cast<double>(_fps),
+                  static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                  static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / (1024 * 1024)));
+
+    const bool sta = _link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected;
+    if (sta) {
+        std::snprintf(m.network, sizeof(m.network), "%s, %ld dBm", _net_line, static_cast<long>(_link.rssi()));
+    } else {
+        std::snprintf(m.network, sizeof(m.network), "%s", _net_line[0] ? _net_line : "Wi-Fi off");
+    }
+    char host[64];
+    {
+        std::lock_guard<std::mutex> lock(_settings_mutex);
+        std::snprintf(host, sizeof(host), "%s", _settings.pi_host);
+        m.brightness = _settings.brightness;
+    }
+    if (!host[0]) {
+        std::snprintf(m.pi, sizeof(m.pi), "Pi: no address set (web console)");
+    } else if (_session) {
+        std::snprintf(m.pi, sizeof(m.pi), "Pi %s: connected, %ld ms", host, static_cast<long>(_rtt_ms));
+    } else {
+        std::snprintf(m.pi, sizeof(m.pi), "Pi %s: not connected", host);
+    }
+
+    const RadarBridgeStatus rs = _radar.status();
+    if (rs.head_subscribed) {
+        std::snprintf(m.head, sizeof(m.head), "Head %s at %s", rs.head_id, rs.head_ip);
+    } else {
+        std::snprintf(m.head, sizeof(m.head), "Head: not seen (it asks for the radar)");
+    }
+    std::snprintf(m.radar, sizeof(m.radar), "%s, %.1f Hz, %lu good / %lu bad frames, %lu sent to the head%s",
+                  ld2450::toString(rs.status), static_cast<double>(rs.frame_rate_hz),
+                  static_cast<unsigned long>(rs.stats.valid_frames),
+                  static_cast<unsigned long>(rs.stats.invalid_frames), static_cast<unsigned long>(rs.sent),
+                  rs.paused ? " (paused)" : "");
+    m.frame      = rs.frame;
+    m.radar_live = rs.status == ld2450::RadarStatus::Ok;
+
+    const AudioLinkStatus as = _audio.status();
+    if (!_audio_ok) {
+        std::snprintf(m.audio, sizeof(m.audio), "No speaker (the codec did not start)");
+    } else {
+        std::snprintf(m.audio, sizeof(m.audio), "Voice link %s%s%s",
+                      as.connected ? "connected" : as.paused ? "paused" : "not connected",
+                      as.playing ? ", speaking" : "", as.muted ? ", muted" : "");
+    }
+    m.volume  = as.volume;
+    m.muted   = _muted;
+    m.privacy = _privacy;
+    m.session = _session;
+}
+
+// App task, after render() released the LVGL lock.
+void App::applyMenu(const MenuChanges& c, uint32_t now)
+{
+    if (c.touched) {
+        _menu_used_ms = now;
+    }
+    if (c.volume >= 0 && _audio_ok) {
+        _audio.setVolume(static_cast<uint8_t>(c.volume));  // live while the slider moves
+        _volume_save_ms = now + config::MENU_SAVE_DELAY_MS;
+    }
+    if (c.brightness >= 0) {
+        if (_display_ok) {
+            bsp_display_brightness_set(c.brightness);
+        }
+        std::lock_guard<std::mutex> lock(_settings_mutex);
+        _settings.brightness = static_cast<uint8_t>(c.brightness);
+        _settings_save_ms    = now + config::MENU_SAVE_DELAY_MS;
+    }
+    if (c.muted >= 0 && (c.muted != 0) != _muted) {
+        _muted = c.muted != 0;
+        _audio.setMuted(_muted);
+        const uint8_t v = _muted ? 1 : 0;
+        settings_mgr_save_blob("mute", &v, sizeof(v));
+        ESP_LOGI(TAG, "speaker %s", _muted ? "muted" : "on");
+    }
+    if (c.privacy >= 0) {
+        setPrivacy(c.privacy != 0, now);
+    }
+    if (c.calibrate_cm != 0 && _session) {
+        char action[24];
+        std::snprintf(action, sizeof(action), "radar_cal_start_%d", c.calibrate_cm);
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), kMenuCardId, action, ++_seq, now));
+        _menu_open = false;  // the Pi's calibration prompts take the screen
+        ESP_LOGI(TAG, "menu: %s", action);
+    }
+    if (c.close) {
+        _menu_open = false;
+        ESP_LOGI(TAG, "menu closed");
+    }
+}
+
+// Saves what the menu's sliders set, once they have been still for a moment.
+void App::savePending(uint32_t now)
+{
+    if (_volume_save_ms != 0 && static_cast<int32_t>(now - _volume_save_ms) >= 0) {
+        _volume_save_ms = 0;
+        const uint8_t vol = _audio.status().volume;
+        settings_mgr_save_blob("vol", &vol, sizeof(vol));
+        ESP_LOGI(TAG, "volume %u %% (set on the body)", vol);
+    }
+    if (_settings_save_ms != 0 && static_cast<int32_t>(now - _settings_save_ms) >= 0) {
+        _settings_save_ms = 0;
+        body_settings_t s;
+        {
+            std::lock_guard<std::mutex> lock(_settings_mutex);
+            s = _settings;
+        }
+        settings_mgr_save(&s);
+        ESP_LOGI(TAG, "brightness %u %% (set on the body)", s.brightness);
+    }
+}
+
+// A firmware upload (httpd task) pauses the audio link and the radar forwarding,
+// so the Wi-Fi link to the C6 carries only the image; a failure brings them back.
+void App::pollOta(uint32_t now)
+{
+    int state = _ota_state.load();
+    if (state == WEB_OTA_FAILED && _ota_seen == WEB_OTA_FAILED && now - _ota_failed_ms >= config::OTA_FAILED_SHOW_MS) {
+        int expected = WEB_OTA_FAILED;
+        _ota_state.compare_exchange_strong(expected, -1);  // unless a new upload started meanwhile
+        state = _ota_state.load();
+    }
+    if (state == _ota_seen) {
+        return;
+    }
+    _ota_seen = state;
+    const bool busy = state == WEB_OTA_RECEIVING || state == WEB_OTA_DONE;
+    _radar.setPaused(busy);
+    _audio.setPaused(busy);
+    if (busy) {
+        _menu_open = false;
+    }
+    if (state == WEB_OTA_FAILED) {
+        _ota_failed_ms = now;
+    }
+    ESP_LOGI(TAG, "firmware upload: %s", state == WEB_OTA_RECEIVING ? "receiving (audio and radar paused)"
+                                         : state == WEB_OTA_DONE    ? "done"
+                                         : state == WEB_OTA_FAILED  ? "failed (audio and radar resume)"
+                                                                    : "notice closed");
 }
 
 bool App::handlePromptTap(int32_t x, int32_t y, uint32_t now)
@@ -680,22 +890,12 @@ bool App::handlePromptTap(int32_t x, int32_t y, uint32_t now)
         return false;
     }
     const char* action = _card_content.actions[i].id;
-    const bool menu    = std::strcmp(_card_content.id, kMenuCardId) == 0;
     ESP_LOGI(TAG, "prompt '%s': %s", _card_content.id, action);
-    if (menu && std::strcmp(action, "close") == 0) {
-        _card.clear(nullptr);
-        _card_dirty = true;
-        return true;
-    }
     if (_session) {
         transmit(proto::encodeCardAction(_tx, sizeof(_tx), _card_content.id, action, ++_seq, now));
     }
-    if (menu) {
-        _card.clear(nullptr);  // the Pi answers with its own prompt
-    } else {
-        _pressed_button = i;   // shown until the Pi's next card replaces this one
-    }
-    _card_dirty = true;
+    _pressed_button = i;  // shown until the Pi's next card replaces this one
+    _card_dirty     = true;
     return true;
 }
 
@@ -716,6 +916,37 @@ void App::render(uint32_t now)
         _background_dirty = false;
         lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(_background), 0);
     }
+
+    // A firmware upload covers everything; the body stops moving underneath.
+    const int ota = _ota_state.load();
+    _ota_view.show(ota == WEB_OTA_RECEIVING ? OtaView::State::Receiving
+                   : ota == WEB_OTA_DONE    ? OtaView::State::Done
+                   : ota == WEB_OTA_FAILED  ? OtaView::State::Failed
+                                            : OtaView::State::Hidden,
+                   _ota_got.load(), _ota_total.load());
+    const bool status_due = _status_rate.due(now);
+    MenuChanges menu_changes;
+    if (_menu_open != _menu.open()) {
+        _menu.setOpen(_menu_open);
+        if (_menu_open) {
+            MenuInfo mi;
+            fillMenu(mi, now);
+            _menu.update(mi);  // filled before it shows: no frame of empty text
+        }
+    } else if (_menu_open) {
+        menu_changes = _menu.take();
+        if (status_due) {
+            MenuInfo mi;
+            fillMenu(mi, now);
+            _menu.update(mi);
+        }
+    }
+    if (ota >= 0 || _menu_open) {
+        // Covered: no animation underneath (the menu and the notice are opaque).
+        lvgl_port_unlock();
+        applyMenu(menu_changes, now);
+        return;
+    }
     _body_view.update(_model.pose());
     if (_card_dirty) {
         _card_dirty = false;
@@ -732,7 +963,7 @@ void App::render(uint32_t now)
             _card_view.hide();
         }
     }
-    if (_status_rate.due(now)) {
+    if (status_due) {
         StatusInfo s;
         s.link = _link_state;
         std::snprintf(s.net_line, sizeof(s.net_line), "%s", _net_line);
@@ -747,6 +978,7 @@ void App::render(uint32_t now)
         _overlay.update(s);
     }
     lvgl_port_unlock();
+    applyMenu(menu_changes, now);
 }
 
 void App::updateSnapshot(uint32_t now)
@@ -831,6 +1063,10 @@ void App::sendBodyState(uint32_t now)
     r.reset_reason     = _reset_reason;
     r.figure           = static_cast<int8_t>(_look.figure);  // the Pi remembers sizes per figure
     r.scale_pct        = _look.scale_pct;
+    if (_audio_ok) {
+        r.volume = static_cast<int8_t>(_audio.status().volume);  // the last change wins, the Pi's or the menu's
+        r.muted  = _muted;
+    }
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 
@@ -987,6 +1223,7 @@ size_t App::webStatus(char* buf, size_t cap)
     audio["playing"]   = as.playing;
     audio["capturing"] = as.capturing;
     audio["volume"]    = as.volume;
+    audio["muted"]     = as.muted;
     audio["frames_in"] = as.frames_in;
     audio["underruns"] = as.underruns;
     if (app._net_ok) {
@@ -1004,6 +1241,14 @@ void App::webGetSettings(body_settings_t* out)
     std::lock_guard<std::mutex> lock(app._settings_mutex);
     // A saved-but-not-yet-applied change wins, so a quick second edit builds on it.
     *out = app._pending_valid ? app._pending : app._settings;
+}
+
+void App::webOtaProgress(int state, size_t got, size_t total)
+{
+    App& app = instance();
+    app._ota_got.store(static_cast<uint32_t>(got));
+    app._ota_total.store(static_cast<uint32_t>(total));
+    app._ota_state.store(state);
 }
 
 void App::webSettingsChanged(const body_settings_t* s)

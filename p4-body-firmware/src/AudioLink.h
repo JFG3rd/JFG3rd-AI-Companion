@@ -25,6 +25,8 @@ struct AudioLinkStatus {
     bool playing       = false;
     bool capturing     = false;
     uint8_t volume     = 70;
+    bool muted         = false;
+    bool paused        = false;  // link closed for a firmware upload
     uint32_t frames_in = 0;   // speech frames received
     uint32_t underruns = 0;
     uint32_t overruns  = 0;
@@ -42,6 +44,12 @@ public:
     AudioLinkStatus status() const;
     // A volume change the Pi asked for, to save (0xFF = none).
     uint8_t takeVolumeChange() { return _volume_changed.exchange(0xFF); }
+    // A volume set on the body itself (its menu), 0..100; the app saves it.
+    void setVolume(uint8_t volume);
+    // Speaker mute, the body's own switch: speech still arrives and is dropped, the amplifier stays off.
+    void setMuted(bool on) { _muted.store(on); }
+    // While paused (a firmware upload) the link is closed, so the Wi-Fi link carries only the upload.
+    void setPaused(bool on) { _paused.store(on); }
 
 private:
     static void playbackEntry(void* arg);
@@ -60,6 +68,8 @@ private:
     esp_websocket_client_handle_t _client = nullptr;
     std::atomic<bool> _net_up{false};
     std::atomic<bool> _privacy{false};
+    std::atomic<bool> _muted{false};
+    std::atomic<bool> _paused{false};
     std::atomic<bool> _connected{false};
     std::atomic<bool> _dropped{false};  // set by the client task; the link task rebuilds the client
     std::atomic<bool> _capture{false};

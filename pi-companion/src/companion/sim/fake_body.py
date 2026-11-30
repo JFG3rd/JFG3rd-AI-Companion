@@ -175,6 +175,8 @@ class FakeBody(FakeDevice):
             emotion=self.emotion,
             card_id=self.card.get("id") if self.card else None,
             privacy=self.privacy,
+            volume=70,
+            muted=False,
             fps=60,
             free_heap=250000,
             free_psram=30000000,

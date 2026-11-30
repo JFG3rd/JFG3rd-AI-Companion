@@ -119,6 +119,8 @@ class BodyState(DeviceState):
             "net": s.get("net"),
             "ip": s.get("ip"),
             "privacy": self.privacy,
+            "volume": s.get("volume"),  # shared with the Pi's `volume`: the last change wins
+            "muted": s.get("muted"),  # the body's own speaker switch
             "touches": self.touches,
             "last_touch": f"{touch.get('gesture')} {touch.get('region')}" if touch else None,
             "last_button": f"{button.get('key')} {button.get('action')}" if button else None,

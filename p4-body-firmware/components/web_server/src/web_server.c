@@ -605,6 +605,11 @@ static esp_err_t reboot_post(httpd_req_t *req)
 static bool s_ota_busy;
 static int64_t s_ota_fail_us;
 
+static void ota_progress(int state, size_t got, size_t total)
+{
+    if (s_cb.ota_progress) s_cb.ota_progress(state, got, total);
+}
+
 static bool same_secret(const char *a, const char *b)
 {
     /* Length leaks, contents do not. */
@@ -662,7 +667,8 @@ static esp_err_t ota_post(httpd_req_t *req)
         return ota_reply(req, "500 Internal Server Error", esp_err_to_name(err));
     }
     ESP_LOGW(TAG, "OTA: receiving %u bytes into %s", (unsigned)total, slot->label);
-    size_t got = 0;
+    ota_progress(WEB_OTA_RECEIVING, 0, total);
+    size_t got = 0, reported = 0;
     int timeouts = 0;
     while (got < total) {
         const size_t want_n = total - got < OTA_CHUNK ? total - got : OTA_CHUNK;
@@ -676,12 +682,17 @@ static esp_err_t ota_post(httpd_req_t *req)
         err = esp_ota_write(ota, buf, (size_t)n);
         if (err != ESP_OK) break;
         got += (size_t)n;
+        if (got - reported >= total / 100) {  /* about once per percent */
+            reported = got;
+            ota_progress(WEB_OTA_RECEIVING, got, total);
+        }
     }
     free(buf);
     if (err != ESP_OK) {
         esp_ota_abort(ota);
         s_ota_busy = false;
         ESP_LOGE(TAG, "OTA: failed after %u bytes: %s", (unsigned)got, esp_err_to_name(err));
+        ota_progress(WEB_OTA_FAILED, got, total);
         return ota_reply(req, "500 Internal Server Error", "Upload broke off; the running firmware stays.");
     }
     err = esp_ota_end(ota);
@@ -689,11 +700,13 @@ static esp_err_t ota_post(httpd_req_t *req)
     if (err != ESP_OK) {
         s_ota_busy = false;
         ESP_LOGE(TAG, "OTA: image refused: %s", esp_err_to_name(err));
+        ota_progress(WEB_OTA_FAILED, got, total);
         return ota_reply(req, "400 Bad Request",
                          err == ESP_ERR_OTA_VALIDATE_FAILED ? "Not a valid image for this board; nothing changed."
                                                             : esp_err_to_name(err));
     }
     ESP_LOGW(TAG, "OTA: %u bytes written to %s; restarting", (unsigned)got, slot->label);
+    ota_progress(WEB_OTA_DONE, got, total);
     esp_err_t r = ota_reply(req, "200 OK", "Firmware accepted. The body restarts now and is back in about 15 s.");
     if (!s_reboot_timer) {
         const esp_timer_create_args_t targs = { .callback = reboot_timer_cb, .name = "web_reboot" };

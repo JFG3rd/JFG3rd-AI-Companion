@@ -118,6 +118,16 @@
       "minimum": 70,
       "maximum": 110,
       "description": "the figure's size in % (body_style scale)"
+    },
+    "volume": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "speaker volume in %, as last set from the Pi (audio link) or on the body's menu"
+    },
+    "muted": {
+      "type": "boolean",
+      "description": "the body's speaker mute (its own switch); speech is dropped while on"
     }
   }
 }

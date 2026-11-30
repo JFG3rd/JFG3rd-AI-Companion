@@ -58,6 +58,13 @@ constexpr float ANGRY_TANTRUM_INTENSITY = 0.85f;  // "angry" at or above this al
 constexpr uint32_t OTA_PROBATION_MS = 90000;
 // The log kept in PSRAM for the device console (/api/log).
 constexpr size_t LOG_RING_BYTES = 16 * 1024;
+// A failed upload's notice stays this long, then the body comes back.
+constexpr uint32_t OTA_FAILED_SHOW_MS = 6000;
+
+// ------------------------------------------------------------------ body menu
+constexpr uint32_t MENU_IDLE_CLOSE_MS   = 60000;   // closes by itself after this long untouched
+constexpr float MENU_RADAR_RANGE_MM     = 6000.0f; // plot range, as on the head's status screen
+constexpr uint32_t MENU_SAVE_DELAY_MS   = 1000;    // a slider is saved this long after it stops moving
 
 // ------------------------------------------------------------------ tasks
 // The LVGL port task runs at priority 4; the app stays below it so rendering

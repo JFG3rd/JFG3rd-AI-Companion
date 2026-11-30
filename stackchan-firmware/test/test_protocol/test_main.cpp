@@ -433,6 +433,8 @@ void test_encode_body_state()
     s.ip          = "192.0.2.47";
     s.touches     = 3;
     s.link.rtt_ms = 6;
+    s.volume      = 60;
+    s.muted       = true;
     TEST_ASSERT_TRUE(encodeBodyState(buf, sizeof(buf), s, 12, 15010) > 0);
     JsonDocument d = reparse(buf);
     TEST_ASSERT_EQUAL_STRING("body_state", d["type"]);
@@ -446,6 +448,8 @@ void test_encode_body_state()
     TEST_ASSERT_EQUAL_INT(-48, d["wifi_rssi"].as<int>());
     TEST_ASSERT_EQUAL_STRING("192.0.2.47", d["ip"]);
     TEST_ASSERT_EQUAL_INT(6, d["link"]["rtt_ms"].as<int>());
+    TEST_ASSERT_EQUAL_INT(60, d["volume"].as<int>());
+    TEST_ASSERT_TRUE(d["muted"].as<bool>());
 }
 
 void test_encode_body_state_minimal()
@@ -463,6 +467,8 @@ void test_encode_body_state_minimal()
     TEST_ASSERT_TRUE(d["ip"].isNull());
     TEST_ASSERT_TRUE(d["wifi_rssi"].isNull());
     TEST_ASSERT_TRUE(d["link"]["rtt_ms"].isNull());
+    TEST_ASSERT_TRUE(d["volume"].isNull());  // no audio: neither volume nor muted
+    TEST_ASSERT_TRUE(d["muted"].isNull());
 
     s.net = BodyNet::Ap;
     encodeBodyState(buf, sizeof(buf), s, 2, 0);

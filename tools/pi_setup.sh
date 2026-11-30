@@ -34,7 +34,8 @@ ENV_FILE="$HOME/.config/companion.env"
 mkdir -p "$HOME/.config/systemd/user"
 if [[ ! -f "$ENV_FILE" ]]; then
   umask 077
-  PASSWORD="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12)"
+  # tr dies of SIGPIPE once head has its 12 characters; with pipefail that would end the script.
+  PASSWORD="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12 || true)"
   echo "COMPANION_WEB__PASSWORD=$PASSWORD" >"$ENV_FILE"
   echo "Control panel password (saved in $ENV_FILE): $PASSWORD"
 fi

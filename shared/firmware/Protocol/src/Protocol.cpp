@@ -827,6 +827,10 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
         doc["figure"] = kFigureNames[s.figure];
         doc["scale"]  = s.scale_pct;
     }
+    if (s.volume >= 0 && s.volume <= 100) {
+        doc["volume"] = s.volume;
+        doc["muted"]  = s.muted;
+    }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];
         if (s.net == BodyNet::Wifi) {

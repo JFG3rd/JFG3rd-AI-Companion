@@ -1,0 +1,94 @@
+// MenuView: the body's own menu, full screen on LVGL's top layer (it survives
+// the screen rebuild after a look change). Left: the body's status, like the
+// head's status screen (device, network, Pi, head, radar, audio). Right: a
+// top-down plot of the radar targets, and the body's controls (speaker volume
+// and mute, privacy, brightness, radar calibration).
+//
+// Every call must hold the LVGL lock. The widgets' own events run in the LVGL
+// task, which holds the lock too: they only record what changed, and the app
+// collects it with take() during its render.
+#pragma once
+
+#include <cstdint>
+
+#include "LD2450Parser.h"
+#include "lvgl.h"
+
+struct MenuInfo {
+    char device[96]      = "";  // board, firmware, slot, build date
+    char network[128]    = "";  // Wi-Fi line and signal
+    char pi[96]          = "";
+    char head[64]        = "";
+    char uptime[64]      = "";  // uptime and why the board last started
+    char health[64]      = "";  // fps and free memory
+    char audio[64]       = "";  // the voice link
+    char radar[128]      = "";  // status, rate, frame counts, forwarding
+    ld2450::Frame frame;        // targets to plot (sensor coordinates)
+    bool radar_live      = false;  // the frame is fresh: plot its targets
+    uint8_t volume       = 70;
+    bool muted           = false;
+    bool privacy         = false;
+    uint8_t brightness   = 100;
+    bool session         = false;  // calibration needs the Pi
+};
+
+// What the user changed since the last take(); -1 = unchanged.
+struct MenuChanges {
+    bool close        = false;
+    int volume        = -1;
+    int brightness    = -1;
+    int muted         = -1;
+    int privacy       = -1;
+    int calibrate_cm  = 0;   // 100 or 150: start the radar calibration at that distance
+    bool touched      = false;  // any interaction (keeps the menu open)
+};
+
+class MenuView {
+public:
+    void create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm);
+    void setOpen(bool open);
+    bool open() const { return _open; }
+    void update(const MenuInfo& m);
+    MenuChanges take();
+
+private:
+    static void onEvent(lv_event_t* e);
+    lv_obj_t* section(lv_obj_t* parent, const char* title);  // returns the column to add lines to
+    lv_obj_t* line(lv_obj_t* parent);
+    lv_obj_t* sliderRow(lv_obj_t* parent, const char* name, int32_t min, int32_t max, lv_obj_t** value);
+    lv_obj_t* switchRow(lv_obj_t* parent, const char* name);
+    lv_obj_t* button(lv_obj_t* parent, const char* text, int32_t w, int32_t h);
+    void buildPlot(lv_obj_t* parent, int32_t w, int32_t h);
+    void updatePlot(const MenuInfo& m);
+
+    bool _open = false;
+    MenuChanges _changes;
+    float _range_mm = 6000.0f;
+
+    lv_obj_t* _root   = nullptr;
+    lv_obj_t* _close  = nullptr;
+    lv_obj_t* _device = nullptr;
+    lv_obj_t* _network = nullptr;
+    lv_obj_t* _pi     = nullptr;
+    lv_obj_t* _head   = nullptr;
+    lv_obj_t* _uptime = nullptr;
+    lv_obj_t* _health = nullptr;
+    lv_obj_t* _audio  = nullptr;
+    lv_obj_t* _radar  = nullptr;
+
+    lv_obj_t* _plot = nullptr;
+    lv_obj_t* _plot_caption = nullptr;
+    lv_obj_t* _targets[ld2450::kMaxTargets] = {};
+    lv_point_precise_t _fov[2][2] = {};  // lv_line keeps a pointer: the points live here
+    int32_t _sensor_x = 0, _sensor_y = 0;
+    float _px_per_mm  = 0.0f;
+
+    lv_obj_t* _volume = nullptr;
+    lv_obj_t* _volume_value = nullptr;
+    lv_obj_t* _brightness = nullptr;
+    lv_obj_t* _brightness_value = nullptr;
+    lv_obj_t* _mute    = nullptr;
+    lv_obj_t* _privacy = nullptr;
+    lv_obj_t* _cal_100 = nullptr;
+    lv_obj_t* _cal_150 = nullptr;
+};

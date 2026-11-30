@@ -62,3 +62,9 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # OTA uploads (the body page, tools/body_ota.sh): a new image is kept only
 # after it reaches Wi-Fi (App), otherwise the bootloader rolls back.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Wi-Fi link to the C6: its receive buffers come from PSRAM. In streaming mode
+# (the C6 firmware's, so the host must match) one buffer grows to whatever the
+# C6 has queued; during a fast firmware upload that allocation failed in
+# internal RAM and the driver asserted (sdio_rx_get_buffer, 2026-11-30).
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y

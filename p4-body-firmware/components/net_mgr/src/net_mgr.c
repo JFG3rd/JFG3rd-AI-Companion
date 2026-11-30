@@ -133,6 +133,14 @@ static wifi_net_t         s_known[NET_MAX_KNOWN];
 static int                s_known_count;
 static int                s_join_idx;       /* which known net we're currently trying   */
 static int                s_pass_fail;      /* known nets exhausted this join pass       */
+
+/* build-time addressing per SSID (net_mgr_preset_network_ip), applied in init */
+typedef struct {
+    char         ssid[NET_SSID_MAX];
+    net_ip_cfg_t ip;
+} ip_preset_t;
+static ip_preset_t        s_presets[NET_MAX_KNOWN];
+static int                s_preset_count;
 static bool               s_provisioning;   /* setup UI active: auto-join paused         */
 
 static void start_setup_ap(void);
@@ -809,6 +817,48 @@ esp_err_t net_mgr_set_network_ip(const char *ssid, const net_ip_cfg_t *ip_cfg)
     return err;
 }
 
+esp_err_t net_mgr_preset_network_ip(const char *ssid, const net_ip_cfg_t *ip_cfg)
+{
+    if (!ssid || !ssid[0] || strlen(ssid) >= NET_SSID_MAX || !ip_cfg) return ESP_ERR_INVALID_ARG;
+    if (ip_cfg->use_static && (ip_cfg->ip == 0 || ip_cfg->netmask == 0))
+        return ESP_ERR_INVALID_ARG;
+    if (s_preset_count >= NET_MAX_KNOWN) return ESP_ERR_NO_MEM;
+    ip_preset_t *p = &s_presets[s_preset_count++];
+    strlcpy(p->ssid, ssid, sizeof(p->ssid));
+    p->ip = *ip_cfg;
+    return ESP_OK;
+}
+
+static bool ip_cfg_equal(const net_ip_cfg_t *a, const net_ip_cfg_t *b)
+{
+    if (a->use_static != b->use_static) return false;
+    if (!a->use_static) return true;   /* DHCP: the address fields don't matter */
+    return a->ip == b->ip && a->netmask == b->netmask &&
+           a->gateway == b->gateway && a->dns == b->dns;
+}
+
+/* Called from init, after load_known() and before the first join. */
+static void apply_presets(void)
+{
+    bool changed = false;
+    for (int p = 0; p < s_preset_count; p++) {
+        int i = 0;
+        while (i < s_known_count &&
+               strncmp(s_known[i].ssid, s_presets[p].ssid, NET_SSID_MAX) != 0) i++;
+        if (i == s_known_count) {
+            ESP_LOGW(TAG, "secrets.h addressing for '%s' ignored: not a saved network",
+                     s_presets[p].ssid);
+            continue;
+        }
+        if (ip_cfg_equal(&s_known[i].ip, &s_presets[p].ip)) continue;
+        s_known[i].ip = s_presets[p].ip;
+        changed = true;
+        ESP_LOGI(TAG, "'%s' addressing set to %s from secrets.h", s_known[i].ssid,
+                 s_presets[p].ip.use_static ? "static" : "DHCP");
+    }
+    if (changed && save_known() != ESP_OK) ESP_LOGW(TAG, "saving the addressing failed");
+}
+
 uint32_t net_mgr_get_sta_ip(void)      { return s_sta_ip.addr ? ntohl(s_sta_ip.addr) : 0; }
 uint32_t net_mgr_get_sta_netmask(void) { return s_sta_netmask.addr ? ntohl(s_sta_netmask.addr) : 0; }
 uint32_t net_mgr_get_sta_gateway(void) { return s_sta_gw.addr ? ntohl(s_sta_gw.addr) : 0; }
@@ -993,6 +1043,7 @@ esp_err_t net_mgr_init(void)
 
     load_mode();
     load_known();   /* blob or one-time legacy migration */
+    apply_presets();
 
     for (int i = 0; i < s_known_count; i++)
         ESP_LOGI(TAG, "known[%d]: '%s' (pw %d chars)",

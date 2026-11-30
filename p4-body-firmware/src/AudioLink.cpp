@@ -36,6 +36,13 @@ bool AudioLink::begin(const char* device_id, uint8_t volume)
     return true;
 }
 
+void AudioLink::setVolume(uint8_t volume)
+{
+    if (volume > 100) volume = 100;
+    _volume.store(volume);
+    audio_io_set_volume(volume);
+}
+
 void AudioLink::setTarget(const char* host, uint16_t port)
 {
     xSemaphoreTake(_lock, portMAX_DELAY);
@@ -54,6 +61,8 @@ AudioLinkStatus AudioLink::status() const
     s.playing   = _playing.load();
     s.capturing = _capture.load() && !_privacy.load();
     s.volume    = _volume.load();
+    s.muted     = _muted.load();
+    s.paused    = _paused.load();
     s.frames_in = _frames_in.load();
     if (_jb) {
         s.underruns = _jb->underruns();
@@ -77,7 +86,15 @@ void AudioLink::playbackLoop()
         const bool sound = _jb->pop(frame, audio::kFrameSamples);
         xSemaphoreGive(_lock);
         _playing.store(sound);
-        if (sound) {
+        if (sound && _muted.load()) {
+            // Muted: play out silence at the same pace, with the amplifier off.
+            if (amp) {
+                audio_io_amp(false);
+                amp = false;
+            }
+            std::memset(frame, 0, sizeof(frame));
+            audio_io_play(frame, audio::kFrameSamples, pdMS_TO_TICKS(100));
+        } else if (sound) {
             if (!amp) {
                 audio_io_amp(true);
                 amp = true;
@@ -111,7 +128,7 @@ void AudioLink::linkLoop()
         const bool have_target = _host[0] != '\0' && _port != 0;
         xSemaphoreGive(_lock);
 
-        const bool want = have_target && _net_up.load();
+        const bool want = have_target && _net_up.load() && !_paused.load();
         const TickType_t now = xTaskGetTickCount();
         const bool hung = _client && !_connected.load() && now - started > kConnectWait;
         if (_client && (changed || !want || _dropped.load() || hung)) {

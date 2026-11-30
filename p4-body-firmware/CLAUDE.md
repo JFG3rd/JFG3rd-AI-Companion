@@ -70,7 +70,10 @@ python3 tools/list_p4_ports.py                                # which USB port i
 13. **Panel has no hardware `swap_xy`**: portrait is LVGL software rotation (`sw_rotate`); LVGL rotates
     touch coordinates itself. The fps cost is measured at bring-up.
 14. **ESP-Hosted versions must match**: the C6 runs slave 2.12.9; keep `esp_hosted` at 2.12.9 in
-    `src/idf_component.yml` unless the C6 is reflashed.
+    `src/idf_component.yml` unless the C6 is reflashed. Its SDIO receive mode must match too: the slave
+    streams, so keep `ESP_HOSTED_SDIO_OPTIMIZATION_RX_STREAMING_MODE`. Any other mode builds fine and then
+    asserts at every boot (`SDIO mode mismatch`), a restart loop until a USB flash. The streaming buffers
+    come from PSRAM (`ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`); in internal RAM an OTA upload ran it out.
 
 ## Conventions
 

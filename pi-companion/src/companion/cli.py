@@ -24,7 +24,7 @@ face size PCT       the face's size on the head's screen, 60..100 % (default 95)
 face reset          the default face look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
-body status         body display details (screen, card, privacy, keys)
+body status         body display details (screen, card, privacy, speaker, keys)
 body figure NAME    neutral masculine feminine robot modern   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)

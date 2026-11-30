@@ -162,6 +162,15 @@ esp_err_t net_mgr_get_network(int idx, char *ssid, size_t ssid_len,
  * on the next join, so callers that want it applied now should reboot. */
 esp_err_t net_mgr_set_network_ip(const char *ssid, const net_ip_cfg_t *ip_cfg);
 
+/* Build-time addressing for a network (the app passes secrets.h here). Call
+ * BEFORE net_mgr_init(): init then applies it to the saved network with that
+ * SSID, before the first join, and persists it if it differs. It overrides
+ * what was set from the console for that network at every boot; networks
+ * without a preset keep their own. An SSID that is not saved is logged and
+ * ignored (the password only comes from the setup portal). Up to
+ * NET_MAX_KNOWN presets; ESP_ERR_NO_MEM past that. */
+esp_err_t net_mgr_preset_network_ip(const char *ssid, const net_ip_cfg_t *ip_cfg);
+
 /* Is `ip` (host order) already answering on the current subnet?
  *
  * Sends an ARP request and waits up to timeout_ms for the address to appear in

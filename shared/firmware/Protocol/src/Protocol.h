@@ -328,6 +328,8 @@ struct BodyStateReport {
     int8_t figure          = -1;       // proto::Figure of the body's look, -1 leaves "figure"/"scale" out
     uint8_t scale_pct      = 0;
     const char* reset_reason = nullptr;  // why the board last started (nullptr leaves it out)
+    int8_t volume          = -1;       // speaker volume 0..100; -1 leaves "volume"/"muted" out
+    bool muted             = false;    // the body's speaker mute
     LinkDiagReport link;
 };
 
