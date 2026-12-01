@@ -49,11 +49,11 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_scrollable(_bar, false);
 
     _left = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
-    lv_obj_set_width(_left, (l.status.w - body::kMenuButtonW) * 55 / 100);
+    lv_obj_set_width(_left, (l.status.w - body::kMenuButtonW - body::kTalkButtonW) * 50 / 100);
     lv_label_set_long_mode(_left, LV_LABEL_LONG_DOT);
     lv_obj_align(_left, LV_ALIGN_LEFT_MID, 0, 0);
     _right = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
-    lv_obj_align(_right, LV_ALIGN_RIGHT_MID, -(body::kMenuButtonW - 4), 0);
+    lv_obj_align(_right, LV_ALIGN_RIGHT_MID, -(body::kMenuButtonW + body::kButtonGap + body::kTalkButtonW - 4), 0);
 
     // The Menu button (a tap is hit-tested by the app with body::menuHit()).
     lv_obj_t* menu = lv_obj_create(screen);
@@ -67,6 +67,19 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_t* menu_label = makeLabel(menu, &lv_font_montserrat_16, 0xFFFFFF);
     lv_label_set_text(menu_label, LV_SYMBOL_LIST "  Menu");
     lv_obj_center(menu_label);
+
+    // The Talk button: the same as the Talk keycap (hit-tested with body::talkHit()).
+    lv_obj_t* talk = _talk = lv_obj_create(screen);
+    lv_obj_remove_style_all(talk);
+    lv_obj_set_pos(talk, l.talk_button.x, l.talk_button.y);
+    lv_obj_set_size(talk, l.talk_button.w, l.talk_button.h);
+    lv_obj_set_style_bg_opa(talk, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(talk, lv_color_hex(0x2E7D4F), 0);
+    lv_obj_set_clickable(talk, false);
+    lv_obj_set_scrollable(talk, false);
+    lv_obj_t* talk_label = _talk_label = makeLabel(talk, &lv_font_montserrat_16, 0xFFFFFF);
+    lv_label_set_text(talk_label, LV_SYMBOL_AUDIO "  Talk");
+    lv_obj_center(talk_label);
 
     // Setup panel: where the card goes, since no card can arrive without the Pi.
     _setup = lv_obj_create(screen);
@@ -89,6 +102,15 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
 
 void StatusOverlay::update(const StatusInfo& s)
 {
+    // The Talk button follows the listening: green ready, red listening, amber thinking.
+    if (_talk && _talk_tone != s.listen_tone) {
+        _talk_tone = s.listen_tone;
+        static constexpr uint32_t kTones[] = {0x2E7D4F, 0xC0392B, 0xB7791F};
+        static constexpr const char* kLabels[] = {LV_SYMBOL_AUDIO "  Talk", LV_SYMBOL_AUDIO "  Listening", "Thinking..."};
+        const int t = s.listen_tone < 3 ? s.listen_tone : 0;
+        lv_obj_set_style_bg_color(_talk, lv_color_hex(kTones[t]), 0);
+        setText(_talk_label, kLabels[t]);
+    }
     const bool setup = s.link == body::LinkState::SetupAp;
     if (setup) {
         char text[320];
@@ -122,7 +144,12 @@ void StatusOverlay::update(const StatusInfo& s)
     if (s.link == body::LinkState::PiConnected && s.rtt_ms >= 0) {
         std::snprintf(rtt, sizeof(rtt), " %ld ms", static_cast<long>(s.rtt_ms));
     }
-    std::snprintf(text, sizeof(text), "%s%s%s   %d fps", s.privacy ? LV_SYMBOL_EYE_CLOSE " Privacy   " : "",
-                  linkText(s.link), rtt, static_cast<int>(s.fps + 0.5f));
+    char listen[56] = "";
+    if (s.listen[0] && !s.privacy) {
+        std::snprintf(listen, sizeof(listen), LV_SYMBOL_AUDIO " %s   ", s.listen);
+    }
+    std::snprintf(text, sizeof(text), "%s%s%s%s   %d fps", listen,
+                  s.privacy ? LV_SYMBOL_EYE_CLOSE " Privacy   " : "", linkText(s.link), rtt,
+                  static_cast<int>(s.fps + 0.5f));
     setText(_right, text);
 }

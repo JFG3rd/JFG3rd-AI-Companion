@@ -40,6 +40,7 @@ class AudioHub:
         self._send_lock = asyncio.Lock()
         self.playing = False
         self.on_mic: Callable[[bytes], None] | None = None
+        self.capture_wanted = False  # the body forgets capture_start when its link drops: sent again
         self.frames_out = 0
 
     @property
@@ -66,6 +67,11 @@ class AudioHub:
         self._conn = conn
         self.device = frame.payload.decode(errors="replace")
         log.info("audio link from %s (%s)", self.device, peer[0] if peer else "?")
+        if self.capture_wanted:
+            # Listening (the wake phrase, always) while the link dropped: carry on.
+            with contextlib.suppress(ConnectionClosed, AudioNotConnected):
+                await self._send(Kind.CAPTURE_START)
+            log.info("audio link back: microphone on again")
         try:
             async for raw in conn:
                 if not isinstance(raw, bytes):
@@ -147,4 +153,5 @@ class AudioHub:
         await self._send(Kind.VOLUME, bytes([volume]))
 
     async def capture(self, on: bool) -> None:
+        self.capture_wanted = on
         await self._send(Kind.CAPTURE_START if on else Kind.CAPTURE_STOP)

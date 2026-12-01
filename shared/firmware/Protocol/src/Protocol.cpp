@@ -20,7 +20,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"display_show", InType::DisplayShow}, {"display_clear", InType::DisplayClear},
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
     {"radar_cal", InType::RadarCal}, {"track", InType::Track},       {"mouth", InType::Mouth},
-    {"radar_view", InType::RadarView},
+    {"radar_view", InType::RadarView}, {"listen_state", InType::ListenState},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},
 };
@@ -158,6 +158,8 @@ const char* toString(InType t)
             return "mouth";
         case InType::RadarView:
             return "radar_view";
+        case InType::ListenState:
+            return "listen_state";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -653,6 +655,35 @@ bool parseRadarView(const char* json, size_t len, RadarViewUpdate& out)
         out.has_line = true;
     }
     return true;
+}
+
+bool parseListenState(const char* json, size_t len, ListenStateUpdate& out)
+{
+    out = ListenStateUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    static constexpr const char* kStates[] = {"idle", "waiting", "listening", "thinking"};
+    static constexpr const char* kModes[]  = {"tap", "wake", "always"};
+    const char* state = obj["state"].as<const char*>();
+    const char* mode  = obj["mode"].as<const char*>();
+    bool found_state = false, found_mode = false;
+    for (size_t i = 0; state && i < 4; ++i) {
+        if (std::strcmp(state, kStates[i]) == 0) {
+            out.state   = static_cast<ListenActivity>(i);
+            found_state = true;
+        }
+    }
+    for (size_t i = 0; mode && i < 3; ++i) {
+        if (std::strcmp(mode, kModes[i]) == 0) {
+            out.mode   = static_cast<ListenMode>(i);
+            found_mode = true;
+        }
+    }
+    if (!found_state || !found_mode) return false;
+    return copyOptionalString(obj["phrase"], out.phrase, sizeof(out.phrase));
 }
 
 bool parseTrack(const char* json, size_t len, TrackUpdate& out)

@@ -143,6 +143,8 @@ private:
     body::Rect _radar_card_rect;  // the card on the other
     proto::RadarViewUpdate _radar_marks;  // the Pi's marks on that plot (radar_view)
     bool _marks_dirty = false;
+    proto::ListenStateUpdate _listen;  // the Pi's listening (listen_state), for the status bar
+    uint32_t _listen_at = 0;           // when it last said; quiet for long = not shown
     lv_display_t* _disp = nullptr;
     bool _display_ok    = false;
     bool _net_ok        = false;

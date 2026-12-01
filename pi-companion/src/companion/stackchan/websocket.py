@@ -76,6 +76,9 @@ class DeviceServer:
         self.audio: AudioHub | None = None
         # Called with (card_id, action) when the body reports a tap on a prompt card.
         self.on_card_action: Callable[[str, str], None] | None = None
+        # The body's keycaps (key, action) and its privacy switch (on), for the listening service.
+        self.on_button: Callable[[str, str], None] | None = None
+        self.on_privacy: Callable[[bool], None] | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -385,10 +388,21 @@ class DeviceServer:
                 body.last_button = msg
                 body.buttons += 1
                 log.info("body button: %s %s", msg.get("key"), msg.get("action"))
+                key, action = msg.get("key"), msg.get("action")
+                if self.on_button is not None and isinstance(key, str) and isinstance(action, str):
+                    try:
+                        self.on_button(key, action)
+                    except Exception:  # a handler bug must not drop the body's session
+                        log.exception("button handler failed")
             case MsgType.PRIVACY:
                 if isinstance(msg.get("on"), bool):
                     body.privacy = msg["on"]
                     log.info("privacy %s", "ON" if body.privacy else "off")
+                    if self.on_privacy is not None:
+                        try:
+                            self.on_privacy(body.privacy)
+                        except Exception:
+                            log.exception("privacy handler failed")
             case MsgType.CARD_ACTION:
                 card_id, action = msg.get("card_id"), msg.get("action")
                 if isinstance(card_id, str) and isinstance(action, str):

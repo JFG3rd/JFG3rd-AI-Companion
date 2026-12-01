@@ -17,6 +17,8 @@ struct StatusInfo {
     float fps            = 0.0f;
     bool privacy         = false;
     bool show_bar        = true;  // settings.show_status; the setup panel shows regardless
+    char listen[48]      = "";    // the Pi's listening, e.g. "tap", "listening..." ("" = not known)
+    uint8_t listen_tone  = 0;     // the Talk button: 0 ready (green), 1 listening (red), 2 thinking (amber)
 };
 
 class StatusOverlay {
@@ -30,5 +32,8 @@ private:
     lv_obj_t* _right = nullptr;
     lv_obj_t* _setup = nullptr;
     lv_obj_t* _setup_text = nullptr;
+    lv_obj_t* _talk       = nullptr;
+    lv_obj_t* _talk_label = nullptr;
+    int _talk_tone        = -1;  // last applied (style writes invalidate)
     int _bar_setup = -1;  // bar colour last applied (style writes invalidate)
 };

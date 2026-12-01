@@ -116,8 +116,11 @@ void AudioLink::captureLoop()
         {
             std::lock_guard<std::mutex> lock(_client_mutex);
             if (_client && _connected.load()) {
+                // A send that times out makes the client close the whole link (2026-12-01: the
+                // wake-phrase mode dropped it after 9 s at 20 ms). Waiting longer only costs a few
+                // microphone frames if Wi-Fi stalls; the I2S DMA keeps the newest.
                 sent = esp_websocket_client_send_bin(_client, reinterpret_cast<const char*>(frame),
-                                                     static_cast<int>(sizeof(frame)), pdMS_TO_TICKS(20));
+                                                     static_cast<int>(sizeof(frame)), pdMS_TO_TICKS(1000));
             }
         }
         if (sent > 0) {

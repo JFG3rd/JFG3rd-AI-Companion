@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:listen_state",
+  "title": "listen_state (Pi -> body)",
+  "description": "What the Pi's listening service is doing, for the body's status bar: sent when it changes and every few seconds. Not acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "state",
+    "mode"
+  ],
+  "properties": {
+    "type": {
+      "const": "listen_state"
+    },
+    "state": {
+      "enum": [
+        "idle",
+        "waiting",
+        "listening",
+        "thinking"
+      ],
+      "description": "idle: not listening; waiting: for the wake phrase or a sentence (modes wake, always); listening: hearing a sentence; thinking: turning it into text"
+    },
+    "mode": {
+      "enum": [
+        "tap",
+        "wake",
+        "always"
+      ],
+      "description": "how listening starts: the Talk key, the wake phrase, or always"
+    },
+    "phrase": {
+      "type": "string",
+      "maxLength": 24,
+      "description": "the wake phrase (mode wake)"
+    }
+  }
+}

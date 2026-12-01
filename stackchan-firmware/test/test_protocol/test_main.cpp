@@ -402,6 +402,25 @@ void test_parse_radar_view()
     TEST_ASSERT_FALSE(parseRadarView(odd, std::strlen(odd), u));
 }
 
+void test_parse_listen_state()
+{
+    ListenStateUpdate u;
+    const char* msg = R"({"v":1,"type":"listen_state","state":"waiting","mode":"wake","phrase":"hey robot"})";
+    TEST_ASSERT_TRUE(parseListenState(msg, std::strlen(msg), u));
+    TEST_ASSERT_EQUAL(ListenActivity::Waiting, u.state);
+    TEST_ASSERT_EQUAL(ListenMode::Wake, u.mode);
+    TEST_ASSERT_EQUAL_STRING("hey robot", u.phrase);
+    Inbound in;
+    parseStr(msg, in);
+    TEST_ASSERT_EQUAL(InType::ListenState, in.type);
+    const char* tap = R"({"type":"listen_state","state":"thinking","mode":"tap"})";
+    TEST_ASSERT_TRUE(parseListenState(tap, std::strlen(tap), u));
+    TEST_ASSERT_EQUAL(ListenActivity::Thinking, u.state);
+    TEST_ASSERT_EQUAL_STRING("", u.phrase);
+    const char* bad = R"({"type":"listen_state","state":"dreaming","mode":"tap"})";
+    TEST_ASSERT_FALSE(parseListenState(bad, std::strlen(bad), u));
+}
+
 void test_parse_display_card_refusals()
 {
     DisplayCard card;
@@ -852,6 +871,7 @@ int main(int, char**)
     RUN_TEST(test_parse_display_card_minimal);
     RUN_TEST(test_parse_display_card_radar);
     RUN_TEST(test_parse_radar_view);
+    RUN_TEST(test_parse_listen_state);
     RUN_TEST(test_parse_display_card_refusals);
     RUN_TEST(test_parse_display_card_length_limits);
     RUN_TEST(test_encode_hello_role);

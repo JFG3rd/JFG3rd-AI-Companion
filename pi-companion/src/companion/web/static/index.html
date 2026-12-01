@@ -204,6 +204,23 @@
       <code>voice pitch en -10</code>, <code>volume 60</code>, <code>voice stop</code>.</p>
   </section>
 
+  <section class="card" id="listening">
+    <h2>Listening <small id="listenState"></small></h2>
+    <div class="buttons" id="listenModes">
+      <button data-cmd="listen mode tap" data-mode="tap" title="Listen after a tap on the body's Talk key (or Listen now)">Tap to talk</button>
+      <button data-cmd="listen mode wake" data-mode="wake" title="Listen after the wake phrase">Wake phrase</button>
+      <button data-cmd="listen mode always" data-mode="always" title="Take every sentence it hears as meant for it">Always</button>
+    </div>
+    <div class="buttons">
+      <button data-cmd="listen">Listen now</button>
+      <button data-cmd="listen model base" title="~3 s per sentence">Model: base</button>
+      <button data-cmd="listen model small" title="better German, ~10 s per sentence">Model: small</button>
+    </div>
+    <ul class="heard" id="listenHistory"></ul>
+    <p class="hint">The red Privacy key on the body stops all listening: it sends no sound then. While the robot
+      speaks it does not listen.</p>
+  </section>
+
   <section class="card" id="radar">
     <h2>Radar <small id="radarStatus"></small></h2>
     <canvas id="radarPlot" width="360" height="300"></canvas>

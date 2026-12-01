@@ -15,6 +15,7 @@ import math
 import time
 import wave
 from array import array
+from collections.abc import Callable
 from pathlib import Path
 
 from companion.audio.frames import FRAME_BYTES, SAMPLE_RATE
@@ -54,6 +55,7 @@ class MicRecorder:
         self._hub = hub
         self._chunks: list[bytes] | None = None
         self._endpointer: Endpointer | None = None
+        self.on_frame: Callable[[bytes], None] | None = None  # every frame (the wake phrase detector)
         hub.on_mic = self._on_mic
 
     def _on_mic(self, payload: bytes) -> None:
@@ -61,6 +63,8 @@ class MicRecorder:
             self._chunks.append(payload)
         if self._endpointer is not None:
             self._endpointer.feed(payload)
+        if self.on_frame is not None:
+            self.on_frame(payload)
 
     async def utterance(self, wait_s: float = 8.0, poll_s: float = 0.05) -> Endpointer:
         """Listen for one utterance: until a pause after speech, at most `wait_s` for speech to start

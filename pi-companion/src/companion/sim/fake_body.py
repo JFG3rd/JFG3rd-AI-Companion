@@ -61,6 +61,7 @@ class FakeBody(FakeDevice):
         self._card_until: float | None = None
         self.privacy = False
         self.radar_view: dict[str, Any] | None = None
+        self.listen_state: dict[str, Any] | None = None
         self.touches = 0
 
     # ------------------------------------------------------------------ simulated input
@@ -170,6 +171,8 @@ class FakeBody(FakeDevice):
                 await self._ack(msg, True)
             case MsgType.RADAR_VIEW:
                 self.radar_view = msg  # marks on the radar card's plot; not acked
+            case MsgType.LISTEN_STATE:
+                self.listen_state = msg  # for the status bar; not acked
             case _:
                 await super()._handle_command(msg)
 

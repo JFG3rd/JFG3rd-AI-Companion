@@ -427,6 +427,18 @@ matching card (clearing is idempotent).
 {"v":1,"type":"display_clear","seq":53,"t_ms":91000,"request_id":"pi-18"}
 ```
 
+### `listen_state`
+What the Pi's listening service is doing, for the body's status bar. Sent when it changes and every few
+seconds (so a body that just connected catches up). Not acked.
+- `state`: `idle` (not listening), `waiting` (for the wake phrase, or for a sentence in mode `always`),
+  `listening` (hearing a sentence), `thinking` (turning it into text).
+- `mode`: `tap` (the Talk key), `wake` (the wake phrase), `always`.
+- `phrase` (optional, ≤ 24 bytes): the wake phrase in mode `wake`.
+
+```json
+{"v":1,"type":"listen_state","seq":60,"t_ms":71000,"state":"waiting","mode":"wake","phrase":"hey jarvis"}
+```
+
 ## Body → Pi
 
 ### `body_state`

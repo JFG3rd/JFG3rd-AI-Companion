@@ -42,7 +42,9 @@ say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice s
 voice [list [en|de]]  the voices; voice use|try en|de NAME [SPEAKER], voice speaker|pitch|speed en|de N,
                     voice reset en|de (pitch -25..25 %, speed 70..140 %; try = hear it without switching)
 volume PCT          the body's speaker volume 0..100 (saved on the body)
-listen              hear one sentence from the body's microphone (until you pause) and show the text
+listen              hear one sentence from the body's microphone (until you pause) and show the text;
+                    listen mode tap|wake|always (how it starts listening), listen status,
+                    listen log on|off (also write what is heard into the log; off by default)
 listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
@@ -69,6 +71,7 @@ from typing import ClassVar
 from companion.audio.hub import AudioHub
 from companion.audio.lipsync import MouthTrack
 from companion.audio.listen import MicRecorder, describe_recording, save_recording
+from companion.audio.listening import ListenService
 from companion.audio.stt import SttUnavailable, WhisperStt
 from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
 from companion.audio.voices import BY_ID as VOICE_BY_ID
@@ -205,6 +208,16 @@ def parse_command(line: str) -> Command | None:
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
+        if raw_args[0].lower() == "log":
+            if len(raw_args) != 2 or raw_args[1].lower() not in ("on", "off"):
+                raise CommandError("listen log: on | off")
+            return Command("listen", ("log", raw_args[1].lower()))
+        if raw_args[0].lower() == "status" and len(raw_args) == 1:
+            return Command("listen", ("status",))
+        if raw_args[0].lower() == "mode":
+            if len(raw_args) != 2 or raw_args[1].lower() not in ("tap", "wake", "always"):
+                raise CommandError("listen mode: tap | wake | always")
+            return Command("listen", ("mode", raw_args[1].lower()))
         if raw_args[0].lower() == "model":
             if len(raw_args) != 2 or raw_args[1].lower() not in ("base", "small", "tiny", "medium"):
                 raise CommandError("listen model: base | small (tiny, medium if downloaded)")
@@ -420,6 +433,7 @@ class CommandRunner:
         self._server = server
         self._recordings_dir = recordings_dir or Path("state/recordings")
         self.stt = stt or WhisperStt(Path("state/stt"))
+        self.listen: ListenService | None = None  # set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -494,6 +508,18 @@ class CommandRunner:
                 match cmd.args[0]:
                     case "record":
                         return await self._listen_record(float(cmd.args[1]))
+                    case "mode":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        return await self.listen.set_mode(str(cmd.args[1]))
+                    case "status":
+                        return (
+                            self.listen.describe() if self.listen else "the listening service is not running"
+                        )
+                    case "log":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        return self.listen.set_log_text(cmd.args[1] == "on")
                     case "model":
                         size = str(cmd.args[1])
                         if not self.stt.installed(size):
@@ -706,6 +732,14 @@ class CommandRunner:
 
     async def _listen_once(self) -> str:
         """One sentence: listen until a pause, then speech-to-text."""
+        if self.listen is not None:  # the service: the body's card, the history, the mode loop paused
+            if self._speaking and not self._speaking.done():
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(asyncio.shield(self._speaking), 15)
+            t = await self.listen.listen_once()
+            if t is None:
+                return self.listen.last_error or "heard nothing (is privacy on, the red key?)"
+            return t.describe()
         hub = self._audio_hub()
         if self._recorder is None:
             self._recorder = MicRecorder(hub)
@@ -725,7 +759,7 @@ class CommandRunner:
             t = await asyncio.to_thread(self.stt.transcribe, ep.audio)
         except SttUnavailable as exc:
             return str(exc)
-        log.info("listen: %s", t.describe())
+        log.info("listen: %d words heard", len(t.text.split()))
         if self._latency:
             self._latency.record("stt", (t.detect_s + t.transcribe_s) * 1000)
         cut = " (cut at the time limit)" if ep.cut else ""

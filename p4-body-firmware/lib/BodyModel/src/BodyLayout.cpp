@@ -35,6 +35,7 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
     // Status bar along the bottom edge; the figure and the card use the rest.
     l.status   = {0, height - kStatusBarHeight, width, kStatusBarHeight};
     l.menu_button = {width - kMenuButtonW, l.status.y, kMenuButtonW, kStatusBarHeight};
+    l.talk_button = {l.menu_button.x - kButtonGap - kTalkButtonW, l.status.y, kTalkButtonW, kStatusBarHeight};
 
     const int32_t usable = height - kStatusBarHeight;
     const int32_t margin = 16;
@@ -110,6 +111,12 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
 bool menuHit(const BodyLayout& l, int32_t x, int32_t y)
 {
     const Rect& b = l.menu_button;
+    return Rect{b.x, b.y - kMenuHitSlackUp, b.w, b.h + kMenuHitSlackUp}.contains(x, y);
+}
+
+bool talkHit(const BodyLayout& l, int32_t x, int32_t y)
+{
+    const Rect& b = l.talk_button;
     return Rect{b.x, b.y - kMenuHitSlackUp, b.w, b.h + kMenuHitSlackUp}.contains(x, y);
 }
 

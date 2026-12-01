@@ -96,9 +96,30 @@ function showState(s) {
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
   showAttention(h.attention, s.connected && s.connected.head);
   showVoice(s.voice || {});
+  showListening(s.listen);
 }
 
 let voiceState = null;
+
+// ------------------------------------------------------------------ listening
+
+const LISTEN_STATES = { idle: "ready", waiting: "waiting", listening: "listening…", thinking: "turning it into text…" };
+
+function showListening(l) {
+  if (!l) { $("listenState").textContent = "not running"; return; }
+  const wake = l.mode === "wake" ? ` · say "${l.wake_phrase}"` : "";
+  $("listenState").textContent = l.privacy ? "privacy on: not listening"
+    : `${LISTEN_STATES[l.state] || l.state} · ${l.mode}${wake} · model ${l.model}` + (l.error ? ` · ${l.error}` : "");
+  for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
+  const list = $("listenHistory"), key = JSON.stringify(l.history);
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...[...l.history].reverse().map((h) => {
+    const li = document.createElement("li");
+    li.textContent = `${h.when} (${h.language}, ${h.stt_s} s): ${h.text}`;
+    return li;
+  }));
+}
 
 function showVoice(v) {
   voiceState = v;

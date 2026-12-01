@@ -64,6 +64,7 @@ class MsgType(StrEnum):
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"
     RADAR_VIEW = "radar_view"  # marks on the live radar plot beside a "radar" card
+    LISTEN_STATE = "listen_state"  # what the listening is doing, for the body's status bar
     # Pi -> every embodiment device (broadcast)
     EMOTION = "emotion"
     GESTURE = "gesture"

@@ -637,6 +637,15 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             sendAck(in, true, nullptr, now);  // clearing an absent card is not an error
             break;
 
+        case InType::ListenState: {
+            proto::ListenStateUpdate u;
+            if (proto::parseListenState(_rx, len, u)) {
+                _listen    = u;
+                _listen_at = now ? now : 1;
+            }
+            break;
+        }
+
         case InType::RadarView:
             // Marks for the plot beside a radar card; ~2 a second while the Pi records, no ack.
             if (proto::parseRadarView(_rx, len, _radar_marks)) {
@@ -679,6 +688,15 @@ void App::pollInput(uint32_t now)
             const auto gesture     = static_cast<proto::TouchGesture>(ev.a);
             if (gesture == proto::TouchGesture::Tap && handlePromptTap(ev.x, ev.y, now)) {
                 continue;  // a prompt button: card_action instead of a touch
+            }
+            if (gesture == proto::TouchGesture::Tap && body::talkHit(_layout, ev.x, ev.y)) {
+                // The on-screen Talk button: exactly like a click on the Talk keycap.
+                ESP_LOGI(TAG, "Talk button");
+                if (_session) {
+                    transmit(proto::encodeButton(_tx, sizeof(_tx), proto::ButtonKey::Talk,
+                                                 proto::ButtonAction::Click, ++_seq, now));
+                }
+                continue;
             }
             if ((gesture == proto::TouchGesture::Tap && body::menuHit(_layout, ev.x, ev.y)) ||
                 (gesture == proto::TouchGesture::LongPress && _layout.status.contains(ev.x, ev.y))) {
@@ -1016,6 +1034,28 @@ void App::render(uint32_t now)
     }
     if (status_due) {
         StatusInfo s;
+        // The Pi says what its listening does every few seconds; quiet for 15 s = not known.
+        if (_session && _listen_at != 0 && now - _listen_at < 15000) {
+            static constexpr const char* kModes[] = {"tap", "always"};
+            switch (_listen.state) {
+                case proto::ListenActivity::Listening:
+                    std::snprintf(s.listen, sizeof(s.listen), "listening...");
+                    s.listen_tone = 1;
+                    break;
+                case proto::ListenActivity::Thinking:
+                    std::snprintf(s.listen, sizeof(s.listen), "thinking...");
+                    s.listen_tone = 2;
+                    break;
+                default:
+                    if (_listen.mode == proto::ListenMode::Wake) {
+                        std::snprintf(s.listen, sizeof(s.listen), "say \"%s\"", _listen.phrase);
+                    } else {
+                        std::snprintf(s.listen, sizeof(s.listen), "%s",
+                                      kModes[_listen.mode == proto::ListenMode::Always ? 1 : 0]);
+                    }
+                    break;
+            }
+        }
         s.link = _link_state;
         std::snprintf(s.net_line, sizeof(s.net_line), "%s", _net_line);
         s.rtt_ms   = _rtt_ms;

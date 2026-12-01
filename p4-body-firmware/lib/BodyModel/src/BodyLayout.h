@@ -40,6 +40,7 @@ struct BodyLayout {
     bool portrait   = false;
     Rect status;           // bottom bar (StatusOverlay)
     Rect menu_button;      // "Menu" at the right end of the status bar: opens the body's own menu
+    Rect talk_button;      // "Talk" just left of it: the same as the Talk keycap (listen to one sentence)
     Rect body_area;        // where the figure lives
     Rect neck;             // on top of the torso, touching the top edge: the head sits here
     Rect torso;            // shirt + hips, at rest (no breathing)
@@ -86,8 +87,11 @@ int promptButtonAt(const Rect& card, int n, int32_t x, int32_t y);
 // Whether a tap opens the menu: the Menu button, with slack above it (the bar
 // is thin; fingers land a little high).
 constexpr int32_t kMenuButtonW    = 150;
+constexpr int32_t kTalkButtonW    = 130;
+constexpr int32_t kButtonGap      = 8;
 constexpr int32_t kMenuHitSlackUp = 40;
 bool menuHit(const BodyLayout& l, int32_t x, int32_t y);
+bool talkHit(const BodyLayout& l, int32_t x, int32_t y);  // the same slack
 
 // Where an arm's hand is for a given angle (0 = straight down, 90 = outward).
 // left = the screen-left arm, which swings toward smaller x.

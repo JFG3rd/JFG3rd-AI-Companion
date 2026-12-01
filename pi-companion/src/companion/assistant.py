@@ -22,6 +22,7 @@ from pathlib import Path
 
 from companion import __version__
 from companion.audio.hub import AudioHub
+from companion.audio.listening import ListenService
 from companion.audio.stt import WhisperStt
 from companion.audio.tts import PiperTts
 from companion.audio.voices import VoiceSettings
@@ -68,9 +69,17 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         looks=looks,
         tts=tts,
         recordings_dir=cfg.resolve("state/recordings"),
-        stt=WhisperStt(cfg.resolve("state/stt")),  # base by default: ~3 s per sentence (2026-12-01),
+        stt=WhisperStt(cfg.resolve("state/stt")),  # base by default: ~3 s per sentence (2026-12-01)
     )
     radar_cal.say = runner.say  # the calibration's prompts are spoken too: you are away from the screen
+    # Listening: tap to talk (the Talk key), the wake phrase, or always; privacy stops it.
+    listen = ListenService(
+        server, runner.stt, cfg.resolve("state/listen.json"), cfg.resolve("state/wake"), say=runner.say
+    )
+    runner.listen = listen
+    server.on_button = listen.on_button
+    server.on_privacy = listen.on_privacy
+    listen.start()
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()

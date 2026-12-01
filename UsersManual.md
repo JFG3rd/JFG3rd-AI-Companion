@@ -467,21 +467,31 @@ the next step of Milestone 4.
 
 ## Making the Robot Listen
 
-Milestone 4, slice B, in progress. The body's microphone sends sound to the Pi only while the Pi asks for it
-**and privacy is off**: with the red Privacy key on, nothing is sent, whatever the Pi asks.
+Milestone 4, slice B. The body's microphone sends sound to the Pi only while the Pi asks for it **and
+privacy is off**: with the red Privacy key on, nothing is sent, in every mode. **Switch privacy on for phone
+calls and private conversations.** No sound is saved while listening; what was heard shows in the panel and on
+the body, and goes into the log file only if you switch that on (`listen log on`).
 
-On the Pi (once): `pip install -e '.[listen]'` in `pi-companion/` and `tools/get_stt_models.sh` (the base and
-small models, ~600 MB). Then in the console or the panel's console:
+On the Pi (once): `pip install -e '.[listen]'` in `pi-companion/`, `tools/get_stt_models.sh` (the base and
+small speech models, ~600 MB) and, for the wake phrase, `tools/get_wake_models.sh`.
 
-- `listen`: waits for you to speak (after the robot has finished speaking), stops about 0.8 s after you
-  pause, and shows the text, the language (English or German, decided per sentence) and the time it took.
-- `listen model base|small`: base (default) takes ~3 s per sentence; small gets German a bit better but
-  takes ~10 s.
-- `listen record [S]`: records S seconds (default 5) into `state/recordings/` and shows the level (to check
-  the microphone).
+**Three ways to start listening** (the panel's *Listening* card, or `listen mode tap|wake|always`):
 
-Coming next: the Talk key, the wake phrase "Hey Robot", an always-listening mode, and the robot showing
-when it listens.
+| Mode | How | Note |
+|---|---|---|
+| **Tap to talk** (default) | the green **🎤 Talk** button in the body's status bar, the Talk keycap, *Listen now* in the panel, or `listen` | listens for one sentence; tap again to stop |
+| **Wake phrase** | say the phrase; the robot answers "Yes?" and listens for one sentence | the phrase is "Hey Jarvis" for now ("Hey Robot" is planned); it must be clear and held: it once took part of a phone call for it |
+| **Always** | just speak | every sentence it hears counts: use only when you are alone |
+
+The robot does not listen while it speaks. A sentence ends about 0.8 s after you stop; it is then turned into
+text in English or German (decided per sentence), in ~3 s with the base model (`listen model base|small`:
+small gets German a little better and takes ~10 s).
+
+**What you see:** the body's status bar shows the mode (`🎤 tap`, `🎤 say "hey jarvis"`, `🎤 always`) and
+`listening...` / `thinking...`; the Talk button turns red while it listens and amber while it thinks; the
+body shows "Listening..." and then "I heard: ..." for a few seconds. The panel lists the last sentences.
+
+`listen record [S]` records S seconds into `state/recordings/` and shows the level (to check the microphone).
 
 ## Calibrating the Radar
 

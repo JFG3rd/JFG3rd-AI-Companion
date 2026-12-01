@@ -50,6 +50,7 @@ enum class InType : uint8_t {
     Track,         // head: follow people on/off and where their faces are; read with parseTrack()
     Mouth,         // head: how far the mouth is open while the robot speaks (lip-sync), ~25 per second
     RadarView,     // body: marks on the live radar plot of a "radar" card; read with parseRadarView()
+    ListenState,   // body (head later): what the listening is doing; read with parseListenState()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -227,6 +228,17 @@ struct RadarViewUpdate {
     int16_t line[2][2] = {};
 };
 bool parseRadarView(const char* json, size_t len, RadarViewUpdate& out);
+
+// listen_state (Pi -> body): the listening service's state and mode, for the status bar.
+enum class ListenActivity : uint8_t { Idle, Waiting, Listening, Thinking };
+enum class ListenMode : uint8_t { Tap, Wake, Always };
+constexpr size_t kListenPhraseLen = 25;  // 24 bytes + NUL
+struct ListenStateUpdate {
+    ListenActivity state = ListenActivity::Idle;
+    ListenMode mode      = ListenMode::Tap;
+    char phrase[kListenPhraseLen] = "";  // the wake phrase (mode wake), else empty
+};
+bool parseListenState(const char* json, size_t len, ListenStateUpdate& out);
 
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);

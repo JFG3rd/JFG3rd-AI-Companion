@@ -18,7 +18,7 @@ one shared Wi-Fi page (2026-12-01). **Next: M4 slice B, listening.**
    Pi 5's CPU (en/de), the Talk key as push-to-talk, transcripts and timing in the log and the panel.
 4. M4 slices C/D: listening/thinking shown on the face and the body, an echo test mode, the panel.
 5. M6, the conversation with Claude (needs an Anthropic API key on the Pi).
-6. Later: M1.4 login security; M9 with a camera (the user's Hailo accelerator is an option, see M9); the
+6. Later: M1.4 login security; M9 with a camera (the user's second Pi 5 with a Hailo accelerator, see M9); the
    3D-printed case with an upright slot for the radar.
 
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
@@ -168,7 +168,8 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [ ] B. The body listens (started 2026-12-01; user: tap-to-talk and always-listening both, switchable; base vs small measured; English/German detected per sentence):
   - [x] Stage 1: the body streams its mic (`mic_pcm`, 20 ms) only while the Pi asks and privacy is off; `listen record` saves a WAV with the levels. Verified: 0 of 400 frames lost; speech 35 dB above the room; mic gain raised to 30 dB (peaks −6..−12 dBFS at 60–70 cm)
   - [x] Stage 2: an energy endpointer (learns the room, 0.8 s pause ends a sentence) and faster-whisper (int8, 4 threads), English or German per sentence; `listen`, `listen model`. Measured on six read sentences: **base** 10 % wrong words, ~3.2 s per sentence; **small** 7 %, ~9.5 s. Default **base**. Whisper always processes a 30 s window, so the time hardly depends on the sentence length
-  - [ ] Stage 3: the Talk key; three modes in the panel: **tap to talk** (default), **wake phrase "Hey Robot"** (user, 2026-12-01: openWakeWord on the Pi's CPU, a custom phrase trained without recordings; then it answers and listens to one sentence), **always listening**; privacy stops all three; listening/thinking shown on the face and the body; the text on the body and in the panel
+  - [x] Stage 3 (2026-12-01): the Talk key and an on-screen Talk button; the three modes (panel, `listen mode`); privacy stops all; the body's status bar shows the mode and listening/thinking (new `listen_state` message), the Talk button changes colour; "I heard" on the body and in the panel; transcripts out of the log by default (`listen log on|off`) after a phone call was transcribed by a false wake. Verified: Talk → "Hello robot" in 2.9 s; the wake phrase heard. Wake trigger tightened to 0.7 twice in a row. Still open: train "Hey Robot"; check the stricter trigger in daily use
+  - [ ] (planned shape, kept for reference) the Talk key; three modes in the panel: **tap to talk** (default), **wake phrase "Hey Robot"** (user, 2026-12-01: openWakeWord on the Pi's CPU, a custom phrase trained without recordings; then it answers and listens to one sentence), **always listening**; privacy stops all three; listening/thinking shown on the face and the body; the text on the body and in the panel
   - [ ] Faster speech-to-text: whisper.cpp with a shorter audio window for short sentences (could bring base under 1 s and make small usable), or a streaming recogniser; the Hailo-10H if that is the user's board
 - [ ] **Voice commands and replies for the radar calibration** (user, 2026-12-01): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here"). Every guided session (radar calibration, recording test sentences for speech-to-text) gives a clear spoken start cue ("start now") and listens for the answer, so nothing needs the screen (user, 2026-12-01)
 - [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
@@ -206,7 +207,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 ## Milestone 9: Camera, Face Detection and Identity Fusion
 
 - CoreS3 camera: face detection and location, optional recognition, visual presence confirmation
-- Option (user, 2026-12-01): the user has a Hailo AI accelerator for the Pi 5. With a Pi camera at the robot's face it would run face/person detection, recognition and pose at full video rate with little CPU (the CoreS3 camera is low resolution). To check first: which Hailo board (the newer Hailo-10H could also help speech-to-text), and whether it can share the Pi's single PCIe lane with the Pironman 5 case's NVMe slot
+- Option (user, 2026-12-01): the user has a **second Raspberry Pi 5 with a Hailo AI accelerator** (not the robot's Pi; no Pironman case, so no PCIe conflict). With a Pi camera at the robot's face it would run face/person detection, recognition and pose at full video rate with little CPU (the CoreS3 camera is low resolution). Likely shape: a vision node that sends faces to the companion on the robot Pi; or the companion moves to it. To check: which Hailo board (a Hailo-10H could also speed up speech-to-text)
 - Fuse radar, camera, target continuity, conversation state and speaking activity; radar stays primary
 - Identity model with explicit uncertainty (unknown, known, active speaker, conversational partner)
 
@@ -223,6 +224,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 ## Milestone 12: Polish, Reliability and Deployment
 
 - [x] Pulled forward (2026-09-30): the companion as a systemd user service on the Pi (`tools/pi_setup.sh --service`), restart on failure, back after a reboot; devices find the Pi by its mDNS name
+- [ ] **Swap the two Pis (user, 2026-12-01; not yet):** the companion moves to the Pi 5 with the Hailo accelerator (it runs Scrypted today, which doesn't need the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. To make it painless: give the Hailo Pi the robot Pi's name and fixed address, so the head and the body need no change (they find the Pi by its mDNS name); install with `tools/deploy_pi.sh` and `tools/pi_setup.sh --service`, then the voices and the speech models (`get_voices.sh`, `get_stt_models.sh`, `get_wake_models.sh`); copy `pi-companion/state/` (looks, voice and listening settings, recordings) and `~/.config/companion.env` (the panel password) from the old Pi; remove the old Pi's entry from the router's device list first (the Fritz!Box answered for an old name once, see HARDWARE.md); then the Hailo can serve the camera (M9) and perhaps speech-to-text
 - [x] Pi reinstalled from scratch 2026-11-29 with the scripts (a `pi_setup.sh --service` bug fixed on the way); body and head updates over Wi-Fi both work
 - [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup

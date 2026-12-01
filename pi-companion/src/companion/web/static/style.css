@@ -64,3 +64,7 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; }
 nav.pages { display: flex; gap: 12px; flex-wrap: wrap; }
 nav.pages a { color: var(--accent); text-decoration: none; font-size: 0.9rem; }
 nav.pages a:hover { text-decoration: underline; }
+
+#listenModes button.on { background: var(--accent); color: #fff; }
+ul.heard { list-style: none; padding: 0; margin: 8px 0; max-height: 12em; overflow-y: auto; }
+ul.heard li { padding: 3px 0; border-bottom: 1px solid var(--grid); }

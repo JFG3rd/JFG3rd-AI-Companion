@@ -457,6 +457,12 @@ void test_menu_button_sits_in_the_status_bar()
         TEST_ASSERT_TRUE(body::menuHit(l, m.x + 5, m.y - 20));   // a little high still counts
         TEST_ASSERT_FALSE(body::menuHit(l, m.x - 5, m.y + 5));   // the rest of the bar does not
         TEST_ASSERT_FALSE(body::menuHit(l, l.heart_center.x, l.heart_center.y));
+        // Talk sits just left of Menu, in the bar, and the two never both answer one tap.
+        const body::Rect& t = l.talk_button;
+        TEST_ASSERT_TRUE(t.right() < m.x && t.y == l.status.y && t.x > l.status.x);
+        TEST_ASSERT_TRUE(body::talkHit(l, t.x + t.w / 2, t.y + t.h / 2));
+        TEST_ASSERT_FALSE(body::menuHit(l, t.x + t.w / 2, t.y + t.h / 2));
+        TEST_ASSERT_FALSE(body::talkHit(l, m.x + m.w / 2, m.y + m.h / 2));
     }
 }
 
