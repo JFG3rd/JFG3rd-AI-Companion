@@ -6,6 +6,7 @@
 #include <esp_timer.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -46,7 +47,7 @@ bool secretIp(const char* ip, const char* gateway, const char* netmask, const ch
 }
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal", "attention"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal", "attention", "touch_top"};
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
@@ -260,6 +261,7 @@ void App::tick()
     }
     if (_rate_touch.due(now)) {
         pollTouch(now);
+        updateLeds(now);
     }
     // The status screen while tapped (and always during OTA), the face otherwise.
     const bool show_status = _ota_active || static_cast<int32_t>(_status_until_ms - now) > 0;
@@ -412,6 +414,14 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             sendAck(in, true, nullptr, now);
             break;
 
+        case InType::ListenState: {  // the LEDs: green while the Pi listens (no ack)
+            proto::ListenStateUpdate u;
+            if (proto::parseListenState(_rx, std::strlen(_rx), u)) {
+                _listen    = u;
+                _listen_at = now ? now : 1;
+            }
+            break;
+        }
         case InType::Mouth:  // lip-sync: no ack, ~25 a second
             _mouth_target = in.valid ? in.mouth_open : 0.0f;
             _mouth_at     = now;
@@ -981,8 +991,64 @@ bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now)
     return true;
 }
 
+// The 12 RGB LEDs on the head's sides: green while the Pi listens to a sentence,
+// otherwise the hair's colour (the helmet's shell for the robot helmet), off for a face
+// with neither. Written only when the colour changes (each write is an I2C transfer).
+void App::updateLeds(uint32_t now)
+{
+    const bool fresh     = _session && _listen_at != 0 && now - _listen_at < 15000;
+    const bool listening = fresh && _listen.state == proto::ListenActivity::Listening;
+    uint32_t rgb         = 0;
+    if (listening) {
+        rgb = config::LED_LISTENING_RGB;
+    } else if (_face_style.shape == FaceShape::Helmet) {
+        rgb = _face_style.shell;
+    } else if (_face_style.hair != HairStyle::None) {
+        rgb = _face_style.hair_color;
+    }
+    if (static_cast<int64_t>(rgb) == _led_color) {
+        return;
+    }
+    _led_color   = rgb;
+    const auto c = [](uint32_t v, int shift) {
+        return static_cast<uint8_t>(((v >> shift) & 0xFF) * config::LED_BRIGHTNESS_PCT / 100);
+    };
+    M5StackChan.showRgbColor(c(rgb, 16), c(rgb, 8), c(rgb, 0));
+    ESP_LOGI(TAG, "LEDs #%06lx%s", static_cast<unsigned long>(rgb), listening ? " (listening)" : "");
+}
+
 void App::pollTouch(uint32_t now)
 {
+    // The touch sensor on top of the head (three zones, front to back): a short touch there is
+    // the Talk key, as on the body: the Pi listens to one sentence. Any zones count: a flat hand
+    // crosses all three and reads as a "swipe" (2026-12-01), and that should talk too. A touch held
+    // longer than TOP_TAP_MAX_MS (a hand resting there) does not count, nor one within 0.8 s of
+    // the last (one touch can bounce).
+    M5StackChan.TouchSensor.update();
+    {
+        static std::array<uint8_t, 3> last{};
+        const auto& in = M5StackChan.TouchSensor.getIntensities();
+        if (in != last) {
+            last = in;
+            ESP_LOGD(TAG, "top touch: front %u middle %u back %u", in[0], in[1], in[2]);
+        }
+    }
+    if (M5StackChan.TouchSensor.wasPressed()) {
+        _top_pressed_ms = now;
+    }
+    if (M5StackChan.TouchSensor.wasReleased() && _top_pressed_ms != 0) {
+        const uint32_t held = now - _top_pressed_ms;
+        _top_pressed_ms     = 0;
+        if (held <= config::TOP_TAP_MAX_MS && now - _last_top_tap_ms >= 800) {
+            _last_top_tap_ms = now;
+            _idle.interact(now);
+            ESP_LOGI(TAG, "tap on top of the head (%lu ms): talk", static_cast<unsigned long>(held));
+            if (_session) {
+                transmit(proto::encodeButton(_tx, sizeof(_tx), proto::ButtonKey::Talk, proto::ButtonAction::Click,
+                                             ++_seq, now));
+            }
+        }
+    }
     M5.update();
     if (M5.Touch.getCount() > 0 && M5.Touch.getDetail().wasPressed()) {
         _idle.interact(now);  // a tap wakes the face too

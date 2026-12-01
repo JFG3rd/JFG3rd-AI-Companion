@@ -476,6 +476,8 @@ A keycap event. `key`: `talk` (Key 1) or `privacy` (Key 2). `action`: `click` or
 A long press on `talk` restarts the body locally (the escape hatch, handled in the keycap driver so it
 works even when the app hangs). It is **not** sent: the Pi just sees the body disconnect and reconnect.
 `privacy` long presses are sent.
+The head sends `button` too: a tap on the touch sensor on top of its head is `{"key":"talk","action":"click"}`
+(capability `touch_top`), so the Pi listens as after the body's Talk key.
 
 ```json
 {"v":1,"type":"button","seq":14,"t_ms":16100,"key":"talk","action":"click"}

@@ -77,7 +77,7 @@ class DeviceServer:
         # Called with (card_id, action) when the body reports a tap on a prompt card.
         self.on_card_action: Callable[[str, str], None] | None = None
         # The body's keycaps (key, action) and its privacy switch (on), for the listening service.
-        self.on_button: Callable[[str, str], None] | None = None
+        self.on_button: Callable[[str, str, Role], None] | None = None  # (key, action, which device)
         self.on_privacy: Callable[[bool], None] | None = None
 
     # ------------------------------------------------------------------ lifecycle
@@ -360,6 +360,15 @@ class DeviceServer:
                 head.last_state = msg
             case MsgType.DIAG:
                 head.last_diag = msg
+            case MsgType.BUTTON:
+                # The touch sensor on top of the head: a tap is the Talk key, as on the body.
+                key, action = msg.get("key"), msg.get("action")
+                log.info("head button: %s %s", key, action)
+                if self.on_button is not None and isinstance(key, str) and isinstance(action, str):
+                    try:
+                        self.on_button(key, action, Role.HEAD)
+                    except Exception:  # a handler bug must not drop the head's session
+                        log.exception("button handler failed")
             case _:
                 return False
         return True
@@ -391,7 +400,7 @@ class DeviceServer:
                 key, action = msg.get("key"), msg.get("action")
                 if self.on_button is not None and isinstance(key, str) and isinstance(action, str):
                     try:
-                        self.on_button(key, action)
+                        self.on_button(key, action, Role.BODY)
                     except Exception:  # a handler bug must not drop the body's session
                         log.exception("button handler failed")
             case MsgType.PRIVACY:

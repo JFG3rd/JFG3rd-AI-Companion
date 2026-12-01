@@ -53,6 +53,11 @@ constexpr float HEAD_UPDATE_RATE_HZ                 = 25.0f; // max servo target
 constexpr float DISPLAY_UPDATE_RATE_HZ              = 5.0f;  // status screen
 constexpr float FACE_RATE_HZ                        = 30.0f; // face checks; it only redraws when something changed
 constexpr float TOUCH_POLL_RATE_HZ                  = 30.0f; // M5.update(): the screen tap
+// The head's 12 RGB LEDs: green while the Pi listens, else the hair's (or helmet's) colour, dimmed.
+constexpr uint32_t LED_LISTENING_RGB                = 0x00FF40;
+constexpr uint32_t LED_BRIGHTNESS_PCT               = 40;
+// A touch on top of the head this short (or shorter) is a tap = the Talk key.
+constexpr uint32_t TOP_TAP_MAX_MS                   = 1500;
 constexpr uint32_t STATUS_ON_TAP_MS                 = 10000; // a tap shows the status screen this long
 constexpr float WEBSOCKET_TELEMETRY_RATE_HZ         = 1.0f;  // periodic `state` + `diag`
 constexpr uint32_t LINK_PING_INTERVAL_MS            = 2000;  // StackChan->Pi ping for RTT display

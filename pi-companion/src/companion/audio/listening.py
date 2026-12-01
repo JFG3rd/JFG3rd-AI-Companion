@@ -38,6 +38,7 @@ CARD_ID = "listen"
 WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
 WAKE_CHUNK = 1280  # samples: openWakeWord's 80 ms
+STOP_AFTER_S = 1.5  # a Talk tap stops listening only after this long
 
 
 class WakeDetector:
@@ -104,6 +105,7 @@ class ListenService:
         self._wake: WakeDetector | None = None
         self._stopping: asyncio.Task[None] | None = None
         self._announce_task: asyncio.Task[None] | None = None
+        self._once_started = 0.0
         self.last_error: str | None = None
         self._load()
 
@@ -176,13 +178,20 @@ class ListenService:
             f' (say "{self.status()["wake_phrase"]}")' if mode == "wake" else ""
         )
 
-    def on_button(self, key: str, action: str) -> None:
-        """The Talk key: hear one sentence now (a second click while listening stops it)."""
+    def on_button(self, key: str, action: str, source: Role = Role.BODY) -> None:
+        """The Talk key: hear one sentence now. On the body a second click while listening stops it;
+        a tap on the head only starts (user, 2026-12-01: touching it again is too easy)."""
         if key != "talk" or action != "click":
             return
         if self._once_task is not None and not self._once_task.done():
-            self._once_task.cancel()
+            if source is Role.HEAD:
+                return
+            # A second tap stops it, but not a double tap or a bouncy sensor (the head's top sent
+            # two clicks 0.24 s apart, 2026-12-01): only after it has listened for a moment.
+            if time.monotonic() - self._once_started >= STOP_AFTER_S:
+                self._once_task.cancel()
             return
+        self._once_started = time.monotonic()
         self._once_task = asyncio.get_running_loop().create_task(self.listen_once())
 
     def on_privacy(self, on: bool) -> None:
@@ -335,8 +344,8 @@ class ListenService:
 
     # ------------------------------------------------------------------ the body's status bar
     async def _announce(self, poll_s: float = 0.25, every_s: float = 5.0) -> None:
-        """listen_state to the body: on every change, and every few seconds (a body that just
-        connected catches up)."""
+        """listen_state to the body and the head: on every change, and every few seconds (a device
+        that just connected catches up)."""
         last: tuple[str, str, bool] | None = None
         sent_at = 0.0
         while True:
@@ -345,15 +354,18 @@ class ListenService:
             now = (self.state, self.mode, privacy)
             if now == last and time.monotonic() - sent_at < every_s:
                 continue
-            if self._server.session(Role.BODY) is None:
+            roles = [r for r in (Role.BODY, Role.HEAD) if self._server.session(r) is not None]
+            if not roles:
                 last = None
                 continue
             fields: dict[str, Any] = {"state": "idle" if privacy else self.state, "mode": self.mode}
             if self.mode == "wake":
                 fields["phrase"] = self.status()["wake_phrase"][:24]
-            with contextlib.suppress(NotConnectedError, TimeoutError, ValueError):
-                await self._server.send(MsgType.LISTEN_STATE, to=Role.BODY, **fields)
-                last, sent_at = now, time.monotonic()
+            # The body's status bar, and the head's LEDs (green while it listens).
+            for role in roles:
+                with contextlib.suppress(NotConnectedError, TimeoutError, ValueError):
+                    await self._server.send(MsgType.LISTEN_STATE, to=role, **fields)
+            last, sent_at = now, time.monotonic()
 
     # ------------------------------------------------------------------ the body's card
     def _card_free(self) -> bool:

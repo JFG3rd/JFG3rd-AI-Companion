@@ -68,3 +68,25 @@ async def test_what_is_heard_stays_out_of_the_log_by_default(server, tmp_path) -
     again = ListenService(server, WhisperStt(tmp_path / "stt"), settings, tmp_path / "wake")
     assert again.log_text is True
     assert parse_command("listen log off").args == ("log", "off")
+
+
+async def test_a_tap_on_the_heads_top_is_the_talk_key(server) -> None:
+    pressed: list[tuple[str, str]] = []
+    server.on_button = lambda key, action, source: pressed.append((key, action, source.value))
+    assert server._on_head_message({"type": "button", "key": "talk", "action": "click"})
+    assert pressed == [("talk", "click", "head")]
+
+
+async def test_a_head_tap_never_stops_listening(server, tmp_path) -> None:
+    from companion.stackchan.protocol import Role
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    running = asyncio.get_running_loop().create_future()  # stands in for a sentence being heard
+    svc._once_task = asyncio.ensure_future(running)
+    svc._once_started = 0.0  # long ago: a body click would stop it now
+    svc.on_button("talk", "click", Role.HEAD)
+    await asyncio.sleep(0)
+    assert not svc._once_task.cancelled()
+    svc.on_button("talk", "click", Role.BODY)
+    await asyncio.sleep(0)
+    assert svc._once_task.cancelled()
