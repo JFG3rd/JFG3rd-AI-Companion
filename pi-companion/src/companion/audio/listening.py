@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import json
 import logging
 import re
+import sys
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -42,6 +44,7 @@ CARD_ID = "listen"
 WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
 WAKE_CHUNK = 1280  # samples: openWakeWord's 80 ms
+VERIFY_S = 3.0  # a trained phrase's trigger: Whisper checks this much of the audio before it
 STOP_AFTER_S = 1.5  # a Talk tap stops listening only after this long
 TYPED = "say:"  # wake_model prefix of a typed phrase (spotted by Whisper)
 SPOT_MAX_S = 5.0  # longer utterances are conversation, not a wake phrase: not transcribed
@@ -90,6 +93,12 @@ class WakeDetector:
 
         self._np = np
         self.name = model
+        # Models trained here (wake_train.py) say which phrase they are for: Whisper checks each trigger.
+        self.verify_phrase: str | None = None
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            meta = json.loads((model_dir / f"{model}.json").read_text())
+            if meta.get("verify"):
+                self.verify_phrase = str(meta["phrase"])
         self._model = Model(
             wakeword_models=[str(model_dir / f"{model}.onnx")],
             inference_framework="onnx",
@@ -148,6 +157,8 @@ class ListenService:
         self._stopping: asyncio.Task[None] | None = None
         self._announce_task: asyncio.Task[None] | None = None
         self._once_started = 0.0
+        self._train_proc: asyncio.subprocess.Process | None = None
+        self._train_phrase: str | None = None
         self.last_error: str | None = None
         self._load()
 
@@ -202,7 +213,7 @@ class ListenService:
     def phrase_name(model: str) -> str:
         if model.startswith(TYPED):
             return model[len(TYPED) :]
-        return model.split("_v")[0].replace("_", " ")
+        return re.sub(r"_v[\d.]+$", "", model).replace("_", " ")  # hey_jarvis_v0.1, hey_robot_v1
 
     @property
     def typed_phrase(self) -> str | None:
@@ -246,6 +257,81 @@ class ListenService:
         how = " (typed: spotted by Whisper)" if detector is None else ""
         return f'wake phrase: "{self.phrase_name(chosen)}"{how}'
 
+    # ------------------------------------------------------------------ training (stage 2)
+    @property
+    def _train_dir(self) -> Path:
+        return self._wake_dir.parent / "wake_train"
+
+    def training(self) -> dict[str, Any] | None:
+        """The running training's progress, else the last one's (for the panel)."""
+        from companion.audio.wake_train import slug
+
+        files = []
+        if self._train_phrase:
+            files.append(self._train_dir / slug(self._train_phrase) / "progress.json")
+        with contextlib.suppress(OSError):
+            files += sorted(
+                self._train_dir.glob("*/progress.json"), key=lambda p: p.stat().st_mtime, reverse=True
+            )
+        for f in files:
+            with contextlib.suppress(OSError, ValueError):
+                data = json.loads(f.read_text())
+                data["running"] = self._train_proc is not None and self._train_proc.returncode is None
+                return data
+        return None
+
+    async def train(self, phrase: str) -> str:
+        """Train a wake-phrase model for a phrase in the background (companion.audio.wake_train); when it
+        is done and the phrase is the typed wake phrase in use, the model takes over."""
+        phrase = " ".join(phrase.lower().split())
+        if phrase.startswith(TYPED):
+            phrase = phrase[len(TYPED) :].strip()
+        if not _PHRASE_OK.match(phrase) or not 1 <= len(phrase.split()) <= 5:
+            return "a wake phrase is 1 to 5 words (letters, spaces, ' and -), at most 40 characters"
+        if self._train_proc is not None and self._train_proc.returncode is None:
+            return f'already training "{self._train_phrase}" (listen train stop)'
+        if importlib.util.find_spec("torch") is None:
+            return "training needs PyTorch on the Pi: tools/get_wake_train.sh"
+        from companion.audio.wake_train import slug
+
+        log_file = self._train_dir / slug(phrase) / "train.log"
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        with log_file.open("ab") as out:
+            self._train_proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "companion.audio.wake_train",
+                phrase,
+                "--state",
+                str(self._wake_dir.parent),
+                stdout=out,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+        self._train_phrase = phrase
+        asyncio.get_running_loop().create_task(self._after_training(self._train_proc, phrase))
+        log.info('training a wake-phrase model for "%s"', phrase)
+        return f'training "{phrase}" in the background (an hour or more; progress on the panel)'
+
+    async def stop_training(self) -> str:
+        proc = self._train_proc
+        if proc is None or proc.returncode is not None:
+            return "no training is running"
+        proc.terminate()
+        await proc.wait()
+        return f'training "{self._train_phrase}" stopped (started again, it continues where it was)'
+
+    async def _after_training(self, proc: asyncio.subprocess.Process, phrase: str) -> None:
+        code = await proc.wait()
+        if code != 0:
+            log.warning('training "%s" ended with code %s (see state/wake_train/)', phrase, code)
+            return
+        from companion.audio.wake_train import slug
+
+        model = f"{slug(phrase)}_v1"
+        log.info('wake-phrase model for "%s" trained: %s', phrase, model)
+        if self.wake_model == TYPED + phrase:  # the trained model takes over from the Whisper spotting
+            await self.set_phrase(model)
+
     def status(self) -> dict[str, Any]:
         """JSON-ready, for the control panel."""
         top = self._server.state.last_state.get("top_touch")
@@ -256,6 +342,7 @@ class ListenService:
             ],
             "wake_typed": self.typed_phrase is not None,
             "last_wake": self.last_wake,
+            "training": self.training(),
             "top_touch": top if isinstance(top, int) and self._server.connected else None,
             "mode": self.mode,
             "state": self.state,
@@ -504,9 +591,14 @@ class ListenService:
         heard = asyncio.Event()
         wake = self._wake
         wake.reset()
+        recent: deque[bytes] = deque(maxlen=int(VERIFY_S / 0.02))  # 20 ms frames
+        verify_with = self.spot_model() if wake.verify_phrase else None
+        snapshot: list[bytes] = []
 
         def on_frame(pcm: bytes) -> None:
-            if not hub.playing and wake.feed(pcm):
+            recent.append(pcm)
+            if not heard.is_set() and not hub.playing and wake.feed(pcm):
+                snapshot[:] = list(recent)
                 heard.set()
 
         await self._quiet(hub)
@@ -514,7 +606,19 @@ class ListenService:
         self._recorder.on_frame = on_frame
         await hub.capture(True)
         try:
-            await heard.wait()
+            while True:
+                await heard.wait()
+                if wake.verify_phrase is None or verify_with is None:
+                    break
+                t = await asyncio.to_thread(self.stt.transcribe, b"".join(snapshot), verify_with)
+                if match_phrase(wake.verify_phrase, t.text) is not None:
+                    self.last_wake = f'{time.strftime("%H:%M:%S")}: heard as "{t.text[:60]}" (checked)'
+                    break
+                log.info("wake trigger (%.2f) not confirmed by Whisper", wake.last_score)
+                if self.log_text:
+                    log.info("  it was: %r", t.text)
+                wake.reset()
+                heard.clear()
             log.info("wake phrase heard (%.2f)", wake.last_score)
         finally:
             self._recorder.on_frame = None

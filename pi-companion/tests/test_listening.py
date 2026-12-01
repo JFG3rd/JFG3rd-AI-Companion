@@ -158,3 +158,27 @@ async def test_a_typed_phrase_becomes_the_wake_phrase(server, tmp_path) -> None:
     assert status["wake_typed"] is True
     assert await again.set_mode("wake") == 'listening mode: wake (say "hey robot")'
     await again.set_mode("tap")
+
+
+async def test_training_needs_a_good_phrase_and_reports_progress(server, tmp_path) -> None:
+    from companion.audio.wake_train import similar_texts, slug
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    assert "1 to 5 words" in await svc.train("<b>")
+    assert svc.training() is None
+    prog = tmp_path / "wake_train" / slug("hey robot") / "progress.json"
+    prog.parent.mkdir(parents=True)
+    prog.write_text(json.dumps({"phrase": "hey robot", "stage": "speak", "pct": 40, "message": "x"}))
+    t = svc.status()["training"]
+    assert t["phrase"] == "hey robot" and t["running"] is False
+    assert slug("Hey, Robot!") == "hey_robot" and svc.phrase_name("hey_robot_v1") == "hey robot"
+    assert svc.phrase_name("hey_vera_v0.1") == "hey vera"  # not cut at "_v"era
+    import random
+
+    texts = similar_texts("hey robot", 50, random.Random(1))
+    assert len(texts) == 50 and "hey robot" not in [t.lower() for t in texts]
+
+
+def test_train_parsing() -> None:
+    assert parse_command("listen train Hey Robot").args == ("train", "hey robot")
+    assert parse_command("listen train stop").args == ("train", "stop")

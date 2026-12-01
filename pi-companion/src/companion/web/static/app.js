@@ -105,7 +105,10 @@ let voiceState = null;
 
 const LISTEN_STATES = { idle: "ready", waiting: "waiting", listening: "listening…", thinking: "turning it into text…" };
 
+let lastListen = null;
+
 function showListening(l) {
+  lastListen = l;
   if (!l) { $("listenState").textContent = "not running"; return; }
   const wake = l.mode === "wake" ? ` · say "${l.wake_phrase}"` : "";
   $("listenState").textContent = l.privacy ? "privacy on: not listening"
@@ -113,6 +116,12 @@ function showListening(l) {
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
   $("wakeNow").textContent = (l.wake_phrase || "–") + (l.wake_typed ? " (typed; Whisper listens for it)" : "");
   $("wakeLast").textContent = l.last_wake ? `Last woken ${l.last_wake}` : "";
+  const t = l.training;
+  $("wakeTrainStop").hidden = !(t && t.running);
+  $("wakeTrainState").textContent = !t ? ""
+    : t.running ? `Training "${t.phrase}": ${t.message || t.stage} (${t.pct ?? 0} %)`
+    : t.stage === "done" ? `Trained "${t.phrase}": ${t.message.replace(/^done: /, "")}`
+    : `Training "${t.phrase}" ${t.stage === "failed" ? t.message : "stopped at " + (t.message || t.stage)}`;
   const sel = $("wakeSel"), phrases = l.wake_phrases || [], pkey = JSON.stringify(phrases);
   if (sel.dataset.key !== pkey && document.activeElement !== sel) {
     sel.dataset.key = pkey;
@@ -221,6 +230,11 @@ function setupVoice() {
     if (text) { send(`listen phrase ${text}`); $("wakeText").value = ""; }
   };
   $("wakeTextUse").onclick = useTyped;
+  $("wakeTrain").onclick = () => {
+    const text = $("wakeText").value.trim().replace(/\s+/g, " ") || (lastListen && lastListen.wake_typed ? lastListen.wake_phrase : "");
+    if (text) send(`listen train ${text}`);
+  };
+  $("wakeTrainStop").onclick = () => send("listen train stop");
   $("wakeText").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); useTyped(); } };
   $("sayLang").onchange = () => fillVoices(true);
   $("voiceSel").onchange = voiceSelChanged;

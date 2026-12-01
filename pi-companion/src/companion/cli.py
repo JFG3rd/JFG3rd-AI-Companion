@@ -45,7 +45,8 @@ volume PCT          the body's speaker volume 0..100 (saved on the body)
 listen              hear one sentence from the body's microphone (until you pause) and show the text;
                     listen mode tap|wake|always (how it starts listening), listen status,
                     listen log on|off (also write what is heard into the log; off by default),
-                    listen phrase NAME (the wake phrase), listen touch 1..16 (the head's top sensor)
+                    listen phrase NAME (the wake phrase), listen touch 1..16 (the head's top sensor),
+                    listen train PHRASE|stop (train a model for your own phrase, in the background)
 listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
@@ -209,6 +210,12 @@ def parse_command(line: str) -> Command | None:
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
+        if raw_args[0].lower() == "train":
+            if len(raw_args) < 2:
+                raise CommandError(
+                    "listen train: the phrase to train, e.g. hey robot (or: listen train stop)"
+                )
+            return Command("listen", ("train", " ".join(raw_args[1:]).lower()))
         if raw_args[0].lower() == "phrase":
             if len(raw_args) < 2:
                 raise CommandError("listen phrase: the wake phrase, e.g. hey jarvis")
@@ -534,6 +541,12 @@ class CommandRunner:
                         if self.listen is None:
                             return "the listening service is not running"
                         return await self.listen.set_phrase(str(cmd.args[1]))
+                    case "train":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        if cmd.args[1] == "stop":
+                            return await self.listen.stop_training()
+                        return await self.listen.train(str(cmd.args[1]))
                     case "touch":
                         reply = await self._server.request(MsgType.TOP_TOUCH, sensitivity=int(cmd.args[1]))
                         return _ack_text(reply, f"the head's top touch sensitivity: {int(cmd.args[1])} of 16")

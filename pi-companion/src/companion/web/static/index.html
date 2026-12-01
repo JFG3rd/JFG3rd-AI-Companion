@@ -225,7 +225,10 @@
       <label for="wakeText">Your own phrase <small>(1–5 words, e.g. hey robot; works at once)</small></label>
       <input type="text" id="wakeText" maxlength="40" placeholder="hey robot">
       <button id="wakeTextUse">Use this phrase</button>
+      <button id="wakeTrain" title="Build a real wake-phrase model for this phrase on the Pi (an hour or more, in the background); it then replaces the Whisper spotting">Train a model</button>
+      <button id="wakeTrainStop" hidden>Stop training</button>
     </div>
+    <p class="live" id="wakeTrainState"></p>
     <p class="live" id="wakeLast"></p>
     <div class="row">
       <label for="topTouch">Head-tap sensitivity <output id="topTouchOut">–</output> of 16

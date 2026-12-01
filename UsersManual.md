@@ -499,8 +499,16 @@ hey rhasspy; more with `tools/get_wake_models.sh NAME`. **Your own phrase:** typ
 works at once. The Pi then turns every short utterance (up to 5 s) into text with Whisper's tiny model (~1.7 s)
 and wakes when the phrase is in it, allowing a small mishearing ("hey Robert"). Say more in the same breath
 ("Hey robot, what time is it?") and that is taken as the sentence, without "Yes?". It reacts ~2 s later than a
-trained phrase and works harder while people talk; a trained model for your phrase is planned. Typed phrases
-stay in the list (marked "typed"). **Head-tap sensitivity** (1–16, default 13; higher
+trained phrase and works harder while people talk. Typed phrases stay in the list (marked "typed").
+
+**Train a model for your phrase:** press **Train a model** (`listen train hey robot`; once per Pi first:
+`tools/get_wake_train.sh`, ~250 MB). The Pi trains in the background at low priority: the first training
+downloads ~4 GB of training data once and takes ~25 minutes (most of it making the phrase in its 24 voices);
+the card shows the progress and **Stop training** (started again, it continues where it stopped). When it is
+done and the phrase is the typed wake phrase in use, the trained model takes over by itself. It listens all
+the time at little cost, and each time it thinks it heard the phrase, Whisper checks the last 3 s (~1.5 s)
+before the robot wakes, which filters out its false triggers (measured: ~0.75 an hour on everyday audio before
+the check). The card shows how the phrase was last heard ("checked" after Whisper's check). **Head-tap sensitivity** (1–16, default 13; higher
 reacts to lighter taps; `listen touch 14`) is saved on the head; raise it if taps are missed, lower it if the
 head starts listening by itself.
 
