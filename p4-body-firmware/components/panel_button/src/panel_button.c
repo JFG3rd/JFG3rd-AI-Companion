@@ -119,7 +119,7 @@ static void panel_led_init(unsigned key)
         .strip_gpio_num = gpio,
         .max_leds       = 1,
         /* The keycap's SK6805 is protocol-identical to the WS2812: one wire,
-         * 800 kHz, GRB byte order. */
+         * 800 kHz, GRB byte order (checked 2026-12-01: RGB showed blue as purple). */
         .led_model      = LED_MODEL_WS2812,
         .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB,
     };

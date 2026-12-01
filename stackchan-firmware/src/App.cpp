@@ -1056,8 +1056,9 @@ void App::updateLeds(uint32_t now)
 void App::pollTouch(uint32_t now)
 {
     // The touch sensor on top of the head (three zones, front to back): a short touch there is
-    // the Talk key, as on the body: the Pi listens to one sentence. Any zones count: a flat hand
-    // crosses all three and reads as a "swipe" (2026-12-01), and that should talk too. A touch held
+    // the Talk key, as on the body: the Pi listens to one sentence. The touch must reach all three
+    // zones (front, middle, back: a flat hand or fingers across the top; user, 2026-12-01, after taps
+    // nobody made) and last at least TOP_TAP_MIN_MS. A touch held
     // longer than TOP_TAP_MAX_MS (a hand resting there) does not count, nor one within 0.8 s of
     // the last (one touch can bounce).
     M5StackChan.TouchSensor.update();
@@ -1071,11 +1072,23 @@ void App::pollTouch(uint32_t now)
     }
     if (M5StackChan.TouchSensor.wasPressed()) {
         _top_pressed_ms = now;
+        _top_zones      = 0;
+    }
+    if (_top_pressed_ms != 0) {  // which zones this touch reached
+        const auto& in = M5StackChan.TouchSensor.getIntensities();
+        for (size_t z = 0; z < in.size(); ++z) {
+            if (in[z] > 0) _top_zones |= static_cast<uint8_t>(1u << z);
+        }
     }
     if (M5StackChan.TouchSensor.wasReleased() && _top_pressed_ms != 0) {
         const uint32_t held = now - _top_pressed_ms;
         _top_pressed_ms     = 0;
-        if (held <= config::TOP_TAP_MAX_MS && now - _last_top_tap_ms >= 800) {
+        if (held < config::TOP_TAP_MIN_MS) {
+            ESP_LOGI(TAG, "top touch of %lu ms ignored (too short for a tap)", static_cast<unsigned long>(held));
+        } else if (_top_zones != 0b111) {
+            ESP_LOGI(TAG, "top touch ignored: zones %c%c%c, all three needed", _top_zones & 1 ? 'F' : '-',
+                     _top_zones & 2 ? 'M' : '-', _top_zones & 4 ? 'B' : '-');
+        } else if (held <= config::TOP_TAP_MAX_MS && now - _last_top_tap_ms >= 800) {
             _last_top_tap_ms = now;
             _idle.interact(now);
             ESP_LOGI(TAG, "tap on top of the head (%lu ms): talk", static_cast<unsigned long>(held));

@@ -479,11 +479,11 @@ small speech models, ~600 MB) and, for the wake phrase, `tools/get_wake_models.s
 
 | Mode | How | Note |
 |---|---|---|
-| **Tap to talk** (default) | a **tap on top of the head** (its touch sensor: a short touch, a fingertip or the flat hand), the green **🎤 Talk** button in the body's status bar, the Talk keycap, *Listen now* in the panel, or `listen` | listens for one sentence; a tap on the head only starts it, a second tap on the body's button or key (after 1.5 s) stops it; a hand resting on the head (over 1.5 s) does not count |
+| **Tap to talk** (default) | a **tap on top of the head** (its touch sensor: a short touch across all three zones, front to back: a flat hand or fingers laid along the top; a fingertip alone does not count), the green **🎤 Talk** button in the body's status bar, the Talk keycap, *Listen now* in the panel, or `listen` | listens for one sentence; a tap on the head only starts it, a second tap on the body's button or key (after 1.5 s) stops it; a hand resting on the head (over 1.5 s) does not count |
 | **Wake phrase** | say the phrase; the robot answers "Yes?" and listens for one sentence | the phrase is "Hey Jarvis" for now ("Hey Robot" is planned); it must be clear and held: it once took part of a phone call for it |
 | **Always** | just speak | every sentence it hears counts: use only when you are alone |
 
-The robot does not listen while it speaks. A sentence ends about 0.8 s after you stop; it is then turned into
+The robot does not listen while it speaks, and not at all while privacy is on: a Talk tap then does nothing. A sentence ends about 0.8 s after you stop; it is then turned into
 text in English or German (decided per sentence), in ~3 s with the base model (`listen model base|small`:
 small gets German a little better and takes ~10 s).
 

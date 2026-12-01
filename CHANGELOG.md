@@ -5,6 +5,9 @@ Protocol changes are always listed explicitly.
 
 ## [Unreleased]
 
+### Fixed
+- **Taps on the head nobody made, and the keycap colours** (user, 2026-12-01). The head sent Talk taps by itself (two of them recorded 15 s of the room). A tap now must reach all three zones of the top sensor (front, middle, back; user's choice) and last at least 80 ms (`TOP_TAP_MIN_MS`); ignored touches are logged with their zones. While privacy is on, the Pi ignores Talk from head and body (no "Listening..." card).
+
 ### Added
 - **Body keycaps: the Talk key blue, LEDs rewritten every 3 s** (user, 2026-12-01: the keys stayed dark and it was unclear which was Talk). With the Pi connected the Talk key is blue and the Privacy key green (red with privacy on); the setup access point is now purple. The colours written while the body started were lost on the unit, so the body writes them again every 3 s (`KEY_LED_REFRESH_MS`). Each key's raw switch level is logged on change (`panel_button_raw_level`), which showed the Talk key works. A fast flicker remains; suspected the body's new power supply. Tests: body 34.
 - **Head-tap sensitivity and the wake phrase on the panel** (user, 2026-12-01: light two-finger taps were missed). The *Listening* card shows the wake phrase in use with a list of the installed ones and *Change wake phrase* (`listen phrase NAME`; the wake loop restarts with it; saved in `state/listen.json`), and a **head-tap sensitivity** slider, 1–16 (`listen touch N`). **Protocol:** new `top_touch` (Pi → head, acked; schema and example); the head saves it in NVS and reports it in `state.top_touch`. Default raised to 13 (the sensor's high range, level 4). Wake models added: hey mycroft, alexa, hey rhasspy. Tests: Pi 213, protocol 42.

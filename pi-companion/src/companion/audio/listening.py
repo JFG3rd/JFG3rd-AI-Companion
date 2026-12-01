@@ -221,6 +221,9 @@ class ListenService:
         a tap on the head only starts (user, 2026-12-01: touching it again is too easy)."""
         if key != "talk" or action != "click":
             return
+        if self._server.body.privacy:  # no "Listening..." card either: nothing is heard
+            log.info("talk (%s) ignored: privacy is on", source.value)
+            return
         if self._once_task is not None and not self._once_task.done():
             if source is Role.HEAD:
                 return

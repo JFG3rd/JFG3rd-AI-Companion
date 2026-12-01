@@ -58,6 +58,8 @@ constexpr uint32_t LED_LISTENING_RGB                = 0x00FF40;
 constexpr uint32_t LED_BRIGHTNESS_PCT               = 40;
 // A touch on top of the head this short (or shorter) is a tap = the Talk key.
 constexpr uint32_t TOP_TAP_MAX_MS                   = 1500;
+// Shorter touches are not taps: the sensor sent taps nobody made (2026-12-01), likely short blips.
+constexpr uint32_t TOP_TAP_MIN_MS                   = 80;
 // The top sensor's sensitivity 1..16 (the Si12T's type low levels 0-7, then type high levels 0-7;
 // the BSP documents "high" as more sensitive; that higher levels are too is assumed). Set from the
 // panel (top_touch) and saved. 13 = high / level 4, the BSP's earlier default; M5Stack's original

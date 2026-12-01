@@ -117,3 +117,13 @@ def test_phrase_and_touch_parsing() -> None:
             assert "listen" in str(exc)
         else:
             raise AssertionError(bad)
+
+
+async def test_talk_is_ignored_while_privacy_is_on(server, tmp_path) -> None:
+    from companion.stackchan.protocol import Role
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    server.body.privacy = True
+    svc.on_button("talk", "click", Role.HEAD)
+    svc.on_button("talk", "click")
+    assert svc._once_task is None  # nothing started, no "Listening..." card
