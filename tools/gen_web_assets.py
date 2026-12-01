@@ -28,9 +28,12 @@ OUT = os.path.join(FIRMWARE_DIR, "lib", "WebPortal", "src", "WebPortalAssets.h")
 
 # Only files present in this repository belong here. Add a new entry when a
 # corresponding source asset is added to stackchan-firmware/web/.
+# Paths relative to stackchan-firmware/web/; the Wi-Fi page and the stylesheet
+# are shared with the body display (shared/web/).
 ASSETS = [
-    ("style.css", "kStyleCss"),
-    ("wifi-setup.html", "kWifiSetupHtml"),
+    ("../../shared/web/style.css", "kStyleCss"),
+    ("../../shared/web/wifi-setup.html", "kWifiSetupHtml"),
+    ("app.js", "kAppJs"),
 ]
 
 

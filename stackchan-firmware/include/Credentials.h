@@ -22,3 +22,9 @@
 #ifndef WIFI_DNS
 #define WIFI_DNS ""
 #endif
+#ifndef WIFI_NETWORKS
+#define WIFI_NETWORKS  // an older secrets.h: only WIFI_SSID
+#endif
+#ifndef WIFI_STATIC_IPS
+#define WIFI_STATIC_IPS  // an older secrets.h: only WIFI_STATIC_IP
+#endif

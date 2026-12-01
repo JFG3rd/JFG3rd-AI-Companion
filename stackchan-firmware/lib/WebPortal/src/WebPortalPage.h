@@ -53,7 +53,8 @@ var last = null;
 
 /* Robot navigation: this head, the body's console, the Pi's control panel. */
 function renderNav(s) {
-  var nav = $("slNav"), items = [{ href: "/", label: "Head", here: true }];
+  var nav = $("slNav"), items = [{ href: "/", label: "Head", here: true },
+                                 { href: "/wifi-setup.html", label: "Network", own: true }];
   if (s && s.links && s.links.body) items.push({ href: s.links.body, label: "Body" });
   if (s && s.links && s.links.panel) items.push({ href: s.links.panel, label: "Control panel" });
   var key = JSON.stringify(items);
@@ -63,7 +64,7 @@ function renderNav(s) {
   items.forEach(function (it) {
     var a = document.createElement("a");
     a.href = it.href; a.textContent = it.label;
-    a.className = "sl-nav-link" + (it.here ? " active" : " ext");
+    a.className = "sl-nav-link" + (it.here ? " active" : it.own ? "" : " ext");
     nav.appendChild(a);
   });
 }

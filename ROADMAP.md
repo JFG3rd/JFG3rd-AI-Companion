@@ -1,8 +1,10 @@
 # Roadmap
 
-**Where we are (2026-10-03):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first part (the
-head's own page); M2 built and calibrated on the unit, on-robot checks pending; M3 largely done. **Now: M4**
-(slice A, the body speaks, done and heard on the unit; next: slice B, listening).
+**Where we are (2026-12-01):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first part (the
+head's own page); M2: the head follows the nearest person on the unit, with the radar mounted upright and a
+new walk calibration; M3 largely done; M4 slice A (the body speaks) done and heard on the unit. Since
+2026-11-29: the Pi reinstalled (Debian 13, Pironman 5 case), the body's full-screen menu, update screen and
+working updates over Wi-Fi. **Next: M4 slice B, listening.**
 
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
@@ -33,18 +35,33 @@ on real hardware.
 
 - [x] Browser page on the Pi (`:8080`): emotions, head sliders + gaze pad, auto/self-test/diag, body cards, live state, radar plot, console
 - [x] Face looks (shape, hair, nose, colours, brows, lashes, lips), body looks (figure, outfit, colours) and combined Looks, emotion and gesture buttons, body orientation (2026-09-30)
-- [ ] Arm control on its own (needs the `gesture` message), radar calibration routine (see Milestone 2), neutral-pitch fine-tuning
+- [x] Radar calibration in the panel: Start, ruler values (offsets, height), the raw radar view with your path and the fitted line (2026-11-30)
+- [ ] Arm control on its own (needs the `gesture` message), neutral-pitch fine-tuning
 - [ ] Later parts of the Pi website: transcripts, settings, logs and latency dashboards (see ARCHITECTURE.md)
+
+## Milestone 1.4: Login security for every web page (planned, not started)
+
+Asked for 2026-12-01 (user). Today the control panel uses HTTP Basic auth with one shared password, and the
+head's and the body's device consoles have no login at all (only the body's firmware upload needs the OTA
+password).
+
+- [ ] Stronger login for the control panel (not one shared password sent with every request)
+- [ ] A login for the head's and the body's device consoles too, including their settings and actions
+- [ ] **From the control panel straight into the head's and the body's pages:** someone logged in to the
+  panel opens them from its links without logging in again; anyone else has to log in
+- [ ] Keep it working without the internet and without the Pi where it does today (the device pages work
+  on their own); secrets stay out of the repository
+- [ ] Docs: UsersManual (logins, how to reset a forgotten password), ARCHITECTURE
 
 ## Milestone 1.1: StackChan device console
 
-*First part done 2026-10-03:* the head's own page (status, follow people, radar plot, calibration in use, head buttons, links to the body and the panel). Still open below: Wi-Fi setup and settings on the head, logs, OTA upload, the AP fallback.
+*First part done 2026-10-03:* the head's own page (status, follow people, radar plot, calibration in use, head buttons, links to the body and the panel). Still open below: logs, OTA upload, the AP fallback. **Done 2026-12-01:** Wi-Fi for several places on the head (below).
 The body got OTA upload (with rollback) and its log on its page on 2026-10-03; the head's OTA is ArduinoOTA (`cores3_ota`).
 
 A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").
 
 - Arduino `WebServer` portal starts after Wi-Fi initialization; expand it only after the read-only portal is stable
-- Fix: don't call `WiFi.reconnect()` while the driver's auto-reconnect is already retrying (logs `sta is connecting, return error`); spaced-out Wi-Fi retries
+- [x] **Several Wi-Fi networks (user, 2026-12-01):** the head keeps up to 8 saved networks (NVS, seeded from `secrets.h`: `WIFI_SSID`, `WIFI_NETWORKS`, `WIFI_STATIC_IPS`), each with its own fixed address, in a preferred order. It scans, then joins the most preferred network in range. The head and the body share one Wi-Fi page (`shared/web/wifi-setup.html`, the same routes on both): reorder, forget, add, addressing. The body scans at start-up too (it used to try an out-of-range network first, ~15 s). Its own reconnect replaced the driver's (the `WiFi.reconnect()` overlap is gone)
 - Access-point fallback with a captive Wi-Fi setup page; settings in NVS (Wi-Fi, Pi host, radar sign, rates, brightness)
 - Pages: dashboard, live radar plot, live logs (PSRAM ring buffer, filters, download), diagnostics, calibration, OTA upload
 - Optional batched log persistence to microSD, which must not cause face frame drops
@@ -60,10 +77,11 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 
 - [x] **Slice A, Pi multi-device server:** one path, `role` in `hello` (missing = head), one session per role, `emotion` broadcast, `display_show`/`display_clear`, `body_state`, `touch`, `button`, `privacy`; console `devices`, `emotion`, `body …`, `ping body|all`; body simulator; schemas and tests
 - [x] **Slice B, shared C++ protocol library** for the head and body firmware (`shared/firmware/`): `Protocol` and `Timing` moved; `emotion`, `display_show`/`display_clear` parsing, `role` in `hello`, `body_state`/`touch`/`button`/`privacy` encoders
-- [x] **Slice C, `p4-body-firmware/`:** ESP-IDF skeleton from SpectraLab-P4 (Wi-Fi via the C6, display, touch, keycaps, device console), Pi link, BodyModel, body view, text cards, status overlay. Builds for both boards; 25 native tests; not yet on hardware
+- [x] **Slice C, `p4-body-firmware/`:** ESP-IDF skeleton from SpectraLab-P4 (Wi-Fi via the C6, display, touch, keycaps, device console), Pi link, BodyModel, body view, text cards, status overlay. Builds for both boards; 25 native tests then (34 now), since verified on hardware
 - [x] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md): flashing, Wi-Fi, Pi link, emotions, cards, touch, keys and resilience verified; layout reworked after the first look; portrait and landscape both supported (a console setting, following the 3D model); LEDs verified. Running with the head against the real Pi verified 2026-09-30, including a Pi reboot
 - [x] Radar on the body display, forwarded to the head over UDP (option A; the head's PORT.C stays supported)
 - [x] Body follows the face: skin colour and background
+- [x] **Menu and updates (2026-11-30):** a full-screen menu (status like the head's, live radar plot, volume and brightness, speaker mute, privacy, radar calibration); an update screen during firmware uploads over Wi-Fi; uploads over Wi-Fi fixed (ESP-Hosted buffers in PSRAM) and verified; fixed addresses per Wi-Fi network from `secrets.h`; the radar's baud rate found automatically
 - Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)
 - [ ] **Body looks (user, 2026-09-25):** changeable clothes and body type. *First step done 2026-09-30:*
   `body_style` with figure (neutral, masculine, feminine), outfit (pants, skirt, dress) and colours, plus
@@ -75,7 +93,7 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 
 Goal: StackChan appears to watch and follow a person naturally using radar alone.
 
-Built 2026-10-03 (head 116 native tests); **still to verify on the unit**.
+Built 2026-10-03 (head 116 native tests, 128 now). Following verified on the unit 2026-11-30 (after mounting the radar upright and the ownership fix below); the other on-unit checks are still open.
 
 - [x] `SpatialAttention` (host-tested): up to 4 tracks, association, α-β filtering with velocity and a 100 ms prediction, coasting through dropouts (the LD2450 drops people who stand still), confirmation before a new track counts
 - [x] State machine: `NO_TARGET → ACQUIRED → FOLLOWING → TEMPORARILY_LOST → REACQUIRING → RELEASED`; no switching on single bad frames
@@ -83,11 +101,13 @@ Built 2026-10-03 (head 116 native tests); **still to verify on the unit**.
 - [x] **Ghost targets:** the LD2450 reports reflections as extra, steady targets (one at 2.6 m in the hospital room). A track that never moved for 30 s is static, its spot is remembered, and static tracks are never chosen; the person being followed is exempt (someone sitting still at the desk)
 - [x] GazeController, natural model: the eyes go there at once, the head starts 150 ms later and turns there, the eyes recentre; small changes move only the eyes; what the head cannot reach (beyond its limits, below level) the eyes cover. `look` uses the same model
 - [x] Radar is fixed to the body, so targets are in the body frame (no head-yaw compensation needed)
-- [x] **Radar mounting calibration (user, 2026-09-25):** `radar_cal` saved on the head and applied to every target; a guided routine on the Pi with prompts on the body's touchscreen (≡ Menu), the control panel and the console; 1 m or 1.5 m. Calibrated on the unit 2026-10-01 (HARDWARE step 10)
+- [x] **Radar mounting calibration (user, 2026-09-25):** `radar_cal` saved on the head and applied to every target; a guided routine on the Pi with prompts on the body's touchscreen (≡ Menu), the control panel and the console. **Reworked 2026-11-30:** you walk a line parallel to the face twice; the Pi follows you, fits a line to each walk and finds the sign and the turn; the offsets and the height are ruler values typed in. A live radar plot on the body and in the panel, spoken prompts. The 3-spot calibration of 2026-10-01 is superseded; the LD2450 must stand **upright** (lying flat it measured almost no sideways position)
+- [x] Turning following on takes the head back from manual control; manual control ends 60 s after the last `look`/`head` while following is on (2026-11-30: the head stayed put after a gaze-pad look)
 - [x] `AUTO_TRACK` is radar-driven when **following is switched on** (`track`, a saved setting, off by default: the head stays still after power-on until then); `state.tracking` and `presence.provisional: false` report it
 - [x] Where people's faces are (above, level, below the robot's eyes, or cm) is a setting too, since the robot's place is not known in advance
 - [x] Diagnostics: `state.attention` (state, track, position, velocity, direction, tracks, ghost spots); the control panel shows it and rings the chosen person on the radar plot
 - [x] Host tests: walking and stationary person, dropouts, disappearance/reappearance, steady ghost, crossing people, nearer person, equal distance, jitter, radar silence
+- [ ] Run the walk calibration on the unit with the upright radar and the ruler offsets (line at ~70 cm, where the user sits)
 - [ ] On the unit: follow a walking person, hold still for a still person, ignore the ghost, release and reacquire, two people (also HARDWARE step 11); tune `GAZE_HEAD_RATE_DEG_S`, the dead zone and the face height
 - [ ] Later: speaking activity and camera identity in the selection; a conversational lock (stay with the person being talked to)
 
@@ -136,7 +156,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 ## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment
 
 - Choose the final mic/speaker route after measuring latency, quality, echo, complexity and CoreS3 load
-- LipSync level 1 (amplitude envelope) and level 2 (visemes/phonemes, if the TTS provides timing)
+- LipSync level 1 (amplitude envelope) done in M4; level 2 (visemes/phonemes, if the TTS provides timing)
 - Coordinate mouth, blinks, gaze, small head movement and expression during speech
 - Barge-in foundation: stop TTS and mouth, switch to listening, reset the pipeline cleanly
 
@@ -180,6 +200,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 ## Milestone 12: Polish, Reliability and Deployment
 
 - [x] Pulled forward (2026-09-30): the companion as a systemd user service on the Pi (`tools/pi_setup.sh --service`), restart on failure, back after a reboot; devices find the Pi by its mDNS name
+- [x] Pi reinstalled from scratch 2026-11-29 with the scripts (a `pi_setup.sh --service` bug fixed on the way); body and head updates over Wi-Fi both work
 - [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup
 - Health, version, latency, radar, network, audio and Claude status in one diagnostics view

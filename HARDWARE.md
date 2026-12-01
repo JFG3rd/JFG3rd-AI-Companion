@@ -10,10 +10,10 @@
 | Part | Role | Notes |
 |---|---|---|
 | M5Stack StackChan (official "Kawaii" body, FCC ID 2AN3QM5ARXKCHN) with CoreS3 (ESP32-S3, 16 MB flash, 8 MB PSRAM) | Embodiment: face, eyes, head, radar reflex loop | Body adds 2 SCS0009 serial servos, 550 mAh battery, 12 RGB LEDs, IR, 3-zone touch, NFC, INA226 |
-| HLK-LD2450 24 GHz mmWave radar | Real-time position of up to 3 people | UART, on CoreS3 **PORT.C**, via a [Seeed Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) |
+| HLK-LD2450 24 GHz mmWave radar | Real-time position of up to 3 people; mounted **upright** | UART, on the body display's **J1** (our unit, supplied cable) or the CoreS3 **PORT.C** (via a [Seeed Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html)) |
 | ESP32-P4X-Function-EV-Board v1.6 + 7" 1024×600 LCD | Body display (Milestone 1.2): body, emotions, info cards, 2 keycaps | See [Body display (ESP32-P4X)](#body-display-esp32-p4x) |
-| Raspberry Pi 5 | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan and the body over Wi-Fi (WebSocket) |
-| Microphone + speaker | Voice I/O | Location configurable, see [Audio architecture](#microphone--audio-architecture) |
+| Raspberry Pi 5 (8 GB) | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan and the body over Wi-Fi (WebSocket); ours: Debian 13 (trixie), Pironman 5 case, wired Ethernet (since 2026-11-29) |
+| Microphone + speaker | Voice I/O | The body display's mic and speaker (option D), see [Audio architecture](#microphone--audio-architecture) |
 
 ## LD2450 connection: two options
 
@@ -194,7 +194,8 @@ so no UART number is baked into the radar code.
 
 ### LD2450 mounting (decided)
 
-The LD2450 is mounted on the **fixed body/base**, not on the moving head.
+The LD2450 is mounted on the **fixed body/base**, not on the moving head (ours: a temporary mount beside the
+head, upright, until the case is designed).
 Radar coordinates are therefore in the body frame and do not change when the
 head turns, so the tracking loop needs no head-yaw compensation. If the sensor is
 ever moved onto the head, target positions would have to be rotated by the
@@ -333,8 +334,8 @@ UART controllers:
 ## Microphone / audio architecture
 
 Audio I/O is a configuration choice (`pi-companion/config/config.yaml`:
-`audio.input` and `audio.output`, each `pi` or `stackchan`). The code arrives in
-Milestone 5; the design keeps all three options open:
+`audio.input` and `audio.output`). **Chosen in M4: option D with the body's own mic** (output built and
+verified 2026-10-03; the mic follows in slice B). The other options stay possible:
 
 | Option | Input | Output | Pros | Cons |
 |---|---|---|---|---|
@@ -344,8 +345,8 @@ Milestone 5; the design keeps all three options open:
 | **D** (preferred, M4) | USB mic on the Pi, or the StackChan mics | Body display speaker (ES8311 + 3 W NS4150B, already connected) | Louder and fuller than the head's 1 W speaker; the body is always powered; keeps audio load off the head | TTS streamed to the P4 over Wi-Fi; mouth movement then needs a mouth/viseme stream to the head |
 
 For every option, lip-sync on the StackChan is driven by a mouth-amplitude or
-viseme stream (`mouth` message, reserved). In options B and C it can come from
-local playback instead.
+viseme stream (the `mouth` message, implemented in M4: amplitude levels timed to the body's playback).
+In options B and C it could come from local playback instead.
 
 ## Body display (ESP32-P4X)
 
@@ -457,7 +458,7 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 | 2026-09-25 | Step 0: P4X identified | ✅ VERIFIED. `/dev/cu.usbmodem2101`, ESP32-P4 rev v3.2, MAC `e8:f6:0a:e7:6f:cb`. C6 identified as esp32c6 in SDIO streaming mode, **no "Version mismatch"**. The head was on `/dev/cu.usbmodem1101`. |
 | 2026-09-25 | Step 1: flash and boot | ✅ VERIFIED. esptool upload with the revision check passing. Boot: 32 MB PSRAM at 200 MHz (memory test OK), GD flash in DIO mode, app 0.1.0, GT911 at 0x5D, both keycaps up. The only error is the expected `swap_xy is not supported by this panel`. |
 | 2026-09-25 | Step 4: animation cost | ✅ VERIFIED in landscape (rotation 0): 4 ms per frame at rest, 6–10 ms while the arms move, 21 ms worst, i.e. well above 30 fps. The frames/s figure counts only frames that changed (~10/s at rest). Portrait not yet measured. |
-| 2026-09-25 | Step 5: Wi-Fi and console | ✅ VERIFIED. Joins `Cudy-DCFD` in ~0.6 s after the C6 is up, reusing SpectraLab's saved networks and static IP (192.168.10.10) from NVS. The console answers at the IP and at `stackchan-body-6fcb.local`. |
+| 2026-09-25 | Step 5: Wi-Fi and console | ✅ VERIFIED. Joins the router in ~0.6 s after the C6 is up, reusing SpectraLab's saved networks and static IP from NVS. The console answers at the IP and at `stackchan-body-6fcb.local`. |
 | 2026-09-25 | Steps 6–8: Pi link, emotion, card | ✅ VERIFIED against `companion` running on the Mac (the Pi's companion was not running): session in seconds, RTT 20–130 ms, `emotion` moves the body on the next frame, `body show` acked and shown (`screen: card`), `body clear` acked. |
 | 2026-09-25 | Step 11: resilience | ✅ VERIFIED with the Mac companion stopped for 20 s: backoff 0.5 → 1 → 2 → 4 → 8 → 10 s, rendering continued, reconnect and new session when it came back. Head in parallel not yet tested. |
 | 2026-09-25 | Observation: AP fallback after an esptool probe | Once, after `list_p4_ports.py` reset the board through esptool, the body did not rejoin the router and opened its setup AP; a normal reset joined at once. Cause not captured. Avoid probing a running body; if it happens, press RST. The setup password contains the **digit 0**, never the letter O. |
@@ -471,7 +472,7 @@ Every step is **UNVERIFIED** until done; record results in the log below.
 | 2026-10-01 | Several people (step 11), first try | ⚠️ INCONCLUSIVE: the user and a nurse stood in front of the robot, but in a 10-minute recording two targets showed up in only 34 of 1191 samples (~15 s at 12:48, one of them 3.2 m away to the right, ~1 s at 12:47). The LD2450 tends to drop people who stand still and to report ghosts; Milestone 2 tracking must coast through dropouts. Repeat with two people moving slowly. |
 | 2026-10-01 | Diagnostics under load (step 12) | ✅ VERIFIED over ~4.6 h (head up since the morning flash): 181,154 valid radar frames, **0 invalid, 0 resyncs**, 10.9 Hz; link: 0 dropped either way. |
 | 2026-10-01 | Link resilience with head and body (step 13) | ✅ VERIFIED: the Pi's companion stopped for 20 s. Both devices saw it within 5 s; the body kept animating (10–12 fps, no restart), the head's radar kept counting frames; after the restart the head was back in ≤ 5 s and the body in ≤ 10 s without help. |
-| 2026-10-01 | Radar calibration on the unit (step 10) | ✅ Done from the body's touchscreen at 1 m (the hospital room has no room for 1.5 m): left/right **normal** (`x_sign` +1), aim **4.1°** to the robot's left, radar **11 cm right of and 24 cm in front of** the head (height not set). Check walk: the front mark reads x ≈ −3 cm, y ≈ 0.97 m; the robot's right gives +x, its left −x. The side steps were short (31 cm / 11 cm), so the aim is good to a few degrees; re-run with full 70 cm steps for more. Learned on the way: the LD2450 reports reflections as extra targets (a steady one at x +1.65 m, y 2.6 m in this room), so the routine picks the plausible spot instead of demanding a single target. |
+| 2026-10-01 | Radar calibration on the unit (step 10) | ⚠️ SUPERSEDED (2026-11-30: the radar was remounted upright; calibration is now by walking a line). Done from the body's touchscreen at 1 m (the hospital room has no room for 1.5 m): left/right **normal** (`x_sign` +1), aim **4.1°** to the robot's left, radar **11 cm right of and 24 cm in front of** the head (height not set). Check walk: the front mark reads x ≈ −3 cm, y ≈ 0.97 m; the robot's right gives +x, its left −x. The side steps were short (31 cm / 11 cm), so the aim is good to a few degrees; re-run with full 70 cm steps for more. Learned on the way: the LD2450 reports reflections as extra targets (a steady one at x +1.65 m, y 2.6 m in this room), so the routine picks the plausible spot instead of demanding a single target. |
 | 2026-10-01 | Body offline 24 min (AP fallback) | During the radar calibration the body restarted (Talk key) and stayed off the network from 08:15 to 08:39. Cause found in `net_mgr`: a known network missing from the boot scan was given up at once, and once in the setup-AP fallback the body never tried its networks again until the next restart (also the 2026-09-25 "AP fallback" observation). Fixed: a missing network gets the normal retry budget, and the fallback retries the known networks every 30 s while nobody is on the setup AP. The body now reports why it started (`reset_reason` in `body_state` and `/api/status`; the Pi logs `body started after: …`), since core dumps are off. Note: **opening the body's USB serial port restarts it** (`CHIP_USB_UART_RESET`), so reading its log costs a restart. |
 | 2026-11-30 | Body update over Wi-Fi crashes | ✅ FIXED. The body crashed seconds into receiving an image, three times: `assert failed: sdio_rx_get_buffer sdio_drv.c:953`. In SDIO streaming mode ESP-Hosted 2.12.9 grows one receive buffer to whatever the C6 has queued, and that internal DMA allocation failed (about 89 KB internal RAM free). The old image kept running each time. Pausing audio and radar alone did not help. Fixed with `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y` (those buffers come from PSRAM). Verified: 2.1 MB in about 7 s, new image kept after it reached Wi-Fi. **Don't switch the host to packet or max-size mode**: the C6 slave runs streaming mode, and a mismatch makes the body assert at every boot (`SDIO mode mismatch`, a restart loop until reflashed over USB). |
 
@@ -513,13 +514,6 @@ Results recorded during bring-up. Items here are **VERIFIED** on this physical u
 > about 12 steps × 0.3125° ≈ 3.75° off). Normal uploads (`-t upload` and OTA) do not touch NVS. If the
 > values are ever lost, restore them to the numbers in this table.
 
-Known StatusView issue (fix before radar step 10): targets more than about 2 m to the side fall outside the
-narrow plot and disappear. They should be pinned to the plot edge instead.
-
-Known firmware issue (to fix in Milestone 1.1): while Wi-Fi is down, `WebSocketBridge` calls `WiFi.reconnect()`
-every 15 s on top of the ESP32 driver's own automatic retry. The overlap logs a harmless
-`E wifi:sta is connecting, return error`.
-
 ## Hardware bring-up checklist
 
 Do these in order. Each step builds on the previous one. Record the results and
@@ -549,8 +543,8 @@ update this file (remove the **UNVERIFIED** marks) as you confirm them.
 9. **Radar data.** The screen shows `RADAR OK ~10Hz`, `ok` rising, and `rx` rising.
    - `rx` rising with `ok` at 0 means wrong baud or noise.
    - `rx` at 0 means TX/RX are swapped or there's no power.
-10. **Radar geometry.** Run the radar calibration (UsersManual, "Calibrating the Radar"): stand at the tape
-    marks and save. Then check: standing about 1.5 m in front of the face shows `targets 1` with `X ≈ 0` and
+10. **Radar geometry.** With the radar upright and its ruler offsets entered, run the radar calibration
+    (UsersManual, "Calibrating the Radar"): walk the line twice as prompted and save. Then check: standing about 1.5 m in front of the face shows `targets 1` with `X ≈ 0` and
     `Y ≈ 1500 mm` (status screen and panel); stepping to the **robot's right** makes X positive.
 11. **Three targets.** With 2–3 people, all appear on the plot and the nearest is highlighted as active.
 12. **Diagnostics under load.** Run `diag` on the Pi: `invalid_frames` and `resync_count` should stay near 0 over a few minutes of normal use.

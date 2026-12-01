@@ -19,6 +19,32 @@ static const char* TAG = "App";
 
 namespace {
 
+// More networks and fixed addresses from secrets.h (the same formats as the body
+// display's secrets.h); the null entry ends each list.
+struct SecretNetwork {
+    const char* ssid;
+    const char* password;
+};
+constexpr SecretNetwork kSecretNetworks[] = {WIFI_NETWORKS{nullptr, nullptr}};
+struct SecretStaticIp {
+    const char* ssid;
+    const char* ip;
+    const char* gateway;
+    const char* netmask;
+    const char* dns;
+};
+constexpr SecretStaticIp kSecretStaticIps[] = {WIFI_STATIC_IPS{nullptr, nullptr, nullptr, nullptr, nullptr}};
+
+// "" ip = DHCP. false for an invalid address (then nothing is applied).
+bool secretIp(const char* ip, const char* gateway, const char* netmask, const char* dns, wifi::IpConfig& out)
+{
+    out = wifi::IpConfig{};
+    if (ip == nullptr || ip[0] == '\0') return true;
+    out.use_static = true;
+    return wifi::parseIp(ip, out.ip) && wifi::parseIp(gateway, out.gateway) && wifi::parseIp(netmask, out.netmask) &&
+           (dns == nullptr || dns[0] == '\0' || wifi::parseIp(dns, out.dns));
+}
+
 constexpr int kMaxInboundPerTick = 8;
 const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal", "attention"};
 
@@ -121,13 +147,34 @@ void App::begin()
     rc.stale_after_ms     = config::RADAR_STALE_MS;
     _radar.begin(rc);
 
+    // The saved networks: loaded from NVS, seeded from secrets.h (new ones are
+    // appended, so an order chosen on the Wi-Fi page stays), fixed addresses
+    // from secrets.h applied at every start. Edited on the head's Wi-Fi page.
+    _wifi.begin();
+    _wifi.seed(WIFI_SSID, WIFI_PASSWORD);
+    for (const SecretNetwork& n : kSecretNetworks) {
+        if (n.ssid == nullptr) break;
+        _wifi.seed(n.ssid, n.password);
+    }
+    wifi::IpConfig ip;
+    if (WIFI_STATIC_IP[0] != '\0') {  // the single-network setting: only a fixed address overrides
+        if (secretIp(WIFI_STATIC_IP, WIFI_GATEWAY, WIFI_NETMASK, WIFI_DNS, ip)) {
+            _wifi.preset(WIFI_SSID, ip);
+        } else {
+            ESP_LOGW(TAG, "secrets.h: WIFI_STATIC_IP etc. invalid, ignored");
+        }
+    }
+    for (const SecretStaticIp& s : kSecretStaticIps) {
+        if (s.ssid == nullptr) break;
+        if (secretIp(s.ip, s.gateway, s.netmask, s.dns, ip)) {
+            _wifi.preset(s.ssid, ip);
+        } else {
+            ESP_LOGW(TAG, "secrets.h: invalid address for '%s', skipped", s.ssid);
+        }
+    }
+
     BridgeConfig bc;
-    bc.wifi_ssid             = WIFI_SSID;
-    bc.wifi_password         = WIFI_PASSWORD;
-    bc.static_ip             = WIFI_STATIC_IP;
-    bc.gateway               = WIFI_GATEWAY;
-    bc.netmask               = WIFI_NETMASK;
-    bc.dns                   = WIFI_DNS;
+    bc.networks              = &_wifi;
     bc.hostname              = _device_id;
     bc.host                  = PI_HOST;
     bc.port                  = PI_PORT;
@@ -150,7 +197,7 @@ void App::begin()
     pc.status = [this](JsonDocument& doc) { portalStatus(doc); };
     pc.track  = [this](JsonObjectConst body) { return portalTrack(body); };
     pc.head   = [this](const char* action) { return portalHead(action); };
-    _portal.begin(_device_id, config::FIRMWARE_VERSION, pc);
+    _portal.begin(_device_id, config::FIRMWARE_VERSION, pc, _wifi, _bridge);
 
 #if BOOT_SERVO_SELF_TEST
     ESP_LOGW(TAG, "BOOT_SERVO_SELF_TEST=1: running servo self-test");
@@ -312,6 +359,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             _gaze.setTarget({in.x, in.y});
             _motion.setOwner(MotionOwner::ManualGaze);
             _head_tracked = false;
+            _manual_at    = now;
             ESP_LOGI(TAG, "look x=%.2f y=%.2f -> MANUAL_GAZE", in.x, in.y);
             sendAck(in, true, nullptr, now);
             break;
@@ -323,6 +371,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             }
             _motion.setOwner(MotionOwner::ManualHead);
             _motion.submit(MotionOwner::ManualHead, {in.yaw_deg, in.pitch_deg}, in.speed);
+            _manual_at = now;
             ESP_LOGI(TAG, "head yaw=%.1f pitch=%.1f speed=%.2f -> MANUAL_HEAD", in.yaw_deg, in.pitch_deg, in.speed);
             sendAck(in, true, nullptr, now);
             break;
@@ -655,6 +704,14 @@ void App::updateAttention(uint32_t now)
 // Eyes first, then the head (GazeController). Runs at the gaze rate.
 void App::updateGaze(uint32_t now)
 {
+    // Manual control is for a look around: with "follow people" on it expires.
+    if (_track_enabled && !_motion.selfTestActive() &&
+        (_motion.owner() == MotionOwner::ManualGaze || _motion.owner() == MotionOwner::ManualHead) &&
+        now - _manual_at >= config::MANUAL_RELEASE_MS) {
+        _motion.setOwner(MotionOwner::AutoTrack);
+        ESP_LOGI(TAG, "no manual command for %lu s -> AUTO_TRACK (follow people is on)",
+                 static_cast<unsigned long>(config::MANUAL_RELEASE_MS / 1000));
+    }
     const MotionOwner owner = _motion.owner();
     if (owner != _gaze_owner) {
         // Someone else moved the head meanwhile: start from where it is now.
@@ -730,6 +787,13 @@ void App::applyTrack(bool has_enabled, bool enabled, bool has_face_rise, int16_t
 {
     if (has_enabled) _track_enabled = enabled;
     if (has_face_rise) _face_rise_mm = face_rise_mm;
+    // Turning "follow people" on means: follow now. A manual look or head pose from
+    // before would otherwise keep the head (the attention found the person, the head
+    // stayed put: 2026-11-30). A self-test keeps going.
+    if (has_enabled && enabled && !_motion.selfTestActive() && _motion.owner() != MotionOwner::AutoTrack) {
+        _motion.setOwner(MotionOwner::AutoTrack);
+        ESP_LOGI(TAG, "follow people on -> AUTO_TRACK");
+    }
     saveTrackSettings();
     ESP_LOGI(TAG, "follow people: %s, faces %+d mm from the eyes", _track_enabled ? "ON" : "off", _face_rise_mm);
     if (_session) sendState(now);  // the Pi's panel shows it at once
@@ -827,6 +891,7 @@ const char* App::portalHead(const char* action)
     if (std::strcmp(action, "ahead") == 0) {
         _motion.setOwner(MotionOwner::ManualHead);
         _motion.submit(MotionOwner::ManualHead, {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG}, 0.3f);
+        _manual_at = now;
         ESP_LOGI(TAG, "web: look straight ahead -> MANUAL_HEAD");
         return nullptr;
     }

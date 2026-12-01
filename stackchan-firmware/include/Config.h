@@ -95,6 +95,9 @@ constexpr float GAZE_SPEED_MIN           = 0.15f;
 constexpr float GAZE_SPEED_MAX           = 0.6f;
 constexpr float GAZE_HEAD_RATE_DEG_S     = 150.0f; // estimated head speed at speed 1.0 (tune on the unit)
 constexpr float GAZE_RETURN_SPEED        = 0.2f;   // easing back to neutral when everyone has left
+// With "follow people" on, the head goes back to following this long after the last manual
+// command (look/head from the panel's gaze pad or sliders, the console).
+constexpr uint32_t MANUAL_RELEASE_MS     = 60000;
 
 // --- Idle behaviour (Milestone 3): the face gets drowsy, then sleeps, when nobody interacts ---
 constexpr uint32_t IDLE_DROWSY_AFTER_MS  = 5u * 60u * 1000u;

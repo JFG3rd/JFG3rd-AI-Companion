@@ -22,6 +22,7 @@
 #include "StatusView.h"
 #include "WebPortal.h"
 #include "WebSocketBridge.h"
+#include "WifiStore.h"
 
 class App {
 public:
@@ -70,6 +71,7 @@ private:
     StackChanHeadActuator _actuator;
     MotionController _motion;
     GazeController _gaze;
+    WifiStore _wifi;  // the saved networks: before _bridge and _portal, which use it
     WebSocketBridge _bridge;
     WebPortal _portal;
     StatusView _view;
@@ -125,6 +127,7 @@ private:
     uint32_t _radar_frames_fed = 0;     // radar frames already given to the attention
     MotionOwner _gaze_owner   = MotionOwner::AutoTrack;  // owner at the last gaze update
     bool _head_tracked        = false;  // tracking moved the head (ease it back when everyone left)
+    uint32_t _manual_at       = 0;      // last look/head command: manual control expires (MANUAL_RELEASE_MS)
     bool _eyes_steered        = false;  // the gaze model drives the eyes (else idle glances)
     float _eye_x = 0.0f, _eye_y = 0.0f;
 };

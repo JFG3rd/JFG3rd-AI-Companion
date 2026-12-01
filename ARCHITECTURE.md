@@ -17,19 +17,20 @@
 
 ```
             ┌────────────────────────── Raspberry Pi 5 (Python, asyncio) ──────────────────────────┐
- mic ──────►│ audio/ (M4): VAD ─ STT(partial) ─┐                                                   │
-            │                                  ▼                                                   │
+ body mic ─►│ audio/ (M4 B): VAD ─ STT(partial) ─┐            (mic and speaker are the body's,     │
+  (/audio)  │                                    ▼             over the /audio WebSocket)          │
             │ conversation/ (M6-8): turn state, memory ── llm/ (M6): Claude streaming ──► emotion  │
             │                                  │                          │           extraction   │
- speaker ◄──│ audio/ (M4): TTS (sentence chunks) ◄──────────────────────────┘                      │
+ body  ◄─────│ audio/ (M4 A): Piper TTS (sentence chunks) ◄─────────────────┘ + mouth levels       │
+ speaker    │                                                                                      │
             │                                                                                      │
             │ stackchan/ (M1, M1.2): DeviceServer · one session per role · protocol v1             │
             │ radar/ (M1): presence summary        services/ (M1): logging · latency JSONL         │
             └───────────▲──────────────────┬────────────────────────────▲────────────────────┬─────┘
        presence 5/1 Hz, │                  │ look / head / auto /       │ body_state 1 Hz,   │ emotion,
-      state, diag 1 Hz, │                  │ selftest, emotion          │ touch, button,     │ display_show,
-                   acks │                  │ (M3+: gesture,             │ privacy, acks      │ display_clear
-       (no role = head) │                  ▼  speech, mouth)            │ (role = body)      ▼
+      state, diag 1 Hz, │                  │ selftest, track, emotion,  │ touch, button,     │ display_show,
+                   acks │                  │ gesture, face_style,       │ privacy, acks      │ display_clear,
+       (no role = head) │                  ▼ radar_cal, mouth           │ (role = body)      ▼ radar_view
 ┌───────────────────────┴──────────────────┴───────────┐   ┌────────────┴────────────────────┴───────────┐
 │ StackChan head / CoreS3 (ESP32-S3, Arduino)          │   │ Body display / ESP32-P4X (ESP-IDF)          │
 │  core 0: WebSocketBridge task (Wi-Fi, WS, OTA)       │   │  PiLink task (WS client, backoff)           │
@@ -46,8 +47,9 @@
 ```
 
 Both devices use the same WebSocket path and protocol; the `role` in `hello` tells them apart (see
-[PROTOCOL.md](PROTOCOL.md)). They never talk to each other directly: anything the body needs to know
-about the head, or the other way round, goes through the Pi.
+[PROTOCOL.md](PROTOCOL.md)). Apart from the radar frames (RadarLink over UDP, body → head), they never
+talk to each other directly: anything the body needs to know about the head, or the other way round, goes
+through the Pi.
 
 ## Responsibilities
 
@@ -72,7 +74,8 @@ about the head, or the other way round, goes through the Pi.
 | `lib/GazeController` | pure C++ | M2 natural model: the eyes go to the target at once, the head follows after a lag, the eyes recentre; the eyes cover what the head cannot reach |
 | `lib/MotionController` | pure C++ | **Single writer of head targets.** `MotionOwner`, soft limits, dead zone, rate limit, self-test |
 | `shared/firmware/Timing` | pure C++ | `RateLimiter` for independent loop rates (shared) |
-| `lib/WebSocketBridge` | Arduino / FreeRTOS | Wi-Fi, WS client with backoff, ArduinoOTA, in its own task on core 0 |
+| `lib/WebSocketBridge` | Arduino / FreeRTOS | Wi-Fi, WS client with backoff, ArduinoOTA, in its own task on core 0. Joins by scanning, then the saved networks in range in the preferred order; runs the Wi-Fi page's scans |
+| `lib/WifiList`, `lib/WifiStore` | pure C++ / NVS | The saved networks (up to 8, preferred order, fixed address each) and the join order (host-tested); kept in NVS, seeded from `secrets.h`, edited on the shared Wi-Fi page |
 | `lib/WebPortal` | Arduino | The head's device console (`/`, `/api/status`, `/api/track`, `/api/head`): status, follow people, radar plot, head buttons; callbacks into `App` |
 | `lib/StatusView` | M5GFX | Engineering status screen; shown for 10 s on a screen tap, and during OTA |
 | `lib/ExpressionMixer` | pure C++ | M3: emotion + intensity → `FaceParams`; eyes, pupils, brows and gaze on damped springs with anticipation, the rest eased; `IdleGaze`: glances, micro-saccades, look-aways, paced by the mood |
@@ -121,7 +124,7 @@ but the owner.
 
 | Owner | Entered by | Source of base pose |
 |---|---|---|
-| `AUTO_TRACK` (default) | boot, `auto` | M1: holds the current pose. M2: radar target via GazeController |
+| `AUTO_TRACK` (default) | boot, `auto`, `track` on, or 60 s after the last `look`/`head` while following (`MANUAL_RELEASE_MS`) | M1: holds the current pose. M2: radar target via GazeController |
 | `MANUAL_GAZE` | `look x y` | GazeController mapping of the look target |
 | `MANUAL_HEAD` | `head yaw pitch` | The explicit pose |
 | `CALIBRATION` | `selftest` | Self-test sequence; restores the previous owner at the end |
@@ -150,13 +153,14 @@ ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 | `shared/firmware/Protocol`, `Timing` | pure C++ | Same library as the head |
 | `src/PiLink` | FreeRTOS | `esp_websocket_client` in its own task: ring buffers, backoff, keepalive, RSSI polling |
 | `src/AudioLink` | FreeRTOS | Second WebSocket (`/audio`, binary): speech into a PSRAM jitter buffer, played by its own task through `components/audio_io` (ES8311); volume saved in NVS |
-| `src/RadarBridge` | FreeRTOS | Optional LD2450 on UART1 (J1 GPIO4/5): checks frames with the shared parser and forwards them to the subscribed head over UDP |
+| `src/RadarBridge` | FreeRTOS | Optional LD2450 on UART1 (J1 GPIO4/5): checks frames with the shared parser and forwards them to the subscribed head over UDP; keeps the latest frame for the plots; finds the radar's baud rate by itself (firmware 2.14 came up at 9600) |
 | `src/App` | app | The non-blocking tick: link, messages, keys, touches, model, render, telemetry |
+| `src/MenuView`, `OtaView`, `RadarPlot` | LVGL | The full-screen menu (status, radar plot, volume and brightness, mute, privacy, calibration; closes after 60 s), the update screen during an upload over Wi-Fi, the live radar plot (in the menu and beside a `radar` card) |
 | `src/BodyView`, `CardView`, `StatusOverlay` | LVGL | The figure: a blue shirt tapering to a waist and navy pants flaring to the hips (filled polygons with bold outlines, drawn by LVGL triangles and polylines), sleeves, legs, belt, red sneakers, light-grey robot hands and neck, the heart; the text card (beside the body or full screen); bottom status bar and setup panel |
-| `components/net_mgr` | from SpectraLab | Wi-Fi via the C6 (ESP-Hosted), known-network list, setup AP + captive DNS, mDNS, SNTP |
+| `components/net_mgr` | from SpectraLab | Wi-Fi via the C6 (ESP-Hosted), the saved networks in a preferred order (scan at start-up, the ones in range first), setup AP + captive DNS, mDNS, SNTP |
 | `components/display_hw` | from SpectraLab | EK79007 DSI panel, GT911 multi-touch, LVGL port, rotation |
 | `components/panel_button` | from SpectraLab | Keycaps: debounced switches, SK6805 LEDs, 2 s hold = restart |
-| `components/web_server`, `settings_mgr` | from SpectraLab | Device console (Wi-Fi setup, Pi address, rotation, brightness, status); settings in NVS |
+| `components/web_server`, `settings_mgr` | from SpectraLab | Device console (Wi-Fi setup, Pi address, rotation, brightness, status, firmware update with progress callbacks, log); settings in NVS |
 
 | Context | Core | What runs | Why |
 |---|---|---|---|
@@ -189,7 +193,7 @@ stopping audio and camera.
 | `stackchan/session.py` | M1.2 | One connected device: socket, sequence numbers, request/ack correlation |
 | `stackchan/state.py` | M1, M1.2 | Per-role state: head (radar, state, diag) and body (screen, card, touches, keys, privacy) |
 | `radar/target_state.py` | M1 | Latest presence with staleness |
-| `radar/calibration.py`, `radar/cal_routine.py` | M2 | Radar mounting calibration: capture (picks the person among ghosts), solve, the guided routine with prompts on the body and the panel |
+| `radar/calibration.py`, `radar/cal_routine.py` | M2 | Radar mounting calibration by walking a line: follows the walking person (still ghosts ignored), fits a line per walk (RANSAC, then least squares), finds the sign and the aim; offsets and height are typed in. The guided routine: spoken prompts, a live view on the body (`radar_view`) and in the panel |
 | `looks_memory.py` | M1.2 | Face width/height and body size remembered per body figure (`state/looks.json`) |
 | `web/` | M1.3 | The control panel: HTTP + WebSocket, Basic auth, runs console lines |
 | `services/latency.py` | M1 | Named marks → durations → JSONL + p50/p95 |
@@ -211,7 +215,7 @@ event loop.
 
 1. **Reflex loop (on the StackChan).** LD2450 → UART → `LD2450Parser` → `RadarTracker` → (M2: target selection) → `GazeController` → `MotionController` → BSP motion task → servos. With the body display the radar is wired to the P4X, which forwards each raw frame over one UDP hop straight to the head (no Pi, measured 0 loss); everything from `LD2450Parser` on is unchanged and runs on the head.
 2. **Awareness (StackChan → Pi).** A `RadarSnapshot` is summarized into `presence` at 5 / 1 Hz, with `state` and `diag` at 1 Hz. The Pi keeps a `TargetState` for high-level decisions such as "someone arrived" or "who am I talking to".
-3. **Intent (Pi → StackChan).** Commands (`look`, `head`, `auto`, `selftest`; later `emotion`, `gesture`, `speech`, `mouth`) carry a `request_id` when the Pi needs an `ack`.
+3. **Intent (Pi → StackChan).** Commands (`look`, `head`, `auto`, `selftest`, `track`, `emotion`, `gesture`, `face_style`, `radar_cal`, `mouth`; later `speech`) carry a `request_id` when the Pi needs an `ack`.
 4. **Conversation (Pi, M4–7), fully overlapped:**
    ```
    VAD start ──► attentive face (local, immediate)
@@ -263,7 +267,8 @@ The final choice will be made in M6 after measuring TTFT with each approach.
 ## Web interfaces
 
 There are two web interfaces with different jobs (the body display has a smaller console of its own,
-`http://stackchan-body-xxxx.local/`: status, Wi-Fi setup portal, Pi address, rotation, brightness). Every
+`http://stackchan-body-xxxx.local/`: status, Wi-Fi setup portal, Pi address, rotation, brightness, firmware
+update, log). Every
 page and port is listed in [UsersManual.md](UsersManual.md#web-pages-and-network-ports). Neither depends on the internet: no cloud, no CDNs,
 and no external fonts or scripts. Both are reachable only on the local network and require a password.
 

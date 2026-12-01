@@ -1,7 +1,7 @@
 # JFG3rd-AI-Companion User Manual
 
-This manual covers the current Milestone 1 bring-up state for the M5Stack
-StackChan/CoreS3, Raspberry Pi 5, and the local device portal.
+This manual covers the robot as of Milestone 4 slice A: the StackChan head (M5Stack CoreS3), the
+ESP32-P4X body display and the companion on a Raspberry Pi 5.
 
 ## Current State
 
@@ -16,17 +16,23 @@ Verified on the working unit:
 - The body display (ESP32-P4X, Milestone 1.2): body, emotions, cards, touch, keys, looks, landscape and
   portrait, and the radar on its J1 header forwarded to the head.
 - The companion as a service on the Raspberry Pi, with both devices connected by the Pi's name.
-- Radar calibration (done at 1 m), ownership and self-test, diagnostics under load and link resilience.
-- Following people (Milestone 2): switched on and tried; the full checks are pending.
+- The radar mounted upright, ownership and self-test, diagnostics under load and link resilience.
+- Following people (Milestone 2): the head follows the nearest person; turning it on takes the head back
+  from manual control.
+- The robot speaks (Milestone 4 slice A): Piper voices on the Pi, played on the body's speaker, a voice per
+  look, lip-sync on the head.
+- The body's full-screen menu, and firmware updates over Wi-Fi for the head and the body.
 - The living face (Milestone 3): springs, per-eye blinks, idle drowsiness and sleep, drawing in its own task.
 - The head's own web page, the body's, and the control panel, linked to each other.
 
 Not yet completed:
 
 - Bring-up step 11 (several people) and step 15 (battery current).
+- The radar calibration by walking a line, on the unit with the upright radar (built and tested in the
+  simulator).
 - The full on-robot checks of following people.
-- Wi-Fi setup and settings on the head's own page (Milestone 1.1).
-- Speech (Milestone 4 onwards).
+- The head's own Wi-Fi setup without a known network (an access-point fallback, Milestone 1.1).
+- Listening and speech-to-text (Milestone 4 slice B), and the conversation with Claude (Milestone 6).
 
 ## Network Layout
 
@@ -67,8 +73,9 @@ at the top, the control panel links to both devices' pages under its header.
 | Page | Address | Runs on | Login | What it is for |
 |---|---|---|---|---|
 | **Control panel** (everything) | `http://<pi-hostname>.local:8080/` or `http://<pi-ip>:8080/` | the Pi (companion) | any user name + the panel password (see [Control Panel](#control-panel)) | Emotions, gestures, head (sliders, gaze pad, self-test, follow people), face and body looks, body cards and orientation, radar calibration, live state, radar plot, console |
-| **Body device console** | `http://stackchan-body-xxxx.local/` or `http://<body-ip>/` | the body display | none | Status (network, Pi link, emotion, fps, radar bridge, memory), Pi host and port, orientation, brightness, status bar, restart |
-| **Body Wi-Fi setup** | `http://<body-ip>/wifi-setup.html`; in setup mode `http://192.168.4.1/` on the body's own network `StackChan-Body-XXXX` | the body display | setup mode: the Wi-Fi password shown on the body's screen | Join a network (up to 8 remembered), access-point mode, per-network static IP |
+| **Body device console** | `http://stackchan-body-xxxx.local/` or `http://<body-ip>/` | the body display | none (firmware update: the OTA password) | Status (network, Pi link, emotion, fps, radar bridge, memory), Pi host and port, orientation, brightness, status bar, restart, **firmware update**, **log** |
+| **Body Wi-Fi setup** | `http://<body-ip>/wifi-setup.html`; in setup mode `http://192.168.4.1/` on the body's own network `StackChan-Body-XXXX` | the body display | setup mode: the Wi-Fi password shown on the body's screen | The saved networks in the preferred order (▲ ▼, forget, in range), add a network, access-point mode, per-network fixed address |
+| **Head Wi-Fi setup** | `http://<head-ip>/wifi-setup.html` (the *Network* link on the head's page) | the head | none | The same page as the body's: saved networks in the preferred order, add, forget, per-network fixed address |
 | **Head device console** | `http://stackchan-xxxxxx.local/` or `http://<head-ip>/` | the head | none | Works without the Pi: status (network, Pi link, owner, pose, servos, face, memory), **Follow people** on/off and where faces are, a live radar plot in the robot's directions with the person it attends to, the radar calibration in use, head buttons (back to following, look straight ahead, self-test) |
 
 Machine interfaces (for tools and scripts, not browsers):
@@ -135,6 +142,10 @@ tools/deploy_pi.sh <pi-user>@<pi-ip> JFG3rd-AI-Companion
 ssh -t <pi-user>@<pi-ip> \
   'cd ~/JFG3rd-AI-Companion && tools/pi_setup.sh'
 ```
+
+Tested on a Raspberry Pi 5 (8 GB) with Debian 13 (trixie) and Python 3.13, in a Pironman 5 case
+(reinstalled from scratch on 2026-11-29 with these steps). For a robot that runs on its own, use
+`tools/pi_setup.sh --service` below instead: it also creates the control-panel password.
 
 The setup creates `pi-companion/.venv` on the Pi. Do not try to activate the
 Mac path from the Pi, and do not expect the Pi virtual environment to exist on
@@ -226,9 +237,17 @@ body show Hello!
 body clear
 body status
 body rotate 90
+track on
+radar cal start 70
+say Hello!
+voice
+volume 60
 latency
 quit
 ```
+
+`help` lists every command, including the face and body looks (`face …`, `body figure …`) and the
+radar calibration (`radar cal …`).
 
 `status` shows the head (StackChan) and the body display separately. `emotion` goes to every
 connected device; the `body …` commands need the ESP32-P4 body display (or `tools/fake_body.py`).
@@ -255,10 +274,14 @@ What it offers:
   *thinking* emotion does this too.
 - **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
   sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
-- **Body display:** show a text card, clear it, and see screen, emotion, privacy, last touch and key.
+  **Follow people** on/off and where faces are.
+- **Body display:** show a text card, clear it, and see screen, emotion, privacy, speaker volume and mute,
+  last touch and key.
   **Orientation** (landscape or portrait, also upside down) is saved on the body, which restarts to apply it
   and is back in about 10 s. The same works in the terminal: `body rotate 0|90|180|270`.
-- **Radar:** a top view of the targets the head reports.
+- **Radar:** a top view of the targets the head reports, and the calibration: Start, the line's distance and
+  the ruler values; while it runs, the raw view with your path and the fitted line.
+- **Voice:** the voice per language, Preview, pitch and speed.
 - **Console:** any terminal command, with a log of results.
 
 The page is for the local network only. Keep the password out of the repository.
@@ -281,16 +304,32 @@ Edit the gitignored `stackchan-firmware/include/secrets.h` and set:
 #define WIFI_GATEWAY   ""          // the router, needed with a fixed address
 #define WIFI_NETMASK   "255.255.255.0"
 #define WIFI_DNS       ""          // "" = the gateway
+#define WIFI_NETWORKS \
+    {"OtherWiFi", "other-password"},  // optional: more networks for another place
+#define WIFI_STATIC_IPS \
+    {"OtherWiFi", "<head-ip-2>", "<router-2>", "255.255.255.0", ""},  // optional, as on the body
 #define PI_HOST "<pi-hostname>.local"   // or the Pi's IP address
 #define PI_PORT 8765
 #define OTA_PASSWORD "your-ota-password"
 ```
 
+**Several places, one robot.** The head and the body each keep up to 8 saved Wi-Fi networks, in an order
+you choose; each network has its own fixed address or DHCP. At start-up a device scans, then joins the
+first network in its list that is in range; one that isn't in range is tried last, once. So the order only
+matters where several of your networks are in range at once. Manage the list on each device's **Network**
+page (`/wifi-setup.html`, the same page on both): ▲ ▼ to reorder (the top one is *preferred*), ✕ to
+forget, **IP** for the network's address, **Save & Connect** to add one (it goes to the top and the device
+restarts to join it). A new order applies at the next join (restart to apply it now).
+
+The head's list starts from its `secrets.h`: `WIFI_SSID` and the optional `WIFI_NETWORKS` are added to it
+(at the end, the first time; a saved network keeps its place), and `WIFI_STATIC_IP` (for `WIFI_SSID`) and
+`WIFI_STATIC_IPS` are applied at every start. Everything else is kept from the page. The head has no setup
+access point yet: at a place with no saved network, add it beforehand (on the page or in `secrets.h`).
+
 **Fixed addresses.** Give each device a fixed address outside the router's DHCP pool, so the addresses
-never move. The fixed address belongs to one network: the head's to the network in `WIFI_SSID` (change
-both together), the body's to one saved network in its Wi-Fi setup page (other saved networks keep DHCP),
-the Pi's to its wired profile (see *A fixed Pi address per place*). An invalid fixed address falls back to
-DHCP with a warning in the head's log. An older `secrets.h` without these lines still builds and uses DHCP.
+never move. A fixed address belongs to one saved network (other networks keep their own setting); the
+Pi's belongs to its wired profile (see *A fixed Pi address per place*). An invalid fixed address falls back
+to DHCP with a warning in the log. An older `secrets.h` without these lines still builds and uses DHCP.
 
 The body can also take its fixed addresses from `p4-body-firmware/include/secrets.h`, one line per
 saved network, so they survive a reflash and travel with the firmware:
@@ -378,8 +417,8 @@ people standing or sitting up; the default), *level* or *below* (robot on a shel
 or with `track faces above|level|below`, or in cm (`track faces 20`, `track faces -15`). The head cannot
 tilt below level; the eyes look down instead.
 
-`look`, `head`, gestures and the self-test still work while it is on; `auto` gives the head back to
-following. After power-on the head stays limp until following is on **and** someone is in view.
+`look`, `head`, gestures and the self-test still work while it is on. Switching following on, `auto`, or
+60 s without a manual command gives the head back to following. After power-on the head stays limp until following is on **and** someone is in view.
 
 ## Making the Robot Speak
 
@@ -440,7 +479,8 @@ the direction of that line is what the calibration needs.
 (−) and in front (+) or behind (−), and how far below the eyes. Enter them in the panel's *Radar* card or with
 `radar cal set x 4`, `radar cal set y -3`, `radar cal set height 12` (cm). They stay on the head.
 
-**You need:** a straight line on the floor (tape) parallel to the robot's face, 1 m in front of it (1.5 m if
+**You need:** the radar mounted **upright** (the board on its short edge, antennas facing you; lying flat it
+measures almost no sideways position), a straight line on the floor (tape) parallel to the robot's face, 1 m in front of it (1.5 m if
 the room allows), about 1 m long to each side of the centre, and only you in front of the robot.
 
 **Start it** in one of three ways:
@@ -491,7 +531,9 @@ The portal reports:
 - RSSI
 - Pi WebSocket state
 
-The portal is currently read-only. Wi-Fi credentials remain in `secrets.h`.
+It is the head's device console: it also has **Follow people**, a radar plot, the radar calibration in
+use and head buttons (see the table in *Web pages and network ports*). Wi-Fi credentials remain in
+`secrets.h`.
 
 ## Body Display Setup
 
@@ -535,8 +577,8 @@ If the board keeps rebooting into "waiting for download", press its RST button.
 its own access point, `StackChan-Body-XXXX`, and shows the network name and password on screen. Join it
 from a phone or laptop; the setup page opens by itself (otherwise go to `http://192.168.4.1/`).
 The password only uses 0–9 and A–F: a round character is always the digit zero, never the letter O. Pick
-your network and save: the body restarts and joins it. It remembers up to 8 networks and falls back to
-the access point when none is in range.
+your network and save: the body restarts and joins it. It remembers up to 8 networks (in your preferred
+order, see *Several places, one robot*) and falls back to the access point when none is in range.
 
 **Device console.** On your network, open `http://stackchan-body-xxxx.local/` (the name is in the boot
 log and the status bar). It shows the status and lets you set:
@@ -586,7 +628,7 @@ Do these in order:
 4. Start the Pi backend and confirm `Pi link: Connected`.
 5. With power off, wire the LD2450 using the mapping in `HARDWARE.md`: to the body display's J1 header if you
    have one (recommended: no cable through the head's joints), otherwise to the head's PORT.C. The head finds
-   the radar either way.
+   the radar either way. Mount it **upright**, antenna side facing the user (see HARDWARE.md).
 6. Power the radar and check for `RADAR OK` and rising valid-frame counts.
 7. Test servo direction with `head` commands while keeping fingers clear.
 8. Test `look`, `auto`, `selftest`, and link recovery.
@@ -661,7 +703,7 @@ The supplied LD2450 cable is not Grove-colour-coded:
 - yellow = radar GND
 
 Connect by labelled function, not matching colours. The complete crossover and
-power mapping is in `HARDWARE.md`. The radar is intentionally not connected yet.
+power mapping is in `HARDWARE.md`. On our unit the radar is on the body display's J1 header instead.
 
 ### The body firmware needs PlatformIO Core 6.1.x
 

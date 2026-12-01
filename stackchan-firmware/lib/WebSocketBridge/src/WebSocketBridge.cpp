@@ -5,6 +5,8 @@
 #include <WiFi.h>
 #include <esp_log.h>
 
+#include "WifiStore.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -14,8 +16,18 @@ static const char* TAG = "WSBridge";
 static WebSocketsClient s_ws;
 
 namespace {
-constexpr uint32_t kWifiRetryMs     = 15000;
 constexpr uint32_t kStatusRefreshMs = 1000;
+constexpr uint32_t kScanTimeoutMs   = 10000;  // a scan that never finishes: join blind
+constexpr uint32_t kTrySeenMs       = 15000;  // a network the scan saw: time to join it
+constexpr uint32_t kTryUnseenMs     = 8000;   // one the scan didn't see (hidden, or missed)
+constexpr uint32_t kNoNetworkWaitMs = 15000;  // none joined: scan again after this
+constexpr uint32_t kNoListWaitMs    = 30000;  // nothing saved at all
+
+IPAddress toIp(uint32_t host_order)
+{
+    return IPAddress(static_cast<uint8_t>(host_order >> 24), static_cast<uint8_t>(host_order >> 16),
+                     static_cast<uint8_t>(host_order >> 8), static_cast<uint8_t>(host_order));
+}
 }  // namespace
 
 bool WebSocketBridge::begin(const BridgeConfig& cfg)
@@ -83,27 +95,145 @@ void WebSocketBridge::taskEntry(void* arg)
     static_cast<WebSocketBridge*>(arg)->taskLoop();
 }
 
-void WebSocketBridge::applyStaticIp()
+size_t WebSocketBridge::scanResults(ScanResult* out, size_t max, bool& scanning) const
 {
-    if (_cfg.static_ip == nullptr || _cfg.static_ip[0] == '\0') {
-        ESP_LOGI(TAG, "Wi-Fi address: DHCP");
+    std::lock_guard<std::mutex> lock(_mutex);
+    scanning       = _scan_busy.load() || _scan_wanted.load();
+    const size_t n = std::min(max, _scan_count);
+    for (size_t i = 0; i < n; ++i) out[i] = _scan[i];
+    return n;
+}
+
+// A fixed address for this network, or DHCP (0.0.0.0 everywhere turns DHCP back on).
+void WebSocketBridge::applyAddress(const wifi::Network& n)
+{
+    if (!n.ip.use_static) {
+        WiFi.config(IPAddress(), IPAddress(), IPAddress());
         return;
     }
-    IPAddress ip, gateway, netmask, dns;
-    const bool ok = ip.fromString(_cfg.static_ip) && gateway.fromString(_cfg.gateway) &&
-                    netmask.fromString(_cfg.netmask);
-    if (!ok) {
-        ESP_LOGW(TAG, "Wi-Fi fixed address '%s' / gateway '%s' / netmask '%s' invalid: using DHCP",
-                 _cfg.static_ip, _cfg.gateway ? _cfg.gateway : "", _cfg.netmask ? _cfg.netmask : "");
+    const uint32_t dns = n.ip.dns ? n.ip.dns : n.ip.gateway;
+    if (!WiFi.config(toIp(n.ip.ip), toIp(n.ip.gateway), toIp(n.ip.netmask), toIp(dns))) {
+        ESP_LOGW(TAG, "fixed address for '%s' refused: using DHCP", n.ssid);
+        WiFi.config(IPAddress(), IPAddress(), IPAddress());
+    }
+}
+
+void WebSocketBridge::startTry(uint32_t now)
+{
+    const wifi::Network& n = _list.at(_order.index[_order_pos]);
+    applyAddress(n);
+    WiFi.begin(n.ssid, n.pass);
+    _join  = Join::Try;
+    _since = now;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        std::snprintf(_status.ssid, sizeof(_status.ssid), "%s", n.ssid);
+    }
+    char ip[16];
+    wifi::formatIp(n.ip.ip, ip, sizeof(ip));
+    ESP_LOGI(TAG, "Wi-Fi: joining '%s' (%u/%u%s), %s%s", n.ssid, static_cast<unsigned>(_order_pos + 1),
+             static_cast<unsigned>(_order.count), _order.seen[_order_pos] ? "" : ", not seen in the scan",
+             n.ip.use_static ? "fixed address " : "DHCP", n.ip.use_static ? ip : "");
+}
+
+// One step of joining while not connected: scan, then the saved networks the
+// scan saw in the user's order, then the others; none: wait, scan again.
+void WebSocketBridge::joinStep(uint32_t now)
+{
+    switch (_join) {
+        case Join::Joined:  // the link dropped: a fresh pass (a more preferred network may be here now)
+        case Join::Scan:
+            _list = _cfg.networks ? _cfg.networks->snapshot() : wifi::WifiList{};
+            if (_list.count() == 0) {
+                ESP_LOGW(TAG, "Wi-Fi: no saved networks (set WIFI_SSID in secrets.h)");
+                _join = Join::Wait;
+                _since = now;
+                _wait_ms = kNoListWaitMs;
+                return;
+            }
+            WiFi.disconnect();
+            WiFi.scanNetworks(true);  // async: scanComplete() tells when
+            _join  = Join::Scanning;
+            _since = now;
+            return;
+        case Join::Scanning: {
+            const int16_t n = WiFi.scanComplete();
+            if (n == WIFI_SCAN_RUNNING && now - _since < kScanTimeoutMs) return;
+            static char names[kScanMax][wifi::kSsidMax];
+            static const char* ptrs[kScanMax];
+            size_t count = 0;
+            for (int16_t i = 0; i < n && count < kScanMax; ++i) {
+                std::snprintf(names[count], wifi::kSsidMax, "%s", WiFi.SSID(i).c_str());
+                ptrs[count] = names[count];
+                ++count;
+            }
+            WiFi.scanDelete();
+            _order     = _list.joinOrder(ptrs, count);
+            _order_pos = 0;
+            char text[160] = "";
+            for (size_t k = 0; k < _order.count; ++k) {
+                std::strncat(text, k ? ", " : "", sizeof(text) - std::strlen(text) - 1);
+                std::strncat(text, _list.at(_order.index[k]).ssid, sizeof(text) - std::strlen(text) - 1);
+                if (!_order.seen[k]) std::strncat(text, " (not seen)", sizeof(text) - std::strlen(text) - 1);
+            }
+            ESP_LOGI(TAG, "Wi-Fi: %d networks in range; join order: %s", n < 0 ? 0 : n, text);
+            startTry(now);
+            return;
+        }
+        case Join::Try:
+            if (now - _since < (_order.seen[_order_pos] ? kTrySeenMs : kTryUnseenMs)) return;
+            ESP_LOGW(TAG, "Wi-Fi: '%s' not joined", _list.at(_order.index[_order_pos]).ssid);
+            WiFi.disconnect();
+            if (++_order_pos < _order.count) {
+                startTry(now);
+                return;
+            }
+            ESP_LOGW(TAG, "Wi-Fi: no saved network joined; scanning again in %lu s",
+                     static_cast<unsigned long>(kNoNetworkWaitMs / 1000));
+            _join    = Join::Wait;
+            _since   = now;
+            _wait_ms = kNoNetworkWaitMs;
+            return;
+        case Join::Wait:
+            if (now - _since >= _wait_ms) _join = Join::Scan;
+            return;
+    }
+}
+
+// The web page's scan, while connected (an async scan keeps the link up).
+void WebSocketBridge::pageScanStep()
+{
+    if (!_page_scanning) {
+        if (!_scan_wanted.exchange(false)) return;
+        if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) return;
+        _page_scanning = true;
+        _scan_busy     = true;
         return;
     }
-    if (_cfg.dns == nullptr || !dns.fromString(_cfg.dns)) dns = gateway;
-    if (!WiFi.config(ip, gateway, netmask, dns)) {
-        ESP_LOGW(TAG, "Wi-Fi fixed address %s refused: using DHCP", _cfg.static_ip);
-        return;
+    const int16_t n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _scan_count = 0;
+        for (int16_t i = 0; i < n && _scan_count < kScanMax; ++i) {
+            const String ssid = WiFi.SSID(i);
+            if (ssid.isEmpty()) continue;
+            bool dup = false;  // one entry per name, the strongest signal
+            for (size_t k = 0; k < _scan_count && !dup; ++k) {
+                if (ssid.equals(_scan[k].ssid)) {
+                    dup = true;
+                    _scan[k].rssi = std::max<int8_t>(_scan[k].rssi, static_cast<int8_t>(WiFi.RSSI(i)));
+                }
+            }
+            if (dup) continue;
+            std::snprintf(_scan[_scan_count].ssid, wifi::kSsidMax, "%s", ssid.c_str());
+            _scan[_scan_count].rssi = static_cast<int8_t>(WiFi.RSSI(i));
+            ++_scan_count;
+        }
     }
-    ESP_LOGI(TAG, "Wi-Fi fixed address %s (gateway %s, dns %s)", _cfg.static_ip, _cfg.gateway,
-             dns.toString().c_str());
+    WiFi.scanDelete();
+    _page_scanning = false;
+    _scan_busy     = false;
 }
 
 void WebSocketBridge::taskLoop()
@@ -111,13 +241,12 @@ void WebSocketBridge::taskLoop()
     WiFi.setHostname(_cfg.hostname);  // before the STA interface is brought up
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);  // modem sleep adds tens of ms of latency
-    WiFi.setAutoReconnect(true);
-    applyStaticIp();
-    WiFi.begin(_cfg.wifi_ssid, _cfg.wifi_password);
-    ESP_LOGI(TAG, "Wi-Fi connecting to '%s' as %s", _cfg.wifi_ssid, _cfg.hostname);
+    // Joining is ours (joinStep): the driver's own reconnect would fight it, and
+    // could only ever reconnect to the one network it last knew.
+    WiFi.setAutoReconnect(false);
+    ESP_LOGI(TAG, "Wi-Fi as %s", _cfg.hostname);
 
     bool wifi_prev          = false;
-    uint32_t wifi_attempt   = millis();
     uint32_t status_refresh = 0;
     uint32_t backoff_mark   = millis();
 
@@ -130,16 +259,17 @@ void WebSocketBridge::taskLoop()
             std::lock_guard<std::mutex> lock(_mutex);
             _status.wifi_connected = wifi;
             if (wifi) {
+                _join = Join::Joined;
                 WiFi.localIP().toString().toCharArray(_status.ip, sizeof(_status.ip));
-                ESP_LOGI(TAG, "Wi-Fi connected, ip=%s rssi=%d", _status.ip, WiFi.RSSI());
+                ESP_LOGI(TAG, "Wi-Fi connected to '%s', ip=%s rssi=%d", _status.ssid, _status.ip, WiFi.RSSI());
             } else {
                 std::strcpy(_status.ip, "0.0.0.0");
                 ESP_LOGW(TAG, "Wi-Fi disconnected");
-                wifi_attempt = now;
             }
         }
 
         if (wifi) {
+            pageScanStep();
             if (!_ws_started) {
                 s_ws.onEvent([this](WStype_t type, uint8_t* payload, size_t length) { onWsEvent(type, payload, length); });
                 s_ws.setReconnectInterval(_reconnect_ms);
@@ -161,10 +291,8 @@ void WebSocketBridge::taskLoop()
                 _reconnect_ms = std::min(_cfg.reconnect_max_ms, _reconnect_ms * 2);
                 s_ws.setReconnectInterval(_reconnect_ms);
             }
-        } else if (now - wifi_attempt >= kWifiRetryMs) {
-            wifi_attempt = now;
-            ESP_LOGI(TAG, "Wi-Fi retry");
-            WiFi.reconnect();
+        } else {
+            joinStep(now);
         }
 
         drainTx();

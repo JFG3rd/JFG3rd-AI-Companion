@@ -24,8 +24,8 @@ except NameError:  # executed by SCons as a pre: script: no __file__
 
 ASSETS = [
     ("index_html", "web/index.html"),
-    ("wifi_setup_html", "web/wifi-setup.html"),
-    ("style_css", "web/style.css"),
+    ("wifi_setup_html", "../shared/web/wifi-setup.html"),  # shared with the head
+    ("style_css", "../shared/web/style.css"),
     ("app_js", "web/app.js"),
 ]
 OUT_C = ROOT / "components/web_server/src/web_assets.c"

@@ -79,7 +79,7 @@ typedef struct {
 } wifi_net_t;
 
 /* Persisted known-networks list. Fixed-size so it maps straight to an NVS
- * blob; `count` entries are valid, most-recently-used first. */
+ * blob; `count` entries are valid, in the user's preferred order. */
 typedef struct {
     uint8_t    version;
     uint8_t    count;
@@ -122,17 +122,25 @@ static char               s_mdns_host[32];      /* per-device hostname: stackcha
 static char               s_mdns_instance[32];  /* per-device instance: StackChan Body XXXX */
 static bool               s_scanning;
 static char               s_scan_ssids[SCAN_MAX][NET_SSID_MAX];
+static int8_t             s_scan_rssi[SCAN_MAX];
 static int                s_scan_count;
+static bool               s_boot_scan;      /* scanning before the first join: join when it is done */
 static bool               s_mdns_up;
 static bool               s_sntp_up;
 static net_time_source_t  s_time_src = NET_TIME_NONE;
 static net_mode_t         s_mode = NET_MODE_AUTO;
 
-/* known-networks list (most-recently-used first) */
+/* known-networks list (the user's preferred order: [0] first) */
 static wifi_net_t         s_known[NET_MAX_KNOWN];
 static int                s_known_count;
 static int                s_join_idx;       /* which known net we're currently trying   */
 static int                s_pass_fail;      /* known nets exhausted this join pass       */
+/* This pass's join order (indices into s_known): the saved networks the last scan
+ * saw, in the user's order, then the ones it didn't see (hidden, or missed). */
+static int                s_order[NET_MAX_KNOWN];
+static bool               s_order_seen[NET_MAX_KNOWN];
+static int                s_order_count;
+static int                s_order_pos;
 
 /* build-time addressing per SSID (net_mgr_preset_network_ip), applied in init */
 typedef struct {
@@ -380,12 +388,60 @@ static void process_scan_results(void)
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_scan_count = cnt;
-    for (int i = 0; i < cnt; i++)
+    for (int i = 0; i < cnt; i++) {
         strlcpy(s_scan_ssids[i], uniq[i].ssid, NET_SSID_MAX);
+        s_scan_rssi[i] = uniq[i].rssi;
+    }
     s_scanning = false;
     xSemaphoreGive(s_lock);
 
     ESP_LOGI(TAG, "scan done: %d unique networks", cnt);
+}
+
+/* ── join order ───────────────────────────────────────────────── */
+
+static bool seen_in_scan(const char *ssid)
+{
+    for (int i = 0; i < s_scan_count; i++)
+        if (strncmp(s_scan_ssids[i], ssid, NET_SSID_MAX) == 0) return true;
+    return false;
+}
+
+/* Start a join pass: the saved networks in range first, in the user's order
+ * (s_known[0] is the preferred one), then the rest. Without a scan, simply the
+ * user's order. Ends by connecting to the first. */
+static void start_join_pass(const char *why)
+{
+    s_order_count = 0;
+    if (s_scan_count == 0) {
+        for (int i = 0; i < s_known_count; i++) {
+            s_order_seen[s_order_count] = true;  /* unknown: full retry budget */
+            s_order[s_order_count++]    = i;
+        }
+    } else {
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < s_known_count; i++) {
+                const bool seen = seen_in_scan(s_known[i].ssid);
+                if (seen != (pass == 0)) continue;
+                s_order_seen[s_order_count] = seen;
+                s_order[s_order_count++]    = i;
+            }
+        }
+    }
+    s_order_pos = 0;
+    s_pass_fail = 0;
+    s_join_idx  = s_order_count ? s_order[0] : 0;
+    /* Static: this runs in the system event task, whose stack is small (a 376-byte
+     * array here plus the join's wifi_config_t overflowed it, 2026-12-01). */
+    static char list[NET_MAX_KNOWN * (NET_SSID_MAX + 14)];
+    list[0] = '\0';
+    for (int k = 0; k < s_order_count; k++) {
+        strlcat(list, k ? ", " : "", sizeof(list));
+        strlcat(list, s_known[s_order[k]].ssid, sizeof(list));
+        if (!s_order_seen[k]) strlcat(list, " (not seen)", sizeof(list));
+    }
+    ESP_LOGI(TAG, "join order (%s): %s", why, list);
+    connect_current_known();
 }
 
 /* ── setup AP ─────────────────────────────────────────────────── */
@@ -439,9 +495,7 @@ static void ap_rejoin_cb(void *arg)
     ESP_LOGI(TAG, "setup AP fallback: trying the known networks again");
     captive_dns_stop();
     s_ap_clients = 0;  /* the AP goes down while the STA joins */
-    s_join_idx  = 0;
-    s_pass_fail = 0;
-    connect_current_known();   /* failing again ends in start_setup_ap(), which re-arms this */
+    start_join_pass("setup AP fallback, last scan");   /* failing again ends in start_setup_ap(), which re-arms this */
 }
 
 /* ── reconnect backoff ────────────────────────────────────────── */
@@ -509,6 +563,14 @@ static void cancel_ip_timeout(void)
 static void scan_timeout_cb(void *arg)
 {
     (void)arg;
+    if (s_boot_scan) {
+        ESP_LOGW(TAG, "start-up scan timed out: joining in the saved order");
+        s_boot_scan  = false;
+        s_scanning   = false;
+        s_scan_count = 0;
+        start_join_pass("no scan");
+        return;
+    }
     if (s_scanning) {
         ESP_LOGW(TAG, "scan timed out — no SCAN_DONE (C6 link?)");
         s_scanning = false;
@@ -572,8 +634,8 @@ static void connect_current_known(void)
     esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
     set_state(NET_JOINING, "connect known");
     s_retry = 0;
-    ESP_LOGI(TAG, "joining '%s' (%d/%d), pw %d chars, %s...",
-             s_sta_ssid, s_join_idx + 1, s_known_count,
+    ESP_LOGI(TAG, "joining '%s' (try %d of %d; saved place %d), pw %d chars, %s...",
+             s_sta_ssid, s_order_pos + 1, s_order_count, s_join_idx + 1,
              (int)strlen(s_known[s_join_idx].pass),
              s_known[s_join_idx].ip.use_static ? "static IP" : "DHCP");
     esp_wifi_connect();
@@ -584,12 +646,13 @@ static void connect_current_known(void)
 static void advance_join(void)
 {
     s_pass_fail++;
-    if (s_known_count <= 0 || s_pass_fail >= s_known_count) {
+    s_order_pos++;
+    if (s_known_count <= 0 || s_order_pos >= s_order_count) {
         ESP_LOGW(TAG, "no known network joinable — setup AP");
         start_setup_ap();
         return;
     }
-    s_join_idx = (s_join_idx + 1) % s_known_count;
+    s_join_idx = s_order[s_order_pos];
     connect_current_known();
 }
 
@@ -603,7 +666,20 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         switch (id) {
         case WIFI_EVENT_STA_START:
             ESP_LOGI(TAG, "event: STA_START");
-            if (s_state == NET_JOINING && !s_provisioning) esp_wifi_connect();
+            if (s_boot_scan) {
+                /* Several saved networks: see which are in range before joining. */
+                s_scanning = true;
+                if (esp_wifi_scan_start(NULL, false) == ESP_OK) {
+                    if (s_scan_timeout_timer) esp_timer_start_once(s_scan_timeout_timer, SCAN_TIMEOUT_US);
+                    ESP_LOGI(TAG, "start-up scan for the saved networks...");
+                } else {
+                    s_boot_scan = false;
+                    s_scanning  = false;
+                    start_join_pass("scan failed");
+                }
+            } else if (s_state == NET_JOINING && !s_provisioning) {
+                esp_wifi_connect();
+            }
             break;
         case WIFI_EVENT_STA_CONNECTED: {
             wifi_event_sta_connected_t *c = (wifi_event_sta_connected_t *)data;
@@ -660,7 +736,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
                  * gets the same small retry budget as any other failure. */
                 s_retry++;
                 bool absent = (reason == WIFI_REASON_NO_AP_FOUND);
-                if (s_retry > STA_PER_NET_RETRY) {
+                /* Not in the last scan and not found now: one try is enough. */
+                const bool unseen = s_order_pos < s_order_count && !s_order_seen[s_order_pos];
+                if (s_retry > STA_PER_NET_RETRY || (absent && unseen)) {
                     ESP_LOGW(TAG, "giving up on '%s' (%s) — advancing to next known network",
                              s_sta_ssid, absent ? "not found" : "retry budget exhausted");
                     advance_join();
@@ -675,6 +753,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         }
         case WIFI_EVENT_SCAN_DONE:
             process_scan_results();
+            if (s_boot_scan) {
+                s_boot_scan = false;
+                start_join_pass("start-up scan");
+            }
             break;
         default:
             break;
@@ -758,6 +840,31 @@ esp_err_t net_mgr_forget_network(const char *ssid)
         err = save_known();
     }
     xSemaphoreGive(s_lock);
+    return err;
+}
+
+esp_err_t net_mgr_move_network(const char *ssid, int to_index)
+{
+    if (!ssid || !ssid[0]) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int from = -1;
+    for (int i = 0; i < s_known_count; i++)
+        if (strncmp(s_known[i].ssid, ssid, NET_SSID_MAX) == 0) { from = i; break; }
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    if (from >= 0) {
+        if (to_index < 0) to_index = 0;
+        if (to_index >= s_known_count) to_index = s_known_count - 1;
+        const wifi_net_t moving = s_known[from];
+        if (from < to_index) {
+            for (int i = from; i < to_index; i++) s_known[i] = s_known[i + 1];
+        } else {
+            for (int i = from; i > to_index; i--) s_known[i] = s_known[i - 1];
+        }
+        s_known[to_index] = moving;
+        err = save_known();
+    }
+    xSemaphoreGive(s_lock);
+    if (err == ESP_OK) ESP_LOGI(TAG, "network '%s' moved to place %d", ssid, to_index + 1);
     return err;
 }
 
@@ -973,9 +1080,7 @@ void net_mgr_exit_provisioning(void)
     }
     /* Otherwise resume a fresh join pass across the known list. */
     if (s_known_count > 0) {
-        s_join_idx = 0;
-        s_pass_fail = 0;
-        connect_current_known();
+        start_join_pass("after setup, last scan");
     } else {
         start_setup_ap();
     }
@@ -1055,9 +1160,21 @@ esp_err_t net_mgr_init(void)
          * to a network from the touchscreen or the browser. */
         ESP_LOGI(TAG, "network mode: access point (no join attempted)");
         start_setup_ap();
+    } else if (s_known_count > 1) {
+        /* Several saved networks: scan first (from the STA_START handler), then
+         * join the most preferred one in range (start_join_pass). Trying them
+         * blind in order spent ~15 s on an absent network before the right one. */
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        set_state(NET_JOINING, "boot scan");
+        s_boot_scan = true;
+        s_retry     = 0;
     } else if (s_known_count > 0) {
-        /* Configure the first (most-recent) known network; the actual
-         * connect fires from the WIFI_EVENT_STA_START handler. */
+        /* One saved network: configure it; the actual connect fires from the
+         * WIFI_EVENT_STA_START handler. */
+        s_order[0]      = 0;
+        s_order_seen[0] = true;
+        s_order_count   = 1;
+        s_order_pos     = 0;
         s_join_idx  = 0;
         s_pass_fail = 0;
         wifi_config_t sta_cfg = { 0 };
@@ -1260,15 +1377,17 @@ esp_err_t net_mgr_start_scan(void)
     return err;
 }
 
-int net_mgr_get_scan_results(char names[][NET_SSID_MAX], int max, bool *in_progress)
+int net_mgr_get_scan_results(char names[][NET_SSID_MAX], int8_t *rssi, int max, bool *in_progress)
 {
     if (in_progress) *in_progress = s_scanning;
     if (!names || max <= 0) return 0;
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     int n = s_scan_count < max ? s_scan_count : max;
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < n; i++) {
         strlcpy(names[i], s_scan_ssids[i], NET_SSID_MAX);
+        if (rssi) rssi[i] = s_scan_rssi[i];
+    }
     xSemaphoreGive(s_lock);
     return n;
 }

@@ -41,9 +41,17 @@ python3 tools/list_p4_ports.py                                # which USB port i
   (`BodyModel`), the fixed layout (body top left under the head, cards beside it or full screen)
   and pose-aware hit-testing for both orientations (`BodyLayout`), card lifetime
   (`CardModel`), LED colours (`StatusLeds`).
-- `src/BodyView`, `CardView`, `StatusOverlay` — LVGL drawing; call only with the LVGL lock held.
-- `components/` — `net_mgr` (Wi-Fi, setup AP, mDNS, SNTP), `display_hw` (panel, touch, LVGL port),
-  `panel_button` (keycaps), `settings_mgr` (NVS), `web_server` (device console).
+- `src/AudioLink` — the `/audio` WebSocket: speech into a PSRAM jitter buffer, played by its own task via
+  `components/audio_io` (ES8311 + amp); volume (shared with the Pi), speaker mute, a pause for uploads.
+- `src/RadarBridge` — the LD2450 on J1 (UART1): frames checked and forwarded to the head over UDP, the
+  latest kept for the plots; finds the radar's baud rate by itself; paused during an upload.
+- `src/BodyView`, `CardView`, `StatusOverlay`, `MenuView` (full-screen menu on the top layer), `OtaView`
+  (update screen), `RadarPlot` (live radar plot, in the menu and beside a `radar` card) — LVGL drawing; call
+  only with the LVGL lock held. Menu widgets record changes in the LVGL task; the app takes them in render().
+- `components/` — `net_mgr` (Wi-Fi, setup AP, mDNS, SNTP; fixed addresses per network, also preset from
+  `secrets.h` `WIFI_STATIC_IPS` via `net_mgr_preset_network_ip`), `display_hw` (panel, touch, LVGL port),
+  `panel_button` (keycaps), `settings_mgr` (NVS), `web_server` (device console, OTA upload with progress
+  callbacks), `audio_io` (ES8311 codec, amp).
 - Shared with the head: `../shared/firmware/Protocol` and `Timing` (`lib_extra_dirs`).
 
 ## Hardware gotchas (from SpectraLab-P4, still true here)

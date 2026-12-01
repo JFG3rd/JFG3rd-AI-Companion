@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<!-- Shared by the head and the body display (shared/web/, baked into both
+     firmwares). Based on SpectraLab-P4's page (Apache-2.0, commit 9cf6571).
+     Both devices serve the same routes; /api/network says which device this is
+     and what it can do. Each device serves its own /app.js (theme, navigation). -->
+<html>
+<head>
+    <title>StackChan Wi-Fi Setup</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js"></script>
+    <script>
+        // What /api/network said: the device's name, its saved networks (in the
+        // preferred order), whether it can be an access point.
+        var net = { device: "device", saved: [], max: 8, ap_mode: false };
+        var inRange = {};  // ssid -> rssi from the last scan
+
+        function setStatus(id, message, isError) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = message || "";
+            el.style.color = isError ? "#ff4b4b" : "";
+        }
+
+        // POST JSON; resolves with the reply text, rejects with the error text.
+        function post(url, body) {
+            return fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            }).then(function (r) {
+                return r.text().then(function (t) {
+                    if (r.status === 409) throw new Error(t || "That address is already in use");
+                    if (!r.ok) throw new Error(t || ("HTTP " + r.status));
+                    return t;
+                });
+            });
+        }
+
+        // ── saved networks, in the preferred order ────────────────
+        function renderSaved() {
+            var list = document.getElementById("savedList");
+            list.innerHTML = "";
+            if (!net.saved.length) {
+                list.innerHTML = '<div class="network-item">No saved networks yet: add one below.</div>';
+                return;
+            }
+            net.saved.forEach(function (n, i) {
+                var row = document.createElement("div");
+                row.className = "network-item saved-net";
+
+                var name = document.createElement("div");
+                name.className = "saved-net-name";
+                var title = document.createElement("strong");
+                title.textContent = (i + 1) + ". " + n.ssid;
+                name.appendChild(title);
+                var tags = [];
+                if (i === 0) tags.push(["preferred", "tag-pref"]);
+                if (net.connected && net.ssid === n.ssid) tags.push(["connected", "tag-on"]);
+                if (n.ssid in inRange) tags.push(["in range, " + inRange[n.ssid] + " dBm", ""]);
+                else if (Object.keys(inRange).length) tags.push(["not in range", "tag-off"]);
+                tags.push([n["static"] ? "fixed " + n.ip : "DHCP", ""]);
+                tags.forEach(function (t) {
+                    var s = document.createElement("span");
+                    s.className = "net-tag " + t[1];
+                    s.textContent = t[0];
+                    name.appendChild(s);
+                });
+                row.appendChild(name);
+
+                var buttons = document.createElement("div");
+                buttons.className = "saved-net-buttons";
+                [["▲", "Move up (more preferred)", i > 0, function () { move(n.ssid, i - 1); }],
+                 ["▼", "Move down", i < net.saved.length - 1, function () { move(n.ssid, i + 1); }],
+                 ["IP", "Addressing for this network", true, function () { pickIp(n.ssid); }],
+                 ["✕", "Forget this network", true, function () { forget(n.ssid); }]
+                ].forEach(function (b) {
+                    var btn = document.createElement("button");
+                    btn.className = "button";
+                    btn.textContent = b[0];
+                    btn.title = b[1];
+                    btn.disabled = !b[2];
+                    btn.onclick = b[3];
+                    buttons.appendChild(btn);
+                });
+                row.appendChild(buttons);
+                list.appendChild(row);
+            });
+        }
+
+        function move(ssid, index) {
+            setStatus("savedStatus", "Saving the order...");
+            post("/api/network/order", { ssid: ssid, index: index })
+                .then(function (t) { setStatus("savedStatus", t); loadNetworks(); })
+                .catch(function (e) { setStatus("savedStatus", e.message, true); });
+        }
+
+        function forget(ssid) {
+            var current = net.connected && net.ssid === ssid;
+            if (!confirm("Forget " + ssid + "?\n\nIts password and address are removed from the " + net.device + "." +
+                         (current ? "\nIt stays connected until it next joins a network." : ""))) return;
+            post("/api/network/forget", { ssid: ssid })
+                .then(function (t) { setStatus("savedStatus", t); loadNetworks(); })
+                .catch(function (e) { setStatus("savedStatus", e.message, true); });
+        }
+
+        function loadNetworks() {
+            return fetch("/api/network")
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    net = d;
+                    net.saved = d.saved || [];
+                    document.querySelectorAll("[data-device]").forEach(function (el) { el.textContent = d.device; });
+                    document.getElementById("modeCard").style.display = d.ap_mode ? "" : "none";
+                    if (d.mode) document.getElementById("netMode").value = d.mode;
+                    document.getElementById("current").textContent = d.connected
+                        ? "Connected to " + d.ssid + ", address " + d.ip
+                        : "Not connected to a Wi-Fi network right now.";
+                    document.getElementById("maxNets").textContent = d.max || 8;
+                    renderSaved();
+                    fillIpSelect(d);
+                })
+                .catch(function () { setStatus("savedStatus", "Could not read the network configuration.", true); });
+        }
+
+        // ── add a network ─────────────────────────────────────────
+        function getSelectedSsid() {
+            var manual = document.getElementById("manual_ssid").value.trim();
+            var selected = document.getElementById("ssid").value.trim();
+            return manual.length ? manual : selected;
+        }
+
+        function connectWiFi() {
+            var ssid = getSelectedSsid();
+            if (ssid === "") { alert("Please select or enter a network name (SSID)."); return; }
+            post("/saveWiFi", { ssid: ssid, password: document.getElementById("password").value })
+                .then(function (t) {
+                    alert(t + "\nThe " + net.device + " restarts now and joins it.");
+                    setTimeout(function () { location.reload(); }, 15000);
+                })
+                .catch(function (e) { alert("Could not save the network: " + e.message); });
+        }
+
+        function rescanWiFi() {
+            setStatus("wifiStatusMsg", "Scanning for networks...");
+            fetch("/scanWifi")
+                .then(function () { pollWifiScanResults(10); })
+                .catch(function (e) { setStatus("wifiStatusMsg", "Could not start a scan: " + e, true); });
+        }
+
+        function restartDevice() {
+            if (!confirm("Restart the " + net.device + " now?\n\nIt keeps its saved networks and settings, and joins " +
+                         "the most preferred network in range (this can take up to a minute).")) return;
+            setStatus("wifiStatusMsg", "Restarting...");
+            // The device restarts ~1 s after replying: success and a dropped
+            // connection both mean it is restarting.
+            fetch("/reboot", { method: "POST" })
+                .then(function () { setStatus("wifiStatusMsg", "Restarting: reload this page in about a minute."); })
+                .catch(function () { setStatus("wifiStatusMsg", "Restarting: reload this page in about a minute."); });
+        }
+
+        function updateSsidOptions(nets, scanning) {
+            var select = document.getElementById("ssid");
+            var current = select.value;
+            select.innerHTML = '<option value="">-- Select Wi-Fi network --</option>';
+            if (!nets.length) {
+                var o = document.createElement("option");
+                o.value = "";
+                o.disabled = true;
+                o.textContent = scanning ? "(scanning...) a few seconds" : "(no networks found)";
+                select.appendChild(o);
+            }
+            nets.forEach(function (n) {
+                var opt = document.createElement("option");
+                opt.value = n.ssid;
+                opt.textContent = n.ssid + (n.rssi !== undefined ? "  (" + n.rssi + " dBm)" : "");
+                select.appendChild(opt);
+            });
+            if (current) select.value = current;
+        }
+
+        function pollWifiScanResults(remaining) {
+            fetch("/wifiScanResults")
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    var nets = d.networks || (d.ssids || []).map(function (s) { return { ssid: s }; });
+                    updateSsidOptions(nets, d.inProgress);
+                    if (d.inProgress && remaining > 0) {
+                        setTimeout(function () { pollWifiScanResults(remaining - 1); }, 1000);
+                        return;
+                    }
+                    inRange = {};
+                    nets.forEach(function (n) { inRange[n.ssid] = n.rssi; });
+                    renderSaved();
+                    setStatus("wifiStatusMsg", "");
+                })
+                .catch(function () { setStatus("wifiStatusMsg", "Could not read the scan results.", true); });
+        }
+
+        // ── network mode (devices that can be an access point) ────
+        function saveMode() {
+            var mode = document.getElementById("netMode").value;
+            var msg = mode === "ap"
+                ? "Switch to access-point mode?\n\nThe " + net.device + " stops joining your network and becomes its own " +
+                  "Wi-Fi access point. Join that network to reach it again: its name and password are on its screen."
+                : "Switch back to automatic mode?\n\nThe " + net.device + " joins a saved network on restart.";
+            if (!confirm(msg)) { loadNetworks(); return; }
+            setStatus("ipStatusMsg", "Saving mode...");
+            post("/api/network/mode", { mode: mode })
+                .then(function (t) { setStatus("ipStatusMsg", t); })
+                .catch(function (e) { setStatus("ipStatusMsg", e.message, true); });
+        }
+
+        // ── addressing per saved network ──────────────────────────
+        // Stored per network, so a fixed address at one place and DHCP at
+        // another both work. Saved passwords are never sent to this page.
+        function updateIpMode() {
+            var isStatic = document.getElementById("ipMode").value === "static";
+            document.getElementById("staticFields").style.display = isStatic ? "" : "none";
+        }
+
+        function fillFromSaved() {
+            var ssid = document.getElementById("ipSsid").value;
+            var n = net.saved.filter(function (x) { return x.ssid === ssid; })[0];
+            if (!n) return;
+            document.getElementById("ipMode").value = n["static"] ? "static" : "dhcp";
+            document.getElementById("ipAddr").value = n.ip || "";
+            document.getElementById("ipMask").value = n.netmask || "";
+            document.getElementById("ipGw").value   = n.gateway || "";
+            document.getElementById("ipDns").value  = n.dns || "";
+            updateIpMode();
+        }
+
+        function fillIpSelect(d) {
+            var sel = document.getElementById("ipSsid");
+            var keep = sel.value;
+            sel.innerHTML = "";
+            if (!net.saved.length) {
+                sel.innerHTML = '<option value="">-- no saved networks --</option>';
+                return;
+            }
+            net.saved.forEach(function (n) {
+                var o = document.createElement("option");
+                o.value = n.ssid;
+                o.textContent = n.ssid + (n["static"] ? " (fixed)" : " (DHCP)");
+                sel.appendChild(o);
+            });
+            sel.value = keep && net.saved.some(function (n) { return n.ssid === keep; })
+                ? keep : (d.connected && d.ssid ? d.ssid : net.saved[0].ssid);
+            fillFromSaved();
+            // Blank fixed-address fields start from the live lease: it is in the right subnet.
+            if (d.connected && sel.value === d.ssid && !document.getElementById("ipAddr").value) {
+                document.getElementById("ipAddr").value = d.ip || "";
+                document.getElementById("ipMask").value = d.netmask || "";
+                document.getElementById("ipGw").value   = d.gateway || "";
+            }
+        }
+
+        function pickIp(ssid) {
+            document.getElementById("ipSsid").value = ssid;
+            fillFromSaved();
+            document.getElementById("ipCard").scrollIntoView({ behavior: "smooth" });
+        }
+
+        function saveIpConfig() {
+            var ssid = document.getElementById("ipSsid").value;
+            if (!ssid) { setStatus("ipStatusMsg", "No saved network selected.", true); return; }
+            var isStatic = document.getElementById("ipMode").value === "static";
+            var body = { ssid: ssid, "static": isStatic };
+            if (isStatic) {
+                body.ip      = document.getElementById("ipAddr").value.trim();
+                body.netmask = document.getElementById("ipMask").value.trim();
+                body.gateway = document.getElementById("ipGw").value.trim();
+                body.dns     = document.getElementById("ipDns").value.trim();
+            }
+            setStatus("ipStatusMsg", isStatic ? "Checking whether that address is already in use..." : "Saving...");
+            // The device restarts ~1 s after replying and may come back on another
+            // address: no automatic reload, just say what happened.
+            post("/api/network/ip", body)
+                .then(function (t) { setStatus("ipStatusMsg", t); })
+                .catch(function (e) { setStatus("ipStatusMsg", e.message, true); });
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            var manualSsid = document.getElementById("manual_ssid");
+            var select = document.getElementById("ssid");
+            manualSsid.addEventListener("input", function () { if (manualSsid.value.trim().length) select.value = ""; });
+            select.addEventListener("change", function () { if (select.value) manualSsid.value = ""; });
+            document.getElementById("ipMode").addEventListener("change", updateIpMode);
+            document.getElementById("ipSsid").addEventListener("change", fillFromSaved);
+            // A fresh scan on load, so "in range" and the list are current.
+            loadNetworks().then(rescanWiFi);
+        });
+    </script>
+</head>
+<body>
+    <button class="button theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle dark / light mode">🌙 Dark Mode</button>
+    <div class="wifi-setup-container">
+        <h1>📶 Network Setup</h1>
+        <nav class="sl-nav" id="slNav"></nav>
+        <div class="flash-stats" id="current">Loading...</div>
+
+        <h2>⭐ Saved Networks</h2>
+        <p>The <span data-device>device</span> joins the first network in this list that is in range. The top one is
+            preferred: use ▲ ▼ to choose the order (it matters where several are in range).</p>
+        <div class="network-list" id="savedList"></div>
+        <div class="flash-stats" id="savedStatus"></div>
+        <p class="disclaimer">A new order applies the next time it joins a network: restart it to apply it now.</p>
+
+        <hr style="margin: 24px 0;">
+
+        <h2>➕ Add a Network</h2>
+        <p>A network saved here goes to the top of the list, and the <span data-device>device</span> restarts and
+            joins it. Up to <span id="maxNets">8</span> networks are kept.</p>
+
+        <label><strong>Select Network:</strong></label>
+        <select id="ssid">
+            <option value="">-- Select Wi-Fi network --</option>
+        </select>
+
+        <label><strong>Or Enter SSID Manually:</strong></label>
+        <input type="text" id="manual_ssid" placeholder="Enter SSID (if hidden)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+
+        <label><strong>Password:</strong></label>
+        <input type="password" id="password" placeholder="Enter Wi-Fi Password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="new-password">
+
+        <button class="button btn-save" title="Save the network at the top of the list and restart to join it." onclick="connectWiFi()">💾 Save & Connect</button>
+        <button class="button btn-info" title="Refresh the list of networks in range." onclick="rescanWiFi()">🔄 Rescan Wi-Fi</button>
+        <button class="button btn-test" title="Restart. Keeps saved networks and settings; joins the most preferred network in range." onclick="restartDevice()" style="margin-top:10px;">🔁 Restart Device</button>
+
+        <div class="flash-stats" id="wifiStatusMsg" style="margin-top: 12px;"></div>
+
+        <div id="modeCard" style="display:none;">
+            <hr style="margin: 24px 0;">
+            <h2>📡 Network Mode</h2>
+            <p>Normally the <span data-device>device</span> joins one of your saved networks. In access-point mode it
+                becomes its own Wi-Fi network instead, so it can be used where there is none.</p>
+            <select id="netMode">
+                <option value="auto">Join a saved network (normal)</option>
+                <option value="ap">Always be an access point</option>
+            </select>
+            <button class="button btn-test" onclick="saveMode()" title="Save the network mode and restart">📡 Apply Mode &amp; Restart</button>
+        </div>
+
+        <hr style="margin: 24px 0;">
+
+        <h2 id="ipCard">🔧 IP Configuration</h2>
+        <p>Addressing is stored per network, so the <span data-device>device</span> can keep a fixed address at one
+            place and use DHCP everywhere else.</p>
+
+        <label><strong>Saved Network:</strong></label>
+        <select id="ipSsid">
+            <option value="">-- loading --</option>
+        </select>
+
+        <label><strong>Addressing:</strong></label>
+        <select id="ipMode">
+            <option value="dhcp">Automatic (DHCP)</option>
+            <option value="static">Manual (Static IP)</option>
+        </select>
+
+        <div id="staticFields" style="display:none;">
+            <label><strong>IP Address:</strong></label>
+            <input type="text" id="ipAddr" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
+
+            <label><strong>Subnet Mask:</strong></label>
+            <input type="text" id="ipMask" placeholder="255.255.255.0" autocomplete="off" spellcheck="false">
+
+            <label><strong>Gateway:</strong></label>
+            <input type="text" id="ipGw" placeholder="192.168.1.1" autocomplete="off" spellcheck="false">
+
+            <label><strong>DNS Server (optional):</strong></label>
+            <input type="text" id="ipDns" placeholder="leave blank to use the gateway" autocomplete="off" spellcheck="false">
+        </div>
+
+        <button class="button btn-save" title="Check the address is free, save it for this network, and restart to apply." onclick="saveIpConfig()">💾 Check &amp; Save IP Settings</button>
+
+        <div class="flash-stats" id="ipStatusMsg" style="margin-top: 12px;"></div>
+        <p class="disclaimer">A fixed address is checked before saving where the device can (an ARP probe on the body
+            display). A device that is switched off still owns its address but does not answer, so a passed check is
+            not proof the address is free. Networks and addresses set in the device's <code>secrets.h</code> are
+            applied again at every start.</p>
+
+        <footer>
+            <p class="disclaimer"><span data-board>StackChan</span> — JFG3rd-AI-Companion</p>
+            <p class="disclaimer">
+                <a href="https://github.com/JFG3rd/JFG3rd-AI-Companion" target="_blank" rel="noopener">GitHub</a>
+                &middot; Based on <a href="https://github.com/JFG3rd/SpectraLab-P4" target="_blank" rel="noopener">SpectraLab-P4</a>
+                &middot; Apache&nbsp;2.0
+            </p>
+        </footer>
+    </div>
+</body>
+</html>

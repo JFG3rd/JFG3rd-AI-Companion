@@ -15,15 +15,14 @@
 #include <atomic>
 #include <mutex>
 
+#include "WifiList.h"
+
+class WifiStore;
+
 struct BridgeConfig {
-    const char* wifi_ssid     = "";
-    const char* wifi_password = "";
-    // Fixed address on that network ("a.b.c.d"); an empty static_ip means DHCP.
-    // dns may be empty (then the gateway is used).
-    const char* static_ip     = "";
-    const char* gateway       = "";
-    const char* netmask       = "255.255.255.0";
-    const char* dns           = "";
+    // The saved networks (preferred order, fixed addresses): scanned, then the
+    // ones in range are tried in that order, then the rest (WifiList::joinOrder).
+    WifiStore* networks       = nullptr;
     const char* hostname      = "stackchan";
     const char* host          = "";
     uint16_t port             = 8765;
@@ -43,8 +42,16 @@ struct BridgeConfig {
     uint32_t task_priority    = 3;
 };
 
+// What the last scan for the web page found (the network task runs it).
+struct ScanResult {
+    char ssid[wifi::kSsidMax] = "";
+    int8_t rssi = 0;
+};
+constexpr size_t kScanMax = 20;
+
 struct BridgeStatus {
     bool wifi_connected   = false;
+    char ssid[wifi::kSsidMax] = "";  // the network joined (or being tried)
     bool ws_connected     = false;
     char ip[16]           = "0.0.0.0";
     int32_t rssi          = 0;
@@ -71,11 +78,18 @@ public:
     // One-shot edge events for the main loop.
     bool takeConnectedEvent() { return _evt_connected.exchange(false); }
     bool takeDisconnectedEvent() { return _evt_disconnected.exchange(false); }
+    // The web page's network list: start a scan (runs in the network task while
+    // connected), then read what it found. scanning = still running.
+    void requestScan() { _scan_wanted = true; }
+    size_t scanResults(ScanResult* out, size_t max, bool& scanning) const;
 
 private:
     static void taskEntry(void* arg);
     void taskLoop();
-    void applyStaticIp();
+    void joinStep(uint32_t now);
+    void startTry(uint32_t now);
+    void pageScanStep();
+    void applyAddress(const wifi::Network& n);
     void onWsEvent(int type, uint8_t* payload, size_t length);
     void startOta();
     void drainTx();
@@ -99,4 +113,20 @@ private:
     bool _ota_enabled = false;
     bool _ota_started = false;
     uint32_t _reconnect_ms = 0;
+
+    // Joining (network task only).
+    enum class Join : uint8_t { Scan, Scanning, Try, Wait, Joined };
+    Join _join = Join::Scan;
+    wifi::WifiList _list;      // snapshot for this pass
+    wifi::JoinOrder _order;
+    size_t _order_pos   = 0;
+    uint32_t _since     = 0;   // when the current step started
+    uint32_t _wait_ms   = 0;
+
+    // The web page's scan.
+    std::atomic<bool> _scan_wanted{false};
+    bool _page_scanning = false;
+    ScanResult _scan[kScanMax];
+    size_t _scan_count  = 0;
+    std::atomic<bool> _scan_busy{false};
 };

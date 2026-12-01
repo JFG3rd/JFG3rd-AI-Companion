@@ -1,11 +1,11 @@
 # JFG3rd-AI-Companion
 
-An AI companion robot: a StackChan head (M5Stack CoreS3 with an LD2450 radar), an ESP32-P4X
-body display and a Raspberry Pi running the conversation with Claude.
+An AI companion robot: a StackChan head (M5Stack CoreS3), an ESP32-P4X body display with an LD2450
+radar and a speaker, and a Raspberry Pi running the voice and, later, the conversation with Claude.
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/Status-Milestone%203%20face%20%E2%80%A2%20M4%20next-blue)](ROADMAP.md)
+[![Status](https://img.shields.io/badge/Status-M4%20speech%3A%20slice%20A%20done%2C%20listening%20next-blue)](ROADMAP.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
 ## Why this project exists
@@ -35,7 +35,7 @@ even while it is thinking.
 - **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
 
-> **Status (2026-10-03):** Milestones 1, 1.2 and 1.3 are done and verified on the robot (only bring-up step 11, several people, and step 15, battery current, are open). Milestone 2 is built: the radar is calibrated on the unit and the head follows the nearest person (tried on the unit; the full on-robot checks are pending). Milestone 3, the living face, is largely done: springs, per-eye blinks and winks, micro-saccades, idle drowsiness and sleep, drawing in its own task, an expression gallery on the Mac. The head and the body each have their own web page, the Pi has the control panel for everything. **Next: Milestone 4, speech.** See [ROADMAP.md](ROADMAP.md), the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
+> **Status (2026-12-01):** Milestones 1, 1.2 and 1.3 are done and verified on the robot (only bring-up step 11, several people, and step 15, battery current, are open). Milestone 2: the head follows the nearest person, verified on the unit with the radar mounted upright; the radar is calibrated by walking a line. Milestone 3, the living face, is largely done. Milestone 4, slice A is done: the body speaks (Piper on the Pi, 24 voices in English and German, a voice per look, lip-sync on the head). The body has a full-screen menu and takes firmware updates over Wi-Fi with a progress screen. **Next: Milestone 4 slice B, listening (the body's mic, speech-to-text).** See [ROADMAP.md](ROADMAP.md), the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
 
 ## Design approach
 
@@ -51,13 +51,13 @@ This repo combines a compact robot body with a local AI control layer:
 | Part | Notes |
 |---|---|
 | M5Stack StackChan (official body) + CoreS3 | 2 × SCS0009 serial servos (yaw/pitch), display, dual mic, speaker |
-| HLK-LD2450 radar | Mounted on the fixed base. **With the body display:** on its J1 header (5V, GND, GPIO4 ← TX, GPIO5 → RX), frames forwarded to the head over UDP. **Without:** on CoreS3 **PORT.C** (LD2450 TX → **G18**, RX ← **G17**, 5 V, GND). The head handles both |
-| [Seeed Studio Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) | Connects PORT.C to the radar's supplied cable, no soldering needed |
+| HLK-LD2450 radar | On the fixed base, **upright** (the board on its short edge, antennas facing you; lying long side horizontal it measures almost no sideways position). Ours sits in a temporary mount beside the head. **With the body display:** on its J1 header (5V, GND, GPIO4 ← TX, GPIO5 → RX), frames forwarded to the head over UDP. **Without:** on CoreS3 **PORT.C** (LD2450 TX → **G18**, RX ← **G17**, 5 V, GND). The head handles both |
+| [Seeed Studio Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html) | Only for PORT.C: connects it to the radar's supplied cable, no soldering needed (on the body's J1 the supplied cable plugs in directly) |
 | Raspberry Pi 5 | Same Wi-Fi network as the StackChan |
 
 Wiring, pin ownership, power, and servo details are in [HARDWARE.md](HARDWARE.md).
 
-> **Wiring the radar:** use a Seeed Studio Grove cable (see [recommended cable](HARDWARE.md#recommended-cable-seeed-studio-grove)).
+> **Wiring the radar:** on the body's J1 header the radar's supplied cable plugs in directly; on the head's PORT.C use a Seeed Studio Grove cable (see [recommended cable](HARDWARE.md#recommended-cable-seeed-studio-grove)).
 > The LD2450's supplied cable does **not** follow the Grove colours (its black wire is 5 V), so connect
 > by function using the [wire-by-wire table](HARDWARE.md#wire-by-wire-mapping), never by colour.
 
@@ -66,9 +66,12 @@ Wiring, pin ownership, power, and servo details are in [HARDWARE.md](HARDWARE.md
 ```
 LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄─ reflexes stay local
    (or LD2450 ─UART─► body display ─UDP─► StackChan: the radar wired to the body, same reflex loop)
-                   ▲  presence/state/diag        │ look/head/auto/selftest (later: emotion, gesture, speech)
+                   ▲  presence/state/diag        │ look/head/auto/track, emotion, gesture, face, mouth
                    └──────── WebSocket (Wi-Fi) ───┘
-               Raspberry Pi 5 (speech, conversation, memory, Claude streaming, TTS, latency logs)
+               Raspberry Pi 5 (voices (Piper), later listening, conversation, memory, Claude; latency logs)
+                   │  /audio WebSocket: speech to the body's speaker (later: the body's mic to the Pi)
+                   ▼
+               body display (speaker, mic, touch, keycaps, cards, menu)
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.md](PROTOCOL.md) for the messages.
@@ -79,16 +82,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Status screen:** Wi-Fi, IP, Pi link and RTT, radar health, and the active target, plus a top-down plot of all targets.
 - **Link to the Pi:** WebSocket client with exponential backoff, and presence telemetry at 5 Hz when occupied and 1 Hz when empty.
 - **Head control:** single-owner motion (`AUTO_TRACK` / `MANUAL_GAZE` / `MANUAL_HEAD` / `CALIBRATION`). Servos stay still at boot, and the self-test runs only on command.
-- **OTA updates:** over Wi-Fi via ArduinoOTA.
+- **OTA updates:** the head over Wi-Fi via ArduinoOTA; the body over HTTP (`tools/body_ota.sh` or its page), with a progress screen and rollback if the new firmware can't reach Wi-Fi.
 - **Head device console:** `http://<stackchan>.local/`, works without the Pi: status, Follow people and the face height, a live radar plot, the radar calibration, head buttons (back to following, look ahead, self-test, fall asleep), links to the body's page and the control panel.
 - **Face:** nine emotions on springs (a surprise pops and settles), per-eye blinks with the odd wink, micro-saccades and glances, a blink rate and gaze pace that follow the mood, drowsy after 5 minutes alone and asleep after 15; looks with face shapes (including a robot helmet), hair, nose, colours, lashes, lips, width and height; `tantrum` and `thinking` gestures move the head. The face draws in its own task. `tools/face_gallery.sh` draws every emotion on the Mac.
-- **Following people:** the calibrated radar, an attention that coasts through dropouts and ignores reflections, and eyes-first gaze (the head follows the eyes); switched on with `track on` or in the panel.
-- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`), latency logging to JSONL, and a control panel in the browser (`:8080`). Runs as a service that starts at boot.
+- **Following people:** the calibrated radar, an attention that coasts through dropouts and ignores reflections, and eyes-first gaze (the head follows the eyes); switched on with `track on` or in the panel. Switching it on takes the head back from manual control (gaze pad, sliders), and manual control ends by itself 60 s after the last manual command.
+- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`, `track …`, `radar cal …`, `say`, `voice …`, `volume`), latency logging to JSONL, and a control panel in the browser (`:8080`). Runs as a service that starts at boot.
 - **Simulator:** a simulated StackChan for working without hardware.
-- **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure with pants, skirt or dress; a metal robot; a modern white companion robot on a stand), sized to fit the head and remembered per figure, that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head.
+- **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure with pants, skirt or dress; a metal robot; a modern white companion robot on a stand), sized to fit the head and remembered per figure, that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head (the body finds the radar's baud rate by itself). The robot's voice plays on its speaker. A full-screen menu shows its status like the head's, a live radar plot, and has volume and brightness sliders, speaker mute, privacy and the radar calibration. Fixed addresses per Wi-Fi network come from its `secrets.h` (`WIFI_STATIC_IPS`).
 
 Not yet implemented: a live face simulator window and faster face drawing (M3 leftovers),
-speech (M4–M5), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
+listening and speech-to-text (M4 slice B), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -106,10 +109,9 @@ pio device monitor -e cores3                        # serial log
 pio test -e native                                  # host unit tests, no hardware needed
 ```
 
-After the firmware joins Wi-Fi, open `http://<stackchan-ip>/` in a browser to
-view the local device portal. The current portal is read-only; Wi-Fi credentials
-remain in the gitignored `include/secrets.h` file until persistent provisioning
-is implemented for this firmware.
+After the firmware joins Wi-Fi, open `http://<stackchan-ip>/` in a browser for the
+head's device console (status, Follow people, a radar plot, head buttons). Wi-Fi
+credentials remain in the gitignored `include/secrets.h` file.
 
 OTA, after one USB flash with `OTA_PASSWORD` set:
 
@@ -117,7 +119,7 @@ OTA, after one USB flash with `OTA_PASSWORD` set:
 STACKCHAN_OTA_HOST=<ip-from-screen> STACKCHAN_OTA_PASSWORD=<password> pio run -e cores3_ota -t upload
 ```
 
-### 1b. Body display firmware (ESP32-P4X, bring-up pending)
+### 1b. Body display firmware (ESP32-P4X)
 
 Requires PlatformIO Core 6.1.x (see `p4-body-firmware/CLAUDE.md`). The head is usually on USB at the same
 time, so always name the port (`python3 tools/list_p4_ports.py` shows which is which).
@@ -137,13 +139,15 @@ The full bring-up checklist is in [HARDWARE.md](HARDWARE.md#body-display-bring-u
 
 ### 2. Raspberry Pi backend
 
-On the Pi (Raspberry Pi OS Bookworm or newer, Python ≥ 3.11):
+On the Pi (Raspberry Pi OS / Debian 12 or newer, Python ≥ 3.11; ours: a Pi 5 with Debian 13 and Python 3.13):
 
 ```bash
 git clone <this repo> JFG3rd-AI-Companion        # or, from your dev machine: tools/deploy_pi.sh pi@<pi-host>
 cd JFG3rd-AI-Companion
-tools/pi_setup.sh                                # creates pi-companion/.venv
-cd pi-companion && .venv/bin/companion           # server on ws://0.0.0.0:8765/stackchan + console
+tools/pi_setup.sh --service                      # creates pi-companion/.venv and starts the companion at boot
+                                                 # (prints the control-panel password once)
+cd pi-companion && .venv/bin/pip install -e '.[voice]' && cd .. && tools/get_voices.sh   # the voices
+# by hand instead of the service: cd pi-companion && .venv/bin/companion
 ```
 
 Console commands:
@@ -160,7 +164,9 @@ gesture tantrum [I]    the head shakes, then looks up at the ceiling; the body h
 body show Hello!       text card on the body display
 body clear | status    remove the card | body details (screen, privacy, keys)
 face … | body …        face and body looks (help lists them)
-radar cal start 100    guided radar calibration (you stand 1 m in front); radar cal shows the values
+radar cal start 100    radar calibration: walk a line 1 m in front (then radar cal go|retry|save|cancel);
+                       radar cal shows the values; radar cal set x|y|height (cm, ruler values)
+say Hello! | voice     speak on the body | choose voices; volume 60
 track on | off         the head follows the nearest person; track faces above|level|below
 ```
 
@@ -171,7 +177,7 @@ All local-network only; the full list with ports and logins is in
 - **Control panel** `http://<pi-ip>:8080/` (password protected): drive and style the robot.
 - **Body device console** `http://stackchan-body-xxxx.local/`: the body's status and settings.
 - **Body Wi-Fi setup** `http://192.168.4.1/` on the body's own network during first setup.
-- **Head status portal** `http://<stackchan-ip>/`: read-only.
+- **Head device console** `http://<stackchan-ip>/`: status, Follow people, radar plot, head buttons.
 
 ### Control panel
 

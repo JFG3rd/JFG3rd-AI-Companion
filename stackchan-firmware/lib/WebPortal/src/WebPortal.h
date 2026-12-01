@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "WebSocketBridge.h"
+#include "WifiStore.h"
 
 struct PortalCallbacks {
     // Fill /api/status (the page polls it about once a second).
@@ -24,7 +25,10 @@ struct PortalCallbacks {
 
 class WebPortal {
 public:
-    void begin(const char* device_id, const char* firmware, const PortalCallbacks& callbacks);
+    // networks and bridge: the Wi-Fi page (shared/web/wifi-setup.html, the same
+    // routes as the body display's console). Both must outlive the portal.
+    void begin(const char* device_id, const char* firmware, const PortalCallbacks& callbacks, WifiStore& networks,
+               WebSocketBridge& bridge);
     void tick(const WebSocketBridge& bridge);
 
 private:

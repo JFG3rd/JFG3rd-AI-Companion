@@ -68,3 +68,7 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # C6 has queued; during a fast firmware upload that allocation failed in
 # internal RAM and the driver asserted (sdio_rx_get_buffer, 2026-11-30).
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+
+# The system event task runs the Wi-Fi join (net_mgr's event handler): the default
+# 2304 bytes overflowed once the join order was worked out there (2026-12-01).
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096

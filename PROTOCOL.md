@@ -479,13 +479,13 @@ offline. While `on` is true the Pi must not use the microphone or the camera (en
 
 ### `card_action`
 A button on a prompt card was tapped: `card_id` is the prompt's `id`, `action` the button's id. Not acked;
-the Pi answers with its next card. The body's own menu (the ≡ Menu button or a long press on the status bar opens a local prompt,
-id `body-menu`) uses it too: `action: "radar_cal_start_100"` starts the radar calibration with the person 100 cm away
-(`radar_cal_start` alone = the Pi's default, 1 m). Its Close button
-stays on the body.
+the Pi answers with its next card. The body's own full-screen menu (≡ Menu, or a long press on the status bar)
+uses it for its calibration buttons, with `card_id: "body-menu"`: `action: "radar_cal_start_100"` starts the
+radar calibration with the line 100 cm away (`radar_cal_start` alone = the Pi's default, 1 m). Everything else
+in the menu (volume, mute, privacy, brightness, Close) stays on the body.
 
 ```json
-{"v":1,"type":"card_action","seq":41,"t_ms":52000,"card_id":"radar-cal","action":"next"}
+{"v":1,"type":"card_action","seq":41,"t_ms":52000,"card_id":"radar-cal","action":"go"}
 ```
 
 ## Both directions: `ping` / `pong`

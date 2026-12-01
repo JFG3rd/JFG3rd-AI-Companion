@@ -86,8 +86,9 @@ static esp_err_t scan_wifi_get(httpd_req_t *req)
 static esp_err_t scan_results_get(httpd_req_t *req)
 {
     static char names[20][NET_SSID_MAX];
+    static int8_t rssi[20];
     bool in_progress = false;
-    int n = net_mgr_get_scan_results(names, 20, &in_progress);
+    int n = net_mgr_get_scan_results(names, rssi, 20, &in_progress);
 
     /* Self-heal: if nothing is cached and no scan is running, kick one off
      * so the very first poll after page load populates the list — the page
@@ -100,6 +101,15 @@ static esp_err_t scan_results_get(httpd_req_t *req)
     cJSON *arr  = cJSON_AddArrayToObject(root, "ssids");
     for (int i = 0; i < n; i++)
         cJSON_AddItemToArray(arr, cJSON_CreateString(names[i]));
+    /* The same networks with their signal, for "in range" on the saved list. */
+    cJSON *nets = cJSON_AddArrayToObject(root, "networks");
+    for (int i = 0; nets && i < n; i++) {
+        cJSON *e = cJSON_CreateObject();
+        if (!e) break;
+        cJSON_AddStringToObject(e, "ssid", names[i]);
+        cJSON_AddNumberToObject(e, "rssi", rssi[i]);
+        cJSON_AddItemToArray(nets, e);
+    }
     cJSON_AddBoolToObject(root, "inProgress", in_progress);
 
     char *out = cJSON_PrintUnformatted(root);
@@ -338,6 +348,10 @@ static esp_err_t network_get(httpd_req_t *req)
     char ssid[NET_SSID_MAX] = "";
     net_link_state_t st = net_mgr_get_link_state(ssid, sizeof(ssid));
 
+    /* What this device is and can do: the Wi-Fi page is shared with the head. */
+    cJSON_AddStringToObject(root, "device", "body display");
+    cJSON_AddNumberToObject(root, "max", NET_MAX_KNOWN);
+    cJSON_AddBoolToObject(root, "ap_mode", true);
     cJSON_AddBoolToObject(root, "connected", st == NET_LINK_STA_UP);
     cJSON_AddStringToObject(root, "mode",
         net_mgr_get_mode() == NET_MODE_AP ? "ap" : "auto");
@@ -389,6 +403,57 @@ static esp_err_t send_conflict(httpd_req_t *req, const char *msg)
  * Reboots to apply: the mode decides what happens during net_mgr_init(), so
  * switching live would mean tearing down and rebuilding the whole Wi-Fi stack
  * mid-flight for no benefit. */
+/* Read a small JSON body and return the string field "ssid" (copied into out). */
+static esp_err_t read_ssid_body(httpd_req_t *req, char *out, size_t out_len, int *index)
+{
+    if (req->content_len <= 0 || req->content_len > NETWORK_MAX_BODY) return ESP_ERR_INVALID_SIZE;
+    char body[NETWORK_MAX_BODY + 1];
+    int received = httpd_req_recv(req, body, req->content_len);
+    if (received <= 0) return ESP_FAIL;
+    body[received] = '\0';
+    cJSON *root = cJSON_Parse(body);
+    if (!root) return ESP_ERR_INVALID_ARG;
+    const cJSON *j = cJSON_GetObjectItem(root, "ssid");
+    const cJSON *k = cJSON_GetObjectItem(root, "index");
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (cJSON_IsString(j) && j->valuestring[0] && strlen(j->valuestring) < out_len) {
+        strlcpy(out, j->valuestring, out_len);
+        if (index) *index = cJSON_IsNumber(k) ? k->valueint : -1;
+        err = ESP_OK;
+    }
+    cJSON_Delete(root);
+    return err;
+}
+
+/* POST /api/network/order {"ssid","index"}: move a saved network to that place
+ * (0 = preferred). Applies from the next join; no restart. */
+static esp_err_t network_order_post(httpd_req_t *req)
+{
+    char ssid[NET_SSID_MAX];
+    int index = -1;
+    if (read_ssid_body(req, ssid, sizeof(ssid), &index) != ESP_OK || index < 0)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected {\"ssid\", \"index\"}");
+    esp_err_t err = net_mgr_move_network(ssid, index);
+    if (err == ESP_ERR_NOT_FOUND) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not a saved network");
+    if (err != ESP_OK) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "Order saved. It applies the next time the body joins a network.");
+}
+
+/* POST /api/network/forget {"ssid"}: remove a saved network (password and
+ * address). The current connection stays until the next join. */
+static esp_err_t network_forget_post(httpd_req_t *req)
+{
+    char ssid[NET_SSID_MAX];
+    if (read_ssid_body(req, ssid, sizeof(ssid), NULL) != ESP_OK)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected {\"ssid\"}");
+    esp_err_t err = net_mgr_forget_network(ssid);
+    if (err == ESP_ERR_NOT_FOUND) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not a saved network");
+    if (err != ESP_OK) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "Network forgotten.");
+}
+
 static esp_err_t network_mode_post(httpd_req_t *req)
 {
     if (req->content_len <= 0 || req->content_len > NETWORK_MAX_BODY)
@@ -764,6 +829,8 @@ esp_err_t web_server_start(const web_callbacks_t *callbacks)
         { .uri = "/api/network",     .method = HTTP_GET,  .handler = network_get },
         { .uri = "/api/network/ip",  .method = HTTP_POST, .handler = network_ip_post },
         { .uri = "/api/network/mode",.method = HTTP_POST, .handler = network_mode_post },
+        { .uri = "/api/network/order", .method = HTTP_POST, .handler = network_order_post },
+        { .uri = "/api/network/forget", .method = HTTP_POST, .handler = network_forget_post },
         { .uri = "/api/time",        .method = HTTP_POST, .handler = time_post },
         { .uri = "/reboot",          .method = HTTP_POST, .handler = reboot_post },
         { .uri = "/api/ota",         .method = HTTP_POST, .handler = ota_post },

@@ -11,10 +11,11 @@ extern "C" {
 /* WiFi manager (Phase 2 M3).
  *
  * Boot behavior:
- *   - Known networks are stored in NVS (namespace "wifi") as a small
- *     most-recently-used list. At boot the manager tries each known
- *     network in turn (direct fast-connect) and joins whichever is in
- *     range; if none join it falls back to the setup AP.
+ *   - Known networks are stored in NVS (namespace "wifi") as a small list in
+ *     the user's preferred order (first = preferred). With more than one, the
+ *     manager scans at boot and tries the saved networks in range in that
+ *     order, then the ones it didn't see; if none join it falls back to the
+ *     setup AP.
  *   - No known networks -> setup AP directly.
  * Setup AP: StackChan-Body-XXXX (MAC suffix), WPA2 with a per-device
  * password derived from the eFuse MAC, portal at 192.168.4.1. The mode
@@ -27,7 +28,7 @@ extern "C" {
 
 #define NET_SSID_MAX  33   /* 32 chars + NUL                    */
 #define NET_PASS_MAX  64   /* 63 chars + NUL                    */
-#define NET_MAX_KNOWN 8    /* remembered networks (MRU-ordered) */
+#define NET_MAX_KNOWN 8    /* remembered networks, in the user's preferred order */
 
 /* ── network mode ─────────────────────────────────────────────────
  *
@@ -112,8 +113,8 @@ void      net_mgr_get_status(char *buf, size_t len);
  * cannot run while the STA is mid-connect — the provisioning UI should
  * call net_mgr_enter_provisioning() first to idle the join loop. */
 esp_err_t net_mgr_start_scan(void);
-int       net_mgr_get_scan_results(char names[][NET_SSID_MAX], int max,
-                                   bool *in_progress);
+int       net_mgr_get_scan_results(char names[][NET_SSID_MAX], int8_t *rssi, int max,
+                                   bool *in_progress);  /* rssi may be NULL */
 
 /* Pause / resume the boot auto-join loop so the provisioning UI (on-device
  * Wi-Fi setup or the web portal) can scan and let the user pick a network.
@@ -124,15 +125,21 @@ void      net_mgr_exit_provisioning(void);
 
 /* ── Known-network list management (persisted in NVS) ─────────────── */
 
-/* Add or update a network (moves it to the front of the MRU list, evicting
- * the oldest when full) and persist. Does NOT reboot. ssid 1-32 chars,
+/* Add or update a network (moves it to the front, i.e. makes it preferred,
+ * evicting the last when full) and persist. Does NOT reboot. ssid 1-32 chars,
  * pass 0-63 chars. */
 esp_err_t net_mgr_add_network(const char *ssid, const char *pass);
 
 /* Remove a saved network by SSID. Returns ESP_ERR_NOT_FOUND if absent. */
 esp_err_t net_mgr_forget_network(const char *ssid);
 
-/* Copy up to `max` saved SSIDs (MRU order) into `ssids`. Returns the count. */
+/* Move a saved network to place `to_index` (0 = preferred) and persist. The
+ * order decides which network is joined when several are in range: at start-up
+ * the body scans, then tries the saved networks it saw in this order, then the
+ * ones it didn't see. Applies from the next join. ESP_ERR_NOT_FOUND if absent. */
+esp_err_t net_mgr_move_network(const char *ssid, int to_index);
+
+/* Copy up to `max` saved SSIDs (the user's order, preferred first) into `ssids`. Returns the count. */
 int       net_mgr_list_networks(char ssids[][NET_SSID_MAX], int max);
 
 /* ── Per-network IP configuration ─────────────────────────────────── */
@@ -149,7 +156,7 @@ typedef struct {
     uint32_t dns;
 } net_ip_cfg_t;
 
-/* Read one saved network by MRU index (0 = most recent). Any out-pointer may
+/* Read one saved network by its place in the order (0 = preferred). Any out-pointer may
  * be NULL. Returns ESP_ERR_NOT_FOUND if idx is past the end.
  *
  * NOTE: this hands back the stored password in clear text, which is why the

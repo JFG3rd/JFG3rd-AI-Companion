@@ -1532,3 +1532,57 @@ body.dark-mode .sl-field input {
     .sl-field { flex-direction: column; align-items: stretch; }
     .sl-field select, .sl-field input { max-width: 100%; }
 }
+
+/* ==========================================================================
+   Saved Wi-Fi networks (shared/web/wifi-setup.html, head and body)
+   ========================================================================== */
+
+.saved-net {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: default;
+}
+
+.saved-net-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.saved-net-buttons {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.saved-net-buttons .button {
+    min-width: 32px;
+    padding: 4px 6px;
+}
+
+.net-tag {
+    font-size: 0.75em;
+    padding: 1px 6px;
+    border-radius: 8px;
+    border: 1px solid var(--flash-border);
+    color: var(--muted-text);
+}
+
+.net-tag.tag-pref {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #ffffff;
+}
+
+.net-tag.tag-on {
+    border-color: #2e9e5b;
+    color: #2e9e5b;
+}
+
+.net-tag.tag-off {
+    opacity: 0.6;
+}
