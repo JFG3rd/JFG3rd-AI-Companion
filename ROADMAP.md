@@ -5,7 +5,9 @@ head's own page); M2: the head follows the nearest person on the unit, with the 
 new walk calibration; M3 largely done; M4 slice A (the body speaks) done and heard on the unit. Since
 2026-11-29: the Pi reinstalled (Debian 13, Pironman 5 case), the body's full-screen menu, update screen and
 working updates over Wi-Fi; Wi-Fi for several places on the head and the body, with a preferred order and
-one shared Wi-Fi page (2026-12-01). **Next: M4 slice B, listening.**
+one shared Wi-Fi page (2026-12-01). M4 slice B (listening) built and in use on the unit (2026-12-01): tap to
+talk on the head or the body, the wake phrase, always; privacy stops all. **Next: daily use of listening,
+"Hey Robot", then M4 slices C/D.**
 
 **Up next, in order (agreed 2026-12-01):**
 1. Finish M2 on the unit: the ruler offsets for the radar (the walk at 70 cm saw the line at ~1.1 m from the
@@ -13,9 +15,9 @@ one shared Wi-Fi page (2026-12-01). **Next: M4 slice B, listening.**
    Done 2026-12-01: the radar back at 256000 baud (the body switched it); the walk calibration at 70 cm
    (turn 7.3° to the robot's left, the walks within 3.5°; left/right corrected by hand, see M2).
 2. Add the hospital network (with its fixed address) on the head's Wi-Fi page before moving back there.
-3. M4 slice B, listening, then voice commands for the radar calibration (user, 2026-12-01: reaching the
-   body's screen from the line is awkward): the body's mic behind the privacy key, speech detection, faster-whisper on the
-   Pi 5's CPU (en/de), the Talk key as push-to-talk, transcripts and timing in the log and the panel.
+3. M4 slice B, listening: built (see M4); still open: train "Hey Robot", watch the head tap and the
+   wake trigger in daily use. Then voice commands for the radar calibration (user, 2026-12-01: reaching the
+   body's screen from the line is awkward).
 4. M4 slices C/D: listening/thinking shown on the face and the body, an echo test mode, the panel.
 5. M6, the conversation with Claude (needs an Anthropic API key on the Pi).
 6. Later: M1.4 login security; M9 with a camera (the user's second Pi 5 with a Hailo accelerator, see M9); the
@@ -168,7 +170,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [ ] B. The body listens (started 2026-12-01; user: tap-to-talk and always-listening both, switchable; base vs small measured; English/German detected per sentence):
   - [x] Stage 1: the body streams its mic (`mic_pcm`, 20 ms) only while the Pi asks and privacy is off; `listen record` saves a WAV with the levels. Verified: 0 of 400 frames lost; speech 35 dB above the room; mic gain raised to 30 dB (peaks −6..−12 dBFS at 60–70 cm)
   - [x] Stage 2: an energy endpointer (learns the room, 0.8 s pause ends a sentence) and faster-whisper (int8, 4 threads), English or German per sentence; `listen`, `listen model`. Measured on six read sentences: **base** 10 % wrong words, ~3.2 s per sentence; **small** 7 %, ~9.5 s. Default **base**. Whisper always processes a 30 s window, so the time hardly depends on the sentence length
-  - [x] Stage 3 (2026-12-01): the Talk key and an on-screen Talk button; the three modes (panel, `listen mode`); privacy stops all; the body's status bar shows the mode and listening/thinking (new `listen_state` message), the Talk button changes colour; "I heard" on the body and in the panel; transcripts out of the log by default (`listen log on|off`) after a phone call was transcribed by a false wake. Verified: Talk → "Hello robot" in 2.9 s; the wake phrase heard. Then (user, 2026-12-01): a tap on top of the head talks too (its touch sensor), and the head's LEDs turn green while it listens. Wake trigger tightened to 0.7 twice in a row. Still open: train "Hey Robot"; check the stricter trigger in daily use
+  - [x] Stage 3 (2026-12-01): the Talk key and an on-screen Talk button; the three modes (panel, `listen mode`); privacy stops all; the body's status bar shows the mode and listening/thinking (new `listen_state` message), the Talk button changes colour; "I heard" on the body and in the panel; transcripts out of the log by default (`listen log on|off`) after a phone call was transcribed by a false wake. Verified: Talk → "Hello robot" in 2.9 s; the wake phrase heard. Then (user, 2026-12-01): a tap on top of the head talks too (its touch sensor), and the head's LEDs turn green while it listens. Wake trigger tightened to 0.7 twice in a row. Later the same day (user): the panel's *Listening* card shows the wake phrase in use and changes it (hey jarvis, hey mycroft, alexa, hey rhasspy installed; `listen phrase`), and a head-tap sensitivity slider 1–16 (new `top_touch` message, saved on the head, default 13). The head sent taps nobody made (two recorded the room), so a head tap must now reach all three zones of the sensor and last ≥ 80 ms, and Talk does nothing while privacy is on; verified on the unit. Body keycaps: Talk blue, Privacy green (red while on), LEDs rewritten every 3 s after start-up writes were lost; a fast LED flicker remains (suspected the body's new power supply). Still open: train "Hey Robot"; check the stricter wake trigger and the head tap in daily use; the keycap flicker
   - [ ] (planned shape, kept for reference) the Talk key; three modes in the panel: **tap to talk** (default), **wake phrase "Hey Robot"** (user, 2026-12-01: openWakeWord on the Pi's CPU, a custom phrase trained without recordings; then it answers and listens to one sentence), **always listening**; privacy stops all three; listening/thinking shown on the face and the body; the text on the body and in the panel
   - [ ] Faster speech-to-text: whisper.cpp with a shorter audio window for short sentences (could bring base under 1 s and make small usable), or a streaming recogniser; the Hailo-10H if that is the user's board
 - [ ] **Voice commands and replies for the radar calibration** (user, 2026-12-01): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here"). Every guided session (radar calibration, recording test sentences for speech-to-text) gives a clear spoken start cue ("start now") and listens for the answer, so nothing needs the screen (user, 2026-12-01)
