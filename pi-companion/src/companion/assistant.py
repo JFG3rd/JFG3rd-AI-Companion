@@ -22,6 +22,7 @@ from pathlib import Path
 
 from companion import __version__
 from companion.audio.hub import AudioHub
+from companion.audio.stt import WhisperStt
 from companion.audio.tts import PiperTts
 from companion.audio.voices import VoiceSettings
 from companion.cli import CommandRunner, interactive
@@ -60,7 +61,15 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     server.audio = AudioHub()  # the body's voice link (/audio)
     tts = PiperTts(cfg.resolve("state/voices"), VoiceSettings(cfg.resolve("state/voice.json")))
     preload = asyncio.create_task(tts.preload())  # so the first sentence is not 2 s late
-    runner = CommandRunner(server, latency, radar_cal=radar_cal, looks=looks, tts=tts)
+    runner = CommandRunner(
+        server,
+        latency,
+        radar_cal=radar_cal,
+        looks=looks,
+        tts=tts,
+        recordings_dir=cfg.resolve("state/recordings"),
+        stt=WhisperStt(cfg.resolve("state/stt")),  # base by default: ~3 s per sentence (2026-12-01),
+    )
     radar_cal.say = runner.say  # the calibration's prompts are spoken too: you are away from the screen
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:

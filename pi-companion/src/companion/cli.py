@@ -42,6 +42,10 @@ say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice s
 voice [list [en|de]]  the voices; voice use|try en|de NAME [SPEAKER], voice speaker|pitch|speed en|de N,
                     voice reset en|de (pitch -25..25 %, speed 70..140 %; try = hear it without switching)
 volume PCT          the body's speaker volume 0..100 (saved on the body)
+listen              hear one sentence from the body's microphone (until you pause) and show the text
+listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
+listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
+                    with the levels (privacy must be off)
 latency             latency summary (p50/p95) collected so far
 help                this text
 quit                exit
@@ -50,6 +54,7 @@ quit                exit
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import sys
@@ -58,10 +63,13 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
 
 from companion.audio.hub import AudioHub
 from companion.audio.lipsync import MouthTrack
+from companion.audio.listen import MicRecorder, describe_recording, save_recording
+from companion.audio.stt import SttUnavailable, WhisperStt
 from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
 from companion.audio.voices import BY_ID as VOICE_BY_ID
 from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, VoiceChoice
@@ -194,6 +202,19 @@ def parse_command(line: str) -> Command | None:
         if len(words) < (3 if has_lang else 2):
             raise CommandError("say: expected [en|de] TEXT")
         return Command("say", (lang, words[-1]))
+    if name == "listen":
+        if not raw_args:
+            return Command("listen", ("once",))
+        if raw_args[0].lower() == "model":
+            if len(raw_args) != 2 or raw_args[1].lower() not in ("base", "small", "tiny", "medium"):
+                raise CommandError("listen model: base | small (tiny, medium if downloaded)")
+            return Command("listen", ("model", raw_args[1].lower()))
+        if raw_args[0].lower() != "record" or len(raw_args) > 2:
+            raise CommandError("listen: expected nothing, model SIZE or record [SECONDS]")
+        seconds = _numbers("listen record", raw_args[1:]) if len(raw_args) > 1 else (5.0,)
+        if not 1 <= seconds[0] <= 30:
+            raise CommandError("listen record: 1..30 seconds")
+        return Command("listen", ("record", seconds[0]))
     if name == "volume":
         if len(raw_args) != 1:
             raise CommandError("volume: expected 0..100")
@@ -393,8 +414,13 @@ class CommandRunner:
         radar_cal: RadarCalRoutine | None = None,
         looks: LooksMemory | None = None,
         tts: PiperTts | None = None,
+        recordings_dir: Path | None = None,
+        stt: WhisperStt | None = None,
     ) -> None:
         self._server = server
+        self._recordings_dir = recordings_dir or Path("state/recordings")
+        self.stt = stt or WhisperStt(Path("state/stt"))
+        self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
         self._figure_set: tuple[str, float] | None = None  # (figure, when) the Pi last set
@@ -464,6 +490,18 @@ class CommandRunner:
                 return await self._track(cmd.args)
             case "say":
                 return await self._say(str(cmd.args[0]), str(cmd.args[1]))
+            case "listen":
+                match cmd.args[0]:
+                    case "record":
+                        return await self._listen_record(float(cmd.args[1]))
+                    case "model":
+                        size = str(cmd.args[1])
+                        if not self.stt.installed(size):
+                            return f"the {size} model is not installed (tools/get_stt_models.sh {size})"
+                        self.stt.size = size
+                        return f"speech-to-text model: {size}"
+                    case _:
+                        return await self._listen_once()
             case "volume":
                 hub = self._audio_hub()
                 await hub.set_volume(int(cmd.args[0]))
@@ -665,6 +703,41 @@ class CommandRunner:
             return f"voice for '{lang}' is not installed (pip install '.[voice]' and tools/get_voices.sh)"
         self._speaking = asyncio.get_running_loop().create_task(run())
         return f"speaking ({lang}): {text}"
+
+    async def _listen_once(self) -> str:
+        """One sentence: listen until a pause, then speech-to-text."""
+        hub = self._audio_hub()
+        if self._recorder is None:
+            self._recorder = MicRecorder(hub)
+        # Not while the robot speaks: its own voice would be the first thing it hears.
+        if self._speaking and not self._speaking.done():
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(asyncio.shield(self._speaking), 15)
+        for _ in range(100):  # the body plays out what is buffered
+            if not hub.playing:
+                break
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.3)  # the room's echo
+        ep = await self._recorder.utterance()
+        if not ep.started:
+            return "heard nothing (is privacy on, the red key?)"
+        try:
+            t = await asyncio.to_thread(self.stt.transcribe, ep.audio)
+        except SttUnavailable as exc:
+            return str(exc)
+        log.info("listen: %s", t.describe())
+        if self._latency:
+            self._latency.record("stt", (t.detect_s + t.transcribe_s) * 1000)
+        cut = " (cut at the time limit)" if ep.cut else ""
+        return t.describe() + cut
+
+    async def _listen_record(self, seconds: float) -> str:
+        hub = self._audio_hub()
+        if self._recorder is None:
+            self._recorder = MicRecorder(hub)
+        pcm, frames = await self._recorder.record(seconds)
+        path = save_recording(self._recordings_dir, pcm) if pcm else self._recordings_dir
+        return describe_recording(seconds, pcm, frames, path)
 
     async def _send_mouth(self, level: float) -> None:
         await self._server.send(MsgType.MOUTH, to=Role.HEAD, open=level)

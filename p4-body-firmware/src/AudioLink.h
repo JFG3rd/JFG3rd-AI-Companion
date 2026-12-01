@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 #include "AudioFrame.h"
 #include "JitterBuffer.h"
@@ -28,6 +29,9 @@ struct AudioLinkStatus {
     bool muted         = false;
     bool paused        = false;  // link closed for a firmware upload
     uint32_t frames_in = 0;   // speech frames received
+    uint32_t mic_frames = 0;  // microphone frames sent to the Pi
+    uint32_t mic_dropped = 0; // ... that could not be sent (link busy)
+    uint16_t mic_peak  = 0;   // loudest sample of the last second while capturing (0..32767)
     uint32_t underruns = 0;
     uint32_t overruns  = 0;
 };
@@ -54,6 +58,8 @@ public:
 private:
     static void playbackEntry(void* arg);
     static void linkEntry(void* arg);
+    static void captureEntry(void* arg);
+    void captureLoop();
     static void onEvent(void* arg, esp_event_base_t base, int32_t id, void* data);
     void playbackLoop();
     void linkLoop();
@@ -66,6 +72,7 @@ private:
     SemaphoreHandle_t _lock = nullptr;      // the jitter buffer and the target
     audio::JitterBuffer* _jb = nullptr;
     esp_websocket_client_handle_t _client = nullptr;
+    std::mutex _client_mutex;  // the capture task sends while the link task may replace the client
     std::atomic<bool> _net_up{false};
     std::atomic<bool> _privacy{false};
     std::atomic<bool> _muted{false};
@@ -77,6 +84,9 @@ private:
     std::atomic<uint8_t> _volume{70};
     std::atomic<uint8_t> _volume_changed{0xFF};
     std::atomic<uint32_t> _frames_in{0};
+    std::atomic<uint32_t> _mic_frames{0};
+    std::atomic<uint32_t> _mic_dropped{0};
+    std::atomic<uint16_t> _mic_peak{0};
     uint8_t _rx[audio::kHeaderBytes + audio::kMaxPayload];  // reassembly of a fragmented frame
     size_t _rx_len = 0;
 };

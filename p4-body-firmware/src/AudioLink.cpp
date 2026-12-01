@@ -33,6 +33,7 @@ bool AudioLink::begin(const char* device_id, uint8_t volume)
     audio_io_set_volume(_volume.load());
     xTaskCreatePinnedToCore(playbackEntry, "audio_out", 4096, this, 6, nullptr, 1);
     xTaskCreatePinnedToCore(linkEntry, "audio_link", 4096, this, 4, nullptr, 0);
+    xTaskCreatePinnedToCore(captureEntry, "audio_in", 4096, this, 5, nullptr, 1);
     return true;
 }
 
@@ -64,6 +65,9 @@ AudioLinkStatus AudioLink::status() const
     s.muted     = _muted.load();
     s.paused    = _paused.load();
     s.frames_in = _frames_in.load();
+    s.mic_frames  = _mic_frames.load();
+    s.mic_dropped = _mic_dropped.load();
+    s.mic_peak    = _capture.load() && !_privacy.load() ? _mic_peak.load() : 0;
     if (_jb) {
         s.underruns = _jb->underruns();
         s.overruns  = _jb->overruns();
@@ -73,6 +77,56 @@ AudioLinkStatus AudioLink::status() const
 
 void AudioLink::playbackEntry(void* arg) { static_cast<AudioLink*>(arg)->playbackLoop(); }
 void AudioLink::linkEntry(void* arg) { static_cast<AudioLink*>(arg)->linkLoop(); }
+void AudioLink::captureEntry(void* arg) { static_cast<AudioLink*>(arg)->captureLoop(); }
+
+// The microphone, 20 ms at a time. It is always read (so the I2S DMA never runs
+// stale), and sent to the Pi only while the Pi asked for it, privacy is off and
+// the link is up. Privacy is enforced here: no frame leaves while it is on.
+void AudioLink::captureLoop()
+{
+    uint8_t frame[audio::kHeaderBytes + audio::kFrameSamples * sizeof(int16_t)];
+    auto* pcm       = reinterpret_cast<int16_t*>(frame + audio::kHeaderBytes);
+    uint16_t seq    = 0;
+    uint16_t peak   = 0;
+    TickType_t peak_since = xTaskGetTickCount();
+    for (;;) {
+        const size_t got = audio_io_capture(pcm, audio::kFrameSamples, pdMS_TO_TICKS(100));
+        if (got != audio::kFrameSamples) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        if (!_capture.load() || _privacy.load() || !_connected.load()) {
+            continue;
+        }
+        for (size_t i = 0; i < got; ++i) {
+            const int v = pcm[i] < 0 ? -pcm[i] : pcm[i];
+            if (v > peak) peak = static_cast<uint16_t>(v > 32767 ? 32767 : v);
+        }
+        if (xTaskGetTickCount() - peak_since >= pdMS_TO_TICKS(1000)) {
+            _mic_peak.store(peak);
+            peak       = 0;
+            peak_since = xTaskGetTickCount();
+        }
+        audio::Header h;
+        h.kind   = audio::Kind::MicPcm;
+        h.seq    = seq++;
+        h.length = static_cast<uint16_t>(got * sizeof(int16_t));
+        audio::encodeHeader(frame, h);
+        int sent = -1;
+        {
+            std::lock_guard<std::mutex> lock(_client_mutex);
+            if (_client && _connected.load()) {
+                sent = esp_websocket_client_send_bin(_client, reinterpret_cast<const char*>(frame),
+                                                     static_cast<int>(sizeof(frame)), pdMS_TO_TICKS(20));
+            }
+        }
+        if (sent > 0) {
+            _mic_frames.fetch_add(1);
+        } else {
+            _mic_dropped.fetch_add(1);
+        }
+    }
+}
 
 // 20 ms at a time to the speaker. audio_io_play() blocks on the I2S DMA, which
 // paces this loop at real time while something plays.
@@ -132,8 +186,11 @@ void AudioLink::linkLoop()
         const TickType_t now = xTaskGetTickCount();
         const bool hung = _client && !_connected.load() && now - started > kConnectWait;
         if (_client && (changed || !want || _dropped.load() || hung)) {
-            esp_websocket_client_destroy(_client);  // stops it too; never from its own task
-            _client = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(_client_mutex);  // not while the mic sends
+                esp_websocket_client_destroy(_client);  // stops it too; never from its own task
+                _client = nullptr;
+            }
             _connected.store(false);
             next_try = now + (changed ? 0 : kRetry);
             if (want) ESP_LOGW(TAG, "%s; retrying in 3 s", hung ? "no connection" : "link dropped");
@@ -145,7 +202,10 @@ void AudioLink::linkLoop()
             cfg.network_timeout_ms     = 5000;
             cfg.buffer_size          = 1024;
             cfg.task_stack           = 4096;
-            _client = esp_websocket_client_init(&cfg);
+            {
+                std::lock_guard<std::mutex> lock(_client_mutex);
+                _client = esp_websocket_client_init(&cfg);
+            }
             if (_client) {
                 _dropped.store(false);
                 started = now;

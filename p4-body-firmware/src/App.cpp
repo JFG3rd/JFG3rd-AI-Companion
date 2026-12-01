@@ -1278,6 +1278,9 @@ size_t App::webStatus(char* buf, size_t cap)
     audio["muted"]     = as.muted;
     audio["frames_in"] = as.frames_in;
     audio["underruns"] = as.underruns;
+    audio["mic_frames"]  = as.mic_frames;
+    audio["mic_dropped"] = as.mic_dropped;
+    audio["mic_peak"]    = as.mic_peak;
     if (app._net_ok) {
         char url[48];
         std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());

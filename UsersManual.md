@@ -465,6 +465,24 @@ The body's page shows the audio link under *Status*. If nothing is heard: the *V
 body's audio link is connected and whether a voice is missing. Listening (the body's microphone) follows in
 the next step of Milestone 4.
 
+## Making the Robot Listen
+
+Milestone 4, slice B, in progress. The body's microphone sends sound to the Pi only while the Pi asks for it
+**and privacy is off**: with the red Privacy key on, nothing is sent, whatever the Pi asks.
+
+On the Pi (once): `pip install -e '.[listen]'` in `pi-companion/` and `tools/get_stt_models.sh` (the base and
+small models, ~600 MB). Then in the console or the panel's console:
+
+- `listen`: waits for you to speak (after the robot has finished speaking), stops about 0.8 s after you
+  pause, and shows the text, the language (English or German, decided per sentence) and the time it took.
+- `listen model base|small`: base (default) takes ~3 s per sentence; small gets German a bit better but
+  takes ~10 s.
+- `listen record [S]`: records S seconds (default 5) into `state/recordings/` and shows the level (to check
+  the microphone).
+
+Coming next: the Talk key, the wake phrase "Hey Robot", an always-listening mode, and the robot showing
+when it listens.
+
 ## Calibrating the Radar
 
 The head turns the radar's targets into the robot's own directions (+x = its right, straight ahead = in front

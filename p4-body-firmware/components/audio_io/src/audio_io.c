@@ -44,7 +44,9 @@ esp_err_t audio_io_init(uint32_t rate)
     ESP_RETURN_ON_ERROR(es8311_init(s_codec, &clk, ES8311_RESOLUTION_16, ES8311_RESOLUTION_16), TAG,
                         "es8311_init failed");
     ESP_RETURN_ON_ERROR(es8311_microphone_config(s_codec, false), TAG, "mic config failed");  /* analog mic */
-    ESP_RETURN_ON_ERROR(es8311_microphone_gain_set(s_codec, ES8311_MIC_GAIN_24DB), TAG, "mic gain failed");
+    /* 30 dB: at 24 dB a voice 60-70 cm away peaked at -21 dBFS (35 dB above the room); +6 dB gives
+     * speech detection more margin and still leaves ~15 dB of headroom (2026-12-01). */
+    ESP_RETURN_ON_ERROR(es8311_microphone_gain_set(s_codec, ES8311_MIC_GAIN_30DB), TAG, "mic gain failed");
     ESP_RETURN_ON_ERROR(es8311_voice_volume_set(s_codec, 70, NULL), TAG, "volume failed");
     ESP_RETURN_ON_ERROR(es8311_voice_mute(s_codec, false), TAG, "unmute failed");
 
