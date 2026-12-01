@@ -48,6 +48,7 @@ private:
     void updateIdle(uint32_t now);
     void pollTouch(uint32_t now);
     void updateLeds(uint32_t now);
+    void applyTopTouch(int sensitivity, bool save);
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     void loadFaceStyle();
     void saveFaceStyle(const FaceStyle& st);
@@ -84,6 +85,7 @@ private:
     int64_t _led_color    = -1;        // the colour last written to the LEDs (-1 = none yet)
     uint32_t _last_top_tap_ms = 0;     // the touch sensor on top: taps closer than 0.8 s are one
     uint32_t _top_pressed_ms  = 0;     // when the current touch on top began (0 = none)
+    int _top_touch            = 0;     // its sensitivity 1..16 (saved; applyTopTouch)
     RadarCalibration _radar_cal;  // sensor -> body coordinates (radar_cal from the Pi, saved in NVS)
     attention::SpatialAttention _attention;  // who to look at (fed once per radar frame)
     face::ExpressionMixer _mixer;

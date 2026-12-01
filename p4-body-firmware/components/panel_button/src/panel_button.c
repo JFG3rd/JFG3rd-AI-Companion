@@ -14,6 +14,7 @@
 #include "iot_button.h"
 #include "button_gpio.h"
 #include "led_strip.h"
+#include "driver/gpio.h"
 
 static const char *TAG = "panel_btn";
 
@@ -254,6 +255,12 @@ bool panel_button_available(void)
     return s_ready > 0;
 }
 
+int panel_button_raw_level(unsigned key)
+{
+    if (key >= PANEL_KEY_COUNT || !s_keys[key].btn) return -1;
+    return gpio_get_level((gpio_num_t)s_key_pins[key].gpio);
+}
+
 #else /* !CONFIG_PANEL_BUTTON_ENABLE */
 
 esp_err_t panel_button_init(void) { return ESP_ERR_NOT_SUPPORTED; }
@@ -272,5 +279,6 @@ void      panel_button_set_rgb(unsigned key, uint8_t r, uint8_t g, uint8_t b)
 }
 unsigned  panel_button_count(void)     { return 0; }
 bool      panel_button_available(void) { return false; }
+int       panel_button_raw_level(unsigned key) { (void)key; return -1; }
 
 #endif /* CONFIG_PANEL_BUTTON_ENABLE */

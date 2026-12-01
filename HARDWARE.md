@@ -421,8 +421,8 @@ SIG1 straight to VCC and P4 GPIOs are not 5 V tolerant. Each key needs its own p
 | Key 1 "Talk" | GPIO22 | GPIO21 | click = talk / pay attention (`button talk click`); **hold 2 s = restart** (works even if the UI hangs) |
 | Key 2 "Privacy" | GPIO20 | GPIO6 | click toggles privacy (`button` + `privacy` to the Pi); long press is reported as `button privacy long_press` |
 
-LED colours are a local reflex, never waiting on the Pi: **green** = Pi connected, **amber** = joining
-Wi-Fi or connecting to the Pi, **blue** = setup access point, **dim white** = no network at all. Key 2 is
+LED colours are a local reflex, never waiting on the Pi: Pi connected = the Talk key **blue** and the
+Privacy key **green**, **amber** = joining Wi-Fi or connecting to the Pi, **purple** = setup access point, **dim white** = no network at all. Key 2 is
 **red** while privacy is on, whatever the link does. Brightness is capped at 64/255.
 
 Pins to avoid on this board: 7/8 (I2C), 9–13 (I2S), 14–19 (SDIO to the C6), 24/25 (USB), 26/27 (LCD),

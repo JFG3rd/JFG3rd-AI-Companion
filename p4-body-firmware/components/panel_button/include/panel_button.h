@@ -102,6 +102,10 @@ unsigned panel_button_count(void);
 /* Convenience: at least one key is available. */
 bool panel_button_available(void);
 
+/* The switch pin's raw level (1 = pressed), -1 if the key is not there. For
+ * diagnostics: it bypasses the debouncer. */
+int panel_button_raw_level(unsigned key);
+
 #ifdef __cplusplus
 }
 #endif

@@ -439,6 +439,15 @@ seconds (so a body that just connected catches up). Not acked.
 {"v":1,"type":"listen_state","seq":60,"t_ms":71000,"state":"waiting","mode":"wake","phrase":"hey jarvis"}
 ```
 
+### `top_touch`
+Pi → head: the sensitivity of the touch sensor on top of the head (the tap that starts listening).
+`sensitivity` 1..16, 16 the most sensitive (1–8 the sensor's low range, 9–16 its high range, each at levels 0–7).
+The head saves it, acks, and reports it in `state` as `top_touch`. Default 13.
+
+```json
+{"v":1,"type":"top_touch","seq":61,"t_ms":72000,"request_id":"pi-19","sensitivity":14}
+```
+
 ## Body → Pi
 
 ### `body_state`

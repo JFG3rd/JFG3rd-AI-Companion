@@ -58,6 +58,11 @@ constexpr uint32_t LED_LISTENING_RGB                = 0x00FF40;
 constexpr uint32_t LED_BRIGHTNESS_PCT               = 40;
 // A touch on top of the head this short (or shorter) is a tap = the Talk key.
 constexpr uint32_t TOP_TAP_MAX_MS                   = 1500;
+// The top sensor's sensitivity 1..16 (the Si12T's type low levels 0-7, then type high levels 0-7;
+// the BSP documents "high" as more sensitive; that higher levels are too is assumed). Set from the
+// panel (top_touch) and saved. 13 = high / level 4, the BSP's earlier default; M5Stack's original
+// firmware uses 4 (low / level 3), which missed light taps (2026-12-01).
+constexpr int TOP_TOUCH_DEFAULT                     = 13;
 constexpr uint32_t STATUS_ON_TAP_MS                 = 10000; // a tap shows the status screen this long
 constexpr float WEBSOCKET_TELEMETRY_RATE_HZ         = 1.0f;  // periodic `state` + `diag`
 constexpr uint32_t LINK_PING_INTERVAL_MS            = 2000;  // StackChan->Pi ping for RTT display

@@ -216,8 +216,18 @@
       <button data-cmd="listen model base" title="~3 s per sentence">Model: base</button>
       <button data-cmd="listen model small" title="better German, ~10 s per sentence">Model: small</button>
     </div>
+    <div class="row">
+      <label for="wakeSel">Wake phrase: <b id="wakeNow">–</b></label>
+      <select id="wakeSel"></select>
+      <button id="wakeUse">Change wake phrase</button>
+    </div>
+    <div class="row">
+      <label for="topTouch">Head-tap sensitivity <output id="topTouchOut">–</output> of 16
+        <small>(higher reacts to lighter taps; saved on the head)</small></label>
+      <input type="range" id="topTouch" min="1" max="16" step="1" value="13" disabled>
+    </div>
     <ul class="heard" id="listenHistory"></ul>
-    <p class="hint">The red Privacy key on the body stops all listening: it sends no sound then. While the robot
+    <p class="hint">Tap the top of the head (or the body's Talk key) to talk. The red Privacy key on the body stops all listening: it sends no sound then. While the robot
       speaks it does not listen.</p>
   </section>
 

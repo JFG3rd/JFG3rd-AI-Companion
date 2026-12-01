@@ -60,6 +60,9 @@ constexpr uint32_t OTA_PROBATION_MS = 90000;
 constexpr size_t LOG_RING_BYTES = 16 * 1024;
 // A failed upload's notice stays this long, then the body comes back.
 constexpr uint32_t OTA_FAILED_SHOW_MS = 6000;
+// The keycap LEDs are written again this often even without a change: writes made while the body
+// started were lost on the unit (2026-12-01: both keys dark until a key press changed them).
+constexpr uint32_t KEY_LED_REFRESH_MS = 3000;
 
 // ------------------------------------------------------------------ body menu
 constexpr uint32_t MENU_IDLE_CLOSE_MS   = 60000;   // closes by itself after this long untouched

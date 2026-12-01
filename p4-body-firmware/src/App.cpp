@@ -362,6 +362,8 @@ void App::tick(uint32_t now)
         pollNetwork(now);
     }
     pollLink(now);
+    updateLeds();
+    pollKeyLevels();
     pollInput(now);
     savePending(now);
     if (_menu_open && now - _menu_used_ms >= config::MENU_IDLE_CLOSE_MS) {
@@ -469,17 +471,35 @@ void App::pollNetwork(uint32_t now_ms)
 
 void App::updateLeds()
 {
-    if (_leds_valid && _led_state == _link_state && _led_privacy == _privacy) {
-        return;  // only on change: each write is an RMT transaction
+    const bool changed = !_leds_valid || _led_state != _link_state || _led_privacy != _privacy;
+    const uint32_t now = static_cast<uint32_t>(esp_timer_get_time() / 1000);
+    if (!changed && now - _led_written_ms < config::KEY_LED_REFRESH_MS) {
+        return;  // on change, and every few seconds in case a write was lost
     }
+    _led_written_ms = now;
     _leds_valid  = true;
     _led_state   = _link_state;
     _led_privacy = _privacy;
     const body::LedColors c = body::ledColors(_link_state, _privacy);
     panel_button_set_rgb(PANEL_KEY_TALK, c.talk.r, c.talk.g, c.talk.b);
     panel_button_set_rgb(PANEL_KEY_PRIVACY, c.privacy.r, c.privacy.g, c.privacy.b);
+    if (!changed) {
+        return;
+    }
     ESP_LOGI(TAG, "keycap LEDs: talk %u,%u,%u  privacy %u,%u,%u (link %d, privacy %d)", c.talk.r, c.talk.g, c.talk.b,
              c.privacy.r, c.privacy.g, c.privacy.b, static_cast<int>(_link_state), _privacy);
+}
+
+void App::pollKeyLevels()
+{
+    for (unsigned key = 0; key < 2; key++) {
+        const int level = panel_button_raw_level(key);
+        if (level != _key_level[key]) {
+            ESP_LOGI(TAG, "key %s switch: %s", key == PANEL_KEY_TALK ? "talk" : "privacy",
+                     level < 0 ? "absent" : (level ? "pressed" : "released"));
+            _key_level[key] = level;
+        }
+    }
 }
 
 void App::pollLink(uint32_t now)

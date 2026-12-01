@@ -421,6 +421,21 @@ void test_parse_listen_state()
     TEST_ASSERT_FALSE(parseListenState(bad, std::strlen(bad), u));
 }
 
+void test_parse_top_touch()
+{
+    int sens = 0;
+    const char* msg = R"({"v":1,"type":"top_touch","request_id":"pi-3","sensitivity":12})";
+    TEST_ASSERT_TRUE(parseTopTouch(msg, std::strlen(msg), sens));
+    TEST_ASSERT_EQUAL_INT(12, sens);
+    Inbound in;
+    parseStr(msg, in);
+    TEST_ASSERT_EQUAL(InType::TopTouch, in.type);
+    for (const char* bad : {R"({"type":"top_touch","sensitivity":0})", R"({"type":"top_touch","sensitivity":17})",
+                            R"({"type":"top_touch"})"}) {
+        TEST_ASSERT_FALSE(parseTopTouch(bad, std::strlen(bad), sens));
+    }
+}
+
 void test_parse_display_card_refusals()
 {
     DisplayCard card;
@@ -872,6 +887,7 @@ int main(int, char**)
     RUN_TEST(test_parse_display_card_radar);
     RUN_TEST(test_parse_radar_view);
     RUN_TEST(test_parse_listen_state);
+    RUN_TEST(test_parse_top_touch);
     RUN_TEST(test_parse_display_card_refusals);
     RUN_TEST(test_parse_display_card_length_limits);
     RUN_TEST(test_encode_hello_role);

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:top_touch",
+  "title": "top_touch (Pi -> head)",
+  "description": "The sensitivity of the touch sensor on top of the head (a tap there is the Talk key). The head saves it and reports it in state.top_touch. Acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "sensitivity"
+  ],
+  "properties": {
+    "type": {
+      "const": "top_touch"
+    },
+    "sensitivity": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "description": "1 least .. 16 most sensitive (the Si12T's type low levels 0-7, then type high levels 0-7)"
+    }
+  }
+}

@@ -90,3 +90,30 @@ async def test_a_head_tap_never_stops_listening(server, tmp_path) -> None:
     svc.on_button("talk", "click", Role.BODY)
     await asyncio.sleep(0)
     assert svc._once_task.cancelled()
+
+
+async def test_wake_phrases_are_the_installed_models(server, tmp_path) -> None:
+    wake = tmp_path / "wake"
+    wake.mkdir()
+    for name in ("hey_jarvis_v0.1", "alexa_v0.1", "melspectrogram", "embedding_model"):
+        (wake / f"{name}.onnx").write_bytes(b"x" * 20000)
+    (wake / "broken_v0.1.onnx").write_bytes(b"404")  # a failed download is not offered
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", wake)
+    assert svc.wake_phrases() == ["alexa_v0.1", "hey_jarvis_v0.1"]
+    status = svc.status()
+    assert {"id": "alexa_v0.1", "name": "alexa"} in status["wake_phrases"]
+    assert status["wake_phrase"] == "hey jarvis" and status["top_touch"] is None  # no head connected
+    assert "no wake phrase 'hey robot'" in await svc.set_phrase("hey robot")
+    assert svc.wake_model == "hey_jarvis_v0.1"
+
+
+def test_phrase_and_touch_parsing() -> None:
+    assert parse_command("listen phrase Hey Mycroft").args == ("phrase", "hey mycroft")
+    assert parse_command("listen touch 14").args == ("touch", 14)
+    for bad in ("listen touch 0", "listen touch 17", "listen touch 2.5", "listen touch", "listen phrase"):
+        try:
+            parse_command(bad)
+        except Exception as exc:
+            assert "listen" in str(exc)
+        else:
+            raise AssertionError(bad)

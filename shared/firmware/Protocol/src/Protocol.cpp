@@ -21,6 +21,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
     {"radar_cal", InType::RadarCal}, {"track", InType::Track},       {"mouth", InType::Mouth},
     {"radar_view", InType::RadarView}, {"listen_state", InType::ListenState},
+    {"top_touch", InType::TopTouch},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},
 };
@@ -160,6 +161,8 @@ const char* toString(InType t)
             return "radar_view";
         case InType::ListenState:
             return "listen_state";
+        case InType::TopTouch:
+            return "top_touch";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -686,6 +689,20 @@ bool parseListenState(const char* json, size_t len, ListenStateUpdate& out)
     return copyOptionalString(obj["phrase"], out.phrase, sizeof(out.phrase));
 }
 
+bool parseTopTouch(const char* json, size_t len, int& sensitivity)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst v = doc["sensitivity"];
+    if (!v.is<int>()) return false;
+    const int s = v.as<int>();
+    if (s < kTopTouchMin || s > kTopTouchMax) return false;
+    sensitivity = s;
+    return true;
+}
+
 bool parseTrack(const char* json, size_t len, TrackUpdate& out)
 {
     out = TrackUpdate{};
@@ -782,6 +799,9 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
     JsonDocument doc;
     envelope(doc, "state", seq, t_ms);
     doc["tracking"]        = s.tracking;
+    if (s.top_touch >= kTopTouchMin && s.top_touch <= kTopTouchMax) {
+        doc["top_touch"] = s.top_touch;
+    }
     doc["speaking"]        = s.speaking;
     doc["owner"]           = s.owner;
     doc["selftest"]        = s.selftest_active;

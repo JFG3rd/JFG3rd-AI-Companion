@@ -439,6 +439,17 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             }
             break;
 
+        case InType::TopTouch: {
+            int sens = 0;
+            if (!proto::parseTopTouch(_rx, std::strlen(_rx), sens)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            applyTopTouch(sens, true);
+            sendAck(in, true, nullptr, now);
+            if (_session) sendState(now);  // the panel's slider follows at once
+            break;
+        }
         case InType::Track: {
             proto::TrackUpdate u;
             if (!proto::parseTrack(_rx, std::strlen(_rx), u)) {
@@ -593,6 +604,7 @@ void App::sendState(uint32_t now)
     st.radar_cal       = _radar_cal.report();
     st.attention       = attentionReport();
     st.idle            = face::toString(_idle.state());
+    st.top_touch       = static_cast<int8_t>(_top_touch);
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -918,17 +930,41 @@ const char* App::portalHead(const char* action)
 
 // Following people is a saved setting (NVS, namespace "attention"); off by default,
 // so the head stays limp and still after power-on until someone switches it on.
+// The touch sensor on top of the head: 1..16 = the Si12T's type low levels 0-7, then high 0-7.
+void App::applyTopTouch(int sensitivity, bool save)
+{
+    if (sensitivity < proto::kTopTouchMin || sensitivity > proto::kTopTouchMax) {
+        sensitivity = config::TOP_TOUCH_DEFAULT;
+    }
+    _top_touch       = sensitivity;
+    const bool high  = sensitivity > 8;
+    const int level  = (sensitivity - 1) % 8;
+    M5StackChan.TouchSensor.setSensitivity(high ? SI12T_Type_High : SI12T_Type_Low,
+                                           static_cast<SI12T_Sensitivity_Level>(level));
+    ESP_LOGI(TAG, "top touch sensitivity %d (%s, level %d)", sensitivity, high ? "high" : "low", level);
+    if (save) {
+        Preferences prefs;
+        if (prefs.begin("attention", false)) {
+            prefs.putChar("top_touch", static_cast<int8_t>(sensitivity));
+            prefs.end();
+        }
+    }
+}
+
 void App::loadTrackSettings()
 {
     _track_enabled = false;
     _face_rise_mm  = config::FACE_RISE_DEFAULT_MM;
     Preferences prefs;
     if (!prefs.begin("attention", true)) {
+        applyTopTouch(config::TOP_TOUCH_DEFAULT, false);
         return;
     }
     _track_enabled = prefs.getBool("enabled", false);
     _face_rise_mm  = prefs.getShort("face_rise", config::FACE_RISE_DEFAULT_MM);
+    const int touch = prefs.getChar("top_touch", config::TOP_TOUCH_DEFAULT);
     prefs.end();
+    applyTopTouch(touch, false);
     ESP_LOGI(TAG, "follow people: %s, faces %+d mm from the eyes", _track_enabled ? "ON" : "off", _face_rise_mm);
 }
 

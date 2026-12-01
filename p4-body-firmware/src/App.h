@@ -208,6 +208,9 @@ private:
     body::LinkState _led_state  = body::LinkState::Offline;
     bool _led_privacy = false;
     bool _leds_valid  = false;
+    uint32_t _led_written_ms = 0;
+    int _key_level[2] = {-1, -1};  // raw switch levels, logged on change (diagnostics)
+    void pollKeyLevels();
 
     // fps: frames counted in the LVGL task, turned into a rate once a second.
     // A frame is a refresh cycle that drew something; its time runs from the

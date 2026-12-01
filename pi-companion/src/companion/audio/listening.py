@@ -131,13 +131,51 @@ class ListenService:
         return "what is heard now also goes into the log" if on else "what is heard stays out of the log"
 
     # ------------------------------------------------------------------ status
+    def wake_phrases(self) -> list[str]:
+        """The installed wake-phrase models (state/wake/<name>.onnx), e.g. hey_jarvis_v0.1."""
+        shared = {"melspectrogram", "embedding_model", "silero_vad"}
+        with contextlib.suppress(OSError):
+            return sorted(
+                p.stem
+                for p in self._wake_dir.glob("*.onnx")
+                if p.stem not in shared and p.stat().st_size > 10000
+            )
+        return []
+
+    @staticmethod
+    def phrase_name(model: str) -> str:
+        return model.split("_v")[0].replace("_", " ")
+
+    async def set_phrase(self, model: str) -> str:
+        """Switch the wake phrase (an installed model, by its file name or its words)."""
+        names = {m: m for m in self.wake_phrases()} | {self.phrase_name(m): m for m in self.wake_phrases()}
+        chosen = names.get(model) or names.get(model.replace("_", " "))
+        if chosen is None:
+            have = ", ".join(self.phrase_name(m) for m in self.wake_phrases()) or "none"
+            return f"no wake phrase '{model}' installed (have: {have}; tools/get_wake_models.sh NAME)"
+        try:
+            detector = WakeDetector(self._wake_dir, chosen)
+        except Exception as exc:
+            return f"the wake phrase can't run: {exc}"
+        self.wake_model, self._wake = chosen, detector
+        self._save()
+        if self.mode == "wake":  # listen for the new one from now on
+            await self._stop_loop()
+            self.start()
+        log.info("wake phrase: %s", self.phrase_name(chosen))
+        return f'wake phrase: "{self.phrase_name(chosen)}"'
+
     def status(self) -> dict[str, Any]:
         """JSON-ready, for the control panel."""
+        top = self._server.state.last_state.get("top_touch")
         return {
+            "wake_phrases": [{"id": m, "name": self.phrase_name(m)} for m in self.wake_phrases()],
+            "top_touch": top if isinstance(top, int) and self._server.connected else None,
             "mode": self.mode,
             "state": self.state,
             "model": self.stt.size,
-            "wake_phrase": self.wake_model.split("_v")[0].replace("_", " "),
+            "wake_phrase": self.phrase_name(self.wake_model),
+            "wake_model": self.wake_model,
             "privacy": self._server.body.privacy,
             "error": self.last_error,
             "log_text": self.log_text,

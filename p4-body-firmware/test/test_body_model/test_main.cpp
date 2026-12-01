@@ -410,14 +410,15 @@ static void test_card_long_id_is_truncated()
 
 static void test_led_colors()
 {
-    TEST_ASSERT_TRUE((ledColors(LinkState::PiConnected, false).talk == Rgb{0, 255, 0}));
+    TEST_ASSERT_TRUE((ledColors(LinkState::PiConnected, false).talk == Rgb{0, 80, 255}));  // Talk: blue
+    TEST_ASSERT_TRUE((ledColors(LinkState::PiConnected, false).privacy == Rgb{0, 255, 0}));
     TEST_ASSERT_TRUE((ledColors(LinkState::Joining, false).talk == ledColors(LinkState::WifiUp, false).talk));
     TEST_ASSERT_TRUE((ledColors(LinkState::SetupAp, false).privacy == ledColors(LinkState::SetupAp, false).talk));
     // Privacy turns key 2 red whatever the link does, and leaves key 1 alone.
     for (int s = 0; s <= static_cast<int>(LinkState::PiConnected); ++s) {
         const LedColors c = ledColors(static_cast<LinkState>(s), true);
         TEST_ASSERT_TRUE((c.privacy == Rgb{255, 0, 0}));
-        TEST_ASSERT_TRUE((c.talk == statusColor(static_cast<LinkState>(s))));
+        TEST_ASSERT_TRUE((c.talk == ledColors(static_cast<LinkState>(s), false).talk));
     }
 }
 

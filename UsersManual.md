@@ -492,6 +492,12 @@ the helmet's shell colour for the robot helmet, or stay off); the body's status 
 `listening...` / `thinking...`; the Talk button turns red while it listens and amber while it thinks; the
 body shows "Listening..." and then "I heard: ..." for a few seconds. The panel lists the last sentences.
 
+**Settings on the *Listening* card:** *Wake phrase* shows the phrase in use; pick another from the list and
+press **Change wake phrase** (`listen phrase hey mycroft`). Installed: hey jarvis, hey mycroft, alexa,
+hey rhasspy; more with `tools/get_wake_models.sh NAME`. **Head-tap sensitivity** (1–16, default 13; higher
+reacts to lighter taps; `listen touch 14`) is saved on the head; raise it if taps are missed, lower it if the
+head starts listening by itself.
+
 `listen record [S]` records S seconds into `state/recordings/` and shows the level (to check the microphone).
 
 ## Calibrating the Radar
@@ -651,8 +657,8 @@ takes the whole screen and closes with **Close**, or by itself after a minute un
 | Key 1 (Talk) | "talk" event to the Pi | 2 s: restart the body |
 | Key 2 (Privacy) | privacy on/off (Key 2 LED red while on); kept across restarts | reported to the Pi |
 
-LED colours: green = connected to the Pi, amber = joining Wi-Fi or looking for the Pi, blue = setup
-access point, dim white = no network.
+LED colours: connected to the Pi = the Talk key blue and the Privacy key green (red while privacy is on),
+amber = joining Wi-Fi or looking for the Pi, purple = setup access point, dim white = no network.
 
 Try it from the Pi console: `emotion happy`, `body show Hello!`, `body clear`, `body status`.
 

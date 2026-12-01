@@ -111,6 +111,24 @@ function showListening(l) {
   $("listenState").textContent = l.privacy ? "privacy on: not listening"
     : `${LISTEN_STATES[l.state] || l.state} · ${l.mode}${wake} · model ${l.model}` + (l.error ? ` · ${l.error}` : "");
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
+  $("wakeNow").textContent = l.wake_phrase || "–";
+  const sel = $("wakeSel"), phrases = l.wake_phrases || [], pkey = JSON.stringify(phrases);
+  if (sel.dataset.key !== pkey && document.activeElement !== sel) {
+    sel.dataset.key = pkey;
+    sel.replaceChildren(...phrases.map((p) => {
+      const o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name;
+      return o;
+    }));
+    sel.value = l.wake_model;
+  }
+  const touch = $("topTouch");
+  touch.disabled = l.top_touch == null;
+  if (l.top_touch != null && document.activeElement !== touch) {
+    touch.value = l.top_touch;
+    $("topTouchOut").textContent = l.top_touch;
+  } else if (l.top_touch == null) $("topTouchOut").textContent = "– (head offline)";
   const list = $("listenHistory"), key = JSON.stringify(l.history);
   if (list.dataset.key === key) return;
   list.dataset.key = key;
@@ -194,6 +212,9 @@ function setupVoice() {
   $("sayText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } };
   $("volume").oninput = (e) => ($("volumeOut").textContent = e.target.value);
   $("volume").onchange = (e) => send(`volume ${e.target.value}`);
+  $("topTouch").oninput = (e) => ($("topTouchOut").textContent = e.target.value);
+  $("topTouch").onchange = (e) => { send(`listen touch ${e.target.value}`); e.target.blur(); };
+  $("wakeUse").onclick = () => { if ($("wakeSel").value) send(`listen phrase ${$("wakeSel").value}`); };
   $("sayLang").onchange = () => fillVoices(true);
   $("voiceSel").onchange = voiceSelChanged;
   $("voicePreview").onclick = () => send(`voice try ${voicePick()}`);

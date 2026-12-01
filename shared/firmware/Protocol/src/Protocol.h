@@ -51,6 +51,7 @@ enum class InType : uint8_t {
     Mouth,         // head: how far the mouth is open while the robot speaks (lip-sync), ~25 per second
     RadarView,     // body: marks on the live radar plot of a "radar" card; read with parseRadarView()
     ListenState,   // body (head later): what the listening is doing; read with parseListenState()
+    TopTouch,      // head: the touch sensor on top's sensitivity; read with parseTopTouch()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -240,6 +241,12 @@ struct ListenStateUpdate {
 };
 bool parseListenState(const char* json, size_t len, ListenStateUpdate& out);
 
+// top_touch (Pi -> head): the sensitivity of the touch sensor on top of the head, 1..16
+// (1 = least sensitive). The head saves it and reports it in `state`.
+constexpr int kTopTouchMin = 1;
+constexpr int kTopTouchMax = 16;
+bool parseTopTouch(const char* json, size_t len, int& sensitivity);
+
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);
 // Ack error string for a failed parseDisplayCard(), or nullptr for Ok.
@@ -335,6 +342,7 @@ struct StateReport {
     RadarCalReport radar_cal;
     AttentionReport attention;
     const char* idle       = nullptr;  // "awake" | "drowsy" | "asleep" | "waking"; nullptr leaves it out
+    int8_t top_touch       = 0;        // the top touch sensor's sensitivity 1..16; 0 leaves it out
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };
