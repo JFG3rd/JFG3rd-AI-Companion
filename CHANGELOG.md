@@ -5,6 +5,9 @@ Protocol changes are always listed explicitly.
 
 ## [Unreleased]
 
+### Added
+- **Your own wake phrase, typed on the panel** (user, 2026-12-01; stage 1 of 2). The *Listening* card has a text field: any phrase of 1–5 words (`listen phrase hey robot`) is the wake phrase at once. In wake mode the Pi transcribes each short utterance (≤ 5 s) with Whisper tiny (1.7 s for 3 s of speech on the Pi; base takes 3.4 s) and wakes when the phrase is in the text (word-window similarity ≥ 0.8: "hey Robert" counts, "hey Bob" not); words after the phrase are the sentence. Typed phrases are kept in `state/listen.json` and listed with the trained ones; the card shows how the phrase was last heard. `tools/get_stt_models.sh tiny`. Stage 2, training a real openWakeWord model for the phrase on the Pi, is next. Tests: Pi 216.
+
 ### Fixed
 - **Taps on the head nobody made, and the keycap colours** (user, 2026-12-01). The head sent Talk taps by itself (two of them recorded 15 s of the room). A tap now must reach all three zones of the top sensor (front, middle, back; user's choice) and last at least 80 ms (`TOP_TAP_MIN_MS`); ignored touches are logged with their zones. While privacy is on, the Pi ignores Talk from head and body (no "Listening..." card).
 

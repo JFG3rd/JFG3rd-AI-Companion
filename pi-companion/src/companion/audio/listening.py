@@ -3,8 +3,10 @@
 Three modes, saved in state/listen.json and switched in the panel or the console:
 
 * ``tap`` (default): a click on the body's Talk key (or ``listen``) hears one sentence;
-* ``wake``: the microphone stays on and a wake phrase (openWakeWord, on the Pi's CPU)
-  starts one sentence; the robot answers "Yes?" first;
+* ``wake``: the microphone stays on and a wake phrase starts one sentence; the robot
+  answers "Yes?" first. Either a trained openWakeWord model (state/wake/*.onnx) or a
+  phrase typed in the panel ("say:hey robot"), spotted by Whisper in short utterances;
+  words said after a typed phrase in the same breath are the sentence;
 * ``always``: every sentence it hears is taken as meant for it.
 
 The Talk key works in every mode. Privacy (the body's red key) stops everything:
@@ -19,9 +21,11 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +43,42 @@ WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
 WAKE_CHUNK = 1280  # samples: openWakeWord's 80 ms
 STOP_AFTER_S = 1.5  # a Talk tap stops listening only after this long
+TYPED = "say:"  # wake_model prefix of a typed phrase (spotted by Whisper)
+SPOT_MAX_S = 5.0  # longer utterances are conversation, not a wake phrase: not transcribed
+SPOT_MATCH = 0.8  # how alike the heard words and the phrase must be (0..1): "hey robert" 0.84, "hey bob" 0.75
+SPOT_MODELS = ("tiny", "base")  # the first installed one spots the phrase (tiny is fastest)
+MAX_TYPED = 8
+_PHRASE_OK = re.compile(r"^[\w' -]{2,40}$")
+
+
+def _words(text: str) -> list[tuple[str, str]]:
+    """(normalised, original) per word: lower case, punctuation dropped."""
+    out = []
+    for tok in text.split():
+        norm = re.sub(r"[^\w']", "", tok.lower())
+        if norm:
+            out.append((norm, tok))
+    return out
+
+
+def match_phrase(phrase: str, text: str) -> str | None:
+    """None if ``phrase`` is not in ``text``; otherwise what was said after it (may be "").
+    Tolerant of small mishearings ("hey robert" for "hey robot") and of one word more or less."""
+    want = " ".join(w for w, _ in _words(phrase))
+    heard = _words(text)
+    n = len(want.split())
+    if not want or not heard:
+        return None
+    best, best_end = 0.0, -1
+    for size in {max(1, n - 1), n, n + 1}:
+        for i in range(0, max(1, len(heard) - size + 1)):
+            window = " ".join(w for w, _ in heard[i : i + size])
+            score = SequenceMatcher(None, want, window).ratio()
+            if score > best:
+                best, best_end = score, min(i + size, len(heard))
+    if best < SPOT_MATCH:
+        return None
+    return " ".join(orig for _, orig in heard[best_end:]).strip(" ,.;:!?-")
 
 
 class WakeDetector:
@@ -98,6 +138,8 @@ class ListenService:
         # What was heard goes to the panel and the body; into the log file only when switched on
         # (a phone call once ended up there, 2026-12-01).
         self.log_text = False
+        self.typed: list[str] = []  # phrases typed in the panel, spotted by Whisper
+        self.last_wake: str | None = None  # how the wake phrase was last heard (for the panel)
         self.history: deque[dict[str, Any]] = deque(maxlen=20)
         self._recorder: MicRecorder | None = None
         self._loop_task: asyncio.Task[None] | None = None
@@ -118,11 +160,21 @@ class ListenService:
             if isinstance(data.get("wake_model"), str):
                 self.wake_model = data["wake_model"]
             self.log_text = data.get("log_text") is True
+            typed = data.get("typed")
+            if isinstance(typed, list):
+                self.typed = [p for p in typed if isinstance(p, str) and _PHRASE_OK.match(p)][:MAX_TYPED]
 
     def _save(self) -> None:
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
         self._settings_path.write_text(
-            json.dumps({"mode": self.mode, "wake_model": self.wake_model, "log_text": self.log_text})
+            json.dumps(
+                {
+                    "mode": self.mode,
+                    "wake_model": self.wake_model,
+                    "log_text": self.log_text,
+                    "typed": self.typed,
+                }
+            )
         )
 
     def set_log_text(self, on: bool) -> str:
@@ -131,7 +183,7 @@ class ListenService:
         return "what is heard now also goes into the log" if on else "what is heard stays out of the log"
 
     # ------------------------------------------------------------------ status
-    def wake_phrases(self) -> list[str]:
+    def trained_phrases(self) -> list[str]:
         """The installed wake-phrase models (state/wake/<name>.onnx), e.g. hey_jarvis_v0.1."""
         shared = {"melspectrogram", "embedding_model", "silero_vad"}
         with contextlib.suppress(OSError):
@@ -142,34 +194,68 @@ class ListenService:
             )
         return []
 
+    def wake_phrases(self) -> list[str]:
+        """Every wake phrase to choose from: the trained models, then the typed phrases."""
+        return self.trained_phrases() + [TYPED + p for p in self.typed]
+
     @staticmethod
     def phrase_name(model: str) -> str:
+        if model.startswith(TYPED):
+            return model[len(TYPED) :]
         return model.split("_v")[0].replace("_", " ")
 
+    @property
+    def typed_phrase(self) -> str | None:
+        """The phrase Whisper listens for, when a typed phrase is the wake phrase."""
+        return self.wake_model[len(TYPED) :] if self.wake_model.startswith(TYPED) else None
+
+    def spot_model(self) -> str | None:
+        return next((m for m in SPOT_MODELS if self.stt.installed(m)), None)
+
     async def set_phrase(self, model: str) -> str:
-        """Switch the wake phrase (an installed model, by its file name or its words)."""
-        names = {m: m for m in self.wake_phrases()} | {self.phrase_name(m): m for m in self.wake_phrases()}
+        """Switch the wake phrase: an installed model (by its file name or its words), or any phrase
+        typed in (Whisper spots it; it is added to the list)."""
+        model = " ".join(model.split())
+        if model.startswith(TYPED):
+            model = model[len(TYPED) :].strip()
+        names = {m: m for m in self.trained_phrases()} | {
+            self.phrase_name(m): m for m in self.trained_phrases()
+        }
         chosen = names.get(model) or names.get(model.replace("_", " "))
+        detector: WakeDetector | None = None
         if chosen is None:
-            have = ", ".join(self.phrase_name(m) for m in self.wake_phrases()) or "none"
-            return f"no wake phrase '{model}' installed (have: {have}; tools/get_wake_models.sh NAME)"
-        try:
-            detector = WakeDetector(self._wake_dir, chosen)
-        except Exception as exc:
-            return f"the wake phrase can't run: {exc}"
+            phrase = model.lower()
+            if not _PHRASE_OK.match(phrase) or not 1 <= len(phrase.split()) <= 5:
+                return "a wake phrase is 1 to 5 words (letters, spaces, ' and -), at most 40 characters"
+            if self.spot_model() is None:
+                return "a typed phrase needs a speech model (tools/get_stt_models.sh tiny)"
+            if phrase not in self.typed:
+                self.typed = ([*self.typed, phrase])[-MAX_TYPED:]
+            chosen = TYPED + phrase
+        else:
+            try:
+                detector = WakeDetector(self._wake_dir, chosen)
+            except Exception as exc:
+                return f"the wake phrase can't run: {exc}"
         self.wake_model, self._wake = chosen, detector
         self._save()
         if self.mode == "wake":  # listen for the new one from now on
             await self._stop_loop()
             self.start()
         log.info("wake phrase: %s", self.phrase_name(chosen))
-        return f'wake phrase: "{self.phrase_name(chosen)}"'
+        how = " (typed: spotted by Whisper)" if detector is None else ""
+        return f'wake phrase: "{self.phrase_name(chosen)}"{how}'
 
     def status(self) -> dict[str, Any]:
         """JSON-ready, for the control panel."""
         top = self._server.state.last_state.get("top_touch")
         return {
-            "wake_phrases": [{"id": m, "name": self.phrase_name(m)} for m in self.wake_phrases()],
+            "wake_phrases": [
+                {"id": m, "name": self.phrase_name(m), "typed": m.startswith(TYPED)}
+                for m in self.wake_phrases()
+            ],
+            "wake_typed": self.typed_phrase is not None,
+            "last_wake": self.last_wake,
             "top_touch": top if isinstance(top, int) and self._server.connected else None,
             "mode": self.mode,
             "state": self.state,
@@ -202,7 +288,10 @@ class ListenService:
     async def set_mode(self, mode: str) -> str:
         if mode not in MODES:
             return f"mode must be one of {', '.join(MODES)}"
-        if mode == "wake":
+        if mode == "wake" and self.typed_phrase is not None:
+            if self.spot_model() is None:
+                return "a typed phrase needs a speech model (tools/get_stt_models.sh tiny)"
+        elif mode == "wake":
             try:
                 self._wake = WakeDetector(self._wake_dir, self.wake_model)
             except Exception as exc:
@@ -335,12 +424,15 @@ class ListenService:
                 if self.mode == "always":
                     self.state = "waiting"
                     await self._hear(wait_s=60.0, show_listening=False)
+                elif self.typed_phrase is not None:
+                    rest = await self._spot_typed(self.typed_phrase)
+                    if len(rest.split()) >= 2:  # "hey robot, what time is it": the sentence came along
+                        await self._heard_text(rest)
+                    else:
+                        await self._answer_and_hear()
                 else:
                     await self._wait_for_wake()
-                    if self.say:
-                        with contextlib.suppress(Exception):
-                            await self.say("Yes?")
-                    await self._hear(wait_s=6.0, show_listening=True)
+                    await self._answer_and_hear()
             except NotConnectedError:
                 self.state = "idle"
                 await asyncio.sleep(3)
@@ -350,6 +442,59 @@ class ListenService:
             except Exception:
                 log.exception("listening loop")
                 await asyncio.sleep(3)
+
+    async def _answer_and_hear(self) -> None:
+        if self.say:
+            with contextlib.suppress(Exception):
+                await self.say("Yes?")
+        await self._hear(wait_s=6.0, show_listening=True)
+
+    async def _spot_typed(self, phrase: str) -> str:
+        """Wait for a typed wake phrase: Whisper on each short utterance. Returns what followed it."""
+        hub = self._hub()
+        assert self._recorder is not None
+        size = self.spot_model()
+        if size is None:
+            raise SttUnavailable("no speech model to spot the phrase (tools/get_stt_models.sh tiny)")
+        while True:
+            await self._quiet(hub)
+            self.state = "waiting"
+            ep = await self._recorder.utterance(wait_s=60.0)
+            if not ep.started or ep.seconds > SPOT_MAX_S or hub.playing:
+                continue
+            t = await asyncio.to_thread(self.stt.transcribe, ep.audio, size)
+            rest = match_phrase(phrase, t.text)
+            if rest is None:
+                if self.log_text:
+                    log.info(
+                        "not the wake phrase: %r (%.2f s, %s)", t.text, t.detect_s + t.transcribe_s, size
+                    )
+                continue
+            self.last_wake = f'{time.strftime("%H:%M:%S")}: heard as "{t.text[:60]}"'
+            log.info(
+                'wake phrase "%s" heard (%.1f s of speech, %.2f s with %s)',
+                phrase,
+                ep.seconds,
+                t.detect_s + t.transcribe_s,
+                size,
+            )
+            return rest
+
+    async def _heard_text(self, text: str) -> None:
+        """A sentence that came with the wake phrase: shown like any other."""
+        if self.log_text:
+            log.info("heard (with the wake phrase): %s", text)
+        self.history.append(
+            {
+                "when": time.strftime("%H:%M:%S"),
+                "text": text,
+                "language": "?",
+                "speech_s": 0,
+                "stt_s": 0,
+                "model": "",
+            }
+        )
+        await self._card("I heard", text, ttl_s=10)
 
     async def _wait_for_wake(self) -> None:
         hub = self._hub()

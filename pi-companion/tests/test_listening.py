@@ -101,9 +101,9 @@ async def test_wake_phrases_are_the_installed_models(server, tmp_path) -> None:
     svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", wake)
     assert svc.wake_phrases() == ["alexa_v0.1", "hey_jarvis_v0.1"]
     status = svc.status()
-    assert {"id": "alexa_v0.1", "name": "alexa"} in status["wake_phrases"]
+    assert {"id": "alexa_v0.1", "name": "alexa", "typed": False} in status["wake_phrases"]
     assert status["wake_phrase"] == "hey jarvis" and status["top_touch"] is None  # no head connected
-    assert "no wake phrase 'hey robot'" in await svc.set_phrase("hey robot")
+    assert "needs a speech model" in await svc.set_phrase("hey robot")  # a typed phrase, but no Whisper
     assert svc.wake_model == "hey_jarvis_v0.1"
 
 
@@ -127,3 +127,34 @@ async def test_talk_is_ignored_while_privacy_is_on(server, tmp_path) -> None:
     svc.on_button("talk", "click", Role.HEAD)
     svc.on_button("talk", "click")
     assert svc._once_task is None  # nothing started, no "Listening..." card
+
+
+def test_a_typed_phrase_is_found_in_what_whisper_heard() -> None:
+    from companion.audio.listening import match_phrase
+
+    assert match_phrase("hey robot", "Hey robot.") == ""
+    assert match_phrase("hey robot", "Hey, Robert!") == ""  # a small mishearing still counts
+    assert match_phrase("hey robot", "Okay, hey robot, what time is it?") == "what time is it"
+    assert match_phrase("hallo roboter", "Hallo Roboter, wie spät ist es?") == "wie spät ist es"
+    assert match_phrase("hey robot", "We went to the market.") is None
+    assert match_phrase("hey robot", "") is None
+    assert match_phrase("hey robot", "Hey Bob.") is None
+
+
+async def test_a_typed_phrase_becomes_the_wake_phrase(server, tmp_path) -> None:
+    stt_dir = tmp_path / "stt"
+    (stt_dir / "tiny").mkdir(parents=True)
+    settings = tmp_path / "l.json"
+    svc = ListenService(server, WhisperStt(stt_dir), settings, tmp_path / "wake")
+    assert "needs a speech model" in await svc.set_phrase("Hey  Robot")  # no model.bin yet
+    (stt_dir / "tiny" / "model.bin").write_bytes(b"x")
+    assert await svc.set_phrase("Hey  Robot") == 'wake phrase: "hey robot" (typed: spotted by Whisper)'
+    assert svc.typed_phrase == "hey robot" and svc.wake_model == "say:hey robot"
+    assert "1 to 5 words" in await svc.set_phrase("<script>")
+    again = ListenService(server, WhisperStt(stt_dir), settings, tmp_path / "wake")
+    assert again.typed == ["hey robot"] and again.typed_phrase == "hey robot"  # survives a restart
+    status = again.status()
+    assert {"id": "say:hey robot", "name": "hey robot", "typed": True} in status["wake_phrases"]
+    assert status["wake_typed"] is True
+    assert await again.set_mode("wake") == 'listening mode: wake (say "hey robot")'
+    await again.set_mode("tap")

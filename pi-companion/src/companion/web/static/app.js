@@ -111,14 +111,15 @@ function showListening(l) {
   $("listenState").textContent = l.privacy ? "privacy on: not listening"
     : `${LISTEN_STATES[l.state] || l.state} · ${l.mode}${wake} · model ${l.model}` + (l.error ? ` · ${l.error}` : "");
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
-  $("wakeNow").textContent = l.wake_phrase || "–";
+  $("wakeNow").textContent = (l.wake_phrase || "–") + (l.wake_typed ? " (typed; Whisper listens for it)" : "");
+  $("wakeLast").textContent = l.last_wake ? `Last woken ${l.last_wake}` : "";
   const sel = $("wakeSel"), phrases = l.wake_phrases || [], pkey = JSON.stringify(phrases);
   if (sel.dataset.key !== pkey && document.activeElement !== sel) {
     sel.dataset.key = pkey;
     sel.replaceChildren(...phrases.map((p) => {
       const o = document.createElement("option");
       o.value = p.id;
-      o.textContent = p.name;
+      o.textContent = p.typed ? `${p.name} (typed)` : p.name;
       return o;
     }));
     sel.value = l.wake_model;
@@ -215,6 +216,12 @@ function setupVoice() {
   $("topTouch").oninput = (e) => ($("topTouchOut").textContent = e.target.value);
   $("topTouch").onchange = (e) => { send(`listen touch ${e.target.value}`); e.target.blur(); };
   $("wakeUse").onclick = () => { if ($("wakeSel").value) send(`listen phrase ${$("wakeSel").value}`); };
+  const useTyped = () => {
+    const text = $("wakeText").value.trim().replace(/\s+/g, " ");
+    if (text) { send(`listen phrase ${text}`); $("wakeText").value = ""; }
+  };
+  $("wakeTextUse").onclick = useTyped;
+  $("wakeText").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); useTyped(); } };
   $("sayLang").onchange = () => fillVoices(true);
   $("voiceSel").onchange = voiceSelChanged;
   $("voicePreview").onclick = () => send(`voice try ${voicePick()}`);

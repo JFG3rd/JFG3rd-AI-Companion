@@ -494,7 +494,13 @@ body shows "Listening..." and then "I heard: ..." for a few seconds. The panel l
 
 **Settings on the *Listening* card:** *Wake phrase* shows the phrase in use; pick another from the list and
 press **Change wake phrase** (`listen phrase hey mycroft`). Installed: hey jarvis, hey mycroft, alexa,
-hey rhasspy; more with `tools/get_wake_models.sh NAME`. **Head-tap sensitivity** (1–16, default 13; higher
+hey rhasspy; more with `tools/get_wake_models.sh NAME`. **Your own phrase:** type it under *Your own phrase*
+(1–5 words, English or German, e.g. "hey robot") and press **Use this phrase** (`listen phrase hey robot`); it
+works at once. The Pi then turns every short utterance (up to 5 s) into text with Whisper's tiny model (~1.7 s)
+and wakes when the phrase is in it, allowing a small mishearing ("hey Robert"). Say more in the same breath
+("Hey robot, what time is it?") and that is taken as the sentence, without "Yes?". It reacts ~2 s later than a
+trained phrase and works harder while people talk; a trained model for your phrase is planned. Typed phrases
+stay in the list (marked "typed"). **Head-tap sensitivity** (1–16, default 13; higher
 reacts to lighter taps; `listen touch 14`) is saved on the head; raise it if taps are missed, lower it if the
 head starts listening by itself.
 
