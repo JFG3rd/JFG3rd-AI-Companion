@@ -4,7 +4,19 @@
 head's own page); M2: the head follows the nearest person on the unit, with the radar mounted upright and a
 new walk calibration; M3 largely done; M4 slice A (the body speaks) done and heard on the unit. Since
 2026-11-29: the Pi reinstalled (Debian 13, Pironman 5 case), the body's full-screen menu, update screen and
-working updates over Wi-Fi. **Next: M4 slice B, listening.**
+working updates over Wi-Fi; Wi-Fi for several places on the head and the body, with a preferred order and
+one shared Wi-Fi page (2026-12-01). **Next: M4 slice B, listening.**
+
+**Up next, in order (agreed 2026-12-01):**
+1. Finish M2 on the unit: ruler offsets for the radar, the walk calibration on a line at ~70 cm (where the
+   user sits), the radar back to 256000 baud, then the on-unit checks (sitting still, reflections, two people).
+2. Add the hospital network (with its fixed address) on the head's Wi-Fi page before moving back there.
+3. M4 slice B, listening: the body's mic behind the privacy key, speech detection, faster-whisper on the
+   Pi 5's CPU (en/de), the Talk key as push-to-talk, transcripts and timing in the log and the panel.
+4. M4 slices C/D: listening/thinking shown on the face and the body, an echo test mode, the panel.
+5. M6, the conversation with Claude (needs an Anthropic API key on the Pi).
+6. Later: M1.4 login security; M9 with a camera (the user's Hailo accelerator is an option, see M9); the
+   3D-printed case with an upright slot for the radar.
 
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
@@ -60,12 +72,12 @@ The body got OTA upload (with rollback) and its log on its page on 2026-10-03; t
 
 A standalone debug and settings website on the StackChan. It works without the Pi or internet (see ARCHITECTURE.md "Web interfaces").
 
-- Arduino `WebServer` portal starts after Wi-Fi initialization; expand it only after the read-only portal is stable
+- [x] Arduino `WebServer` portal, started once Wi-Fi is up: the head's page (status, follow people, radar plot, head buttons) and the Wi-Fi page
 - [x] **Several Wi-Fi networks (user, 2026-12-01):** the head keeps up to 8 saved networks (NVS, seeded from `secrets.h`: `WIFI_SSID`, `WIFI_NETWORKS`, `WIFI_STATIC_IPS`), each with its own fixed address, in a preferred order. It scans, then joins the most preferred network in range. The head and the body share one Wi-Fi page (`shared/web/wifi-setup.html`, the same routes on both): reorder, forget, add, addressing. The body scans at start-up too (it used to try an out-of-range network first, ~15 s). Its own reconnect replaced the driver's (the `WiFi.reconnect()` overlap is gone)
-- Access-point fallback with a captive Wi-Fi setup page; settings in NVS (Wi-Fi, Pi host, radar sign, rates, brightness)
-- Pages: dashboard, live radar plot, live logs (PSRAM ring buffer, filters, download), diagnostics, calibration, OTA upload
-- Optional batched log persistence to microSD, which must not cause face frame drops
-- Gzipped assets in a LittleFS partition; no external resources
+- [ ] Access-point fallback with a captive Wi-Fi setup page, as on the body (today a head with no saved network in range waits; add networks beforehand); more settings in NVS (Pi host, rates, brightness)
+- [ ] Pages: live logs (PSRAM ring buffer, filters, download), diagnostics, OTA upload (the body has log and upload pages already)
+- [ ] Optional batched log persistence to microSD, which must not cause face frame drops
+- [ ] Gzipped assets in a LittleFS partition; no external resources
 - Acceptance: with the Pi switched off, the StackChan can be set up, calibrated and debugged from a phone browser
 
 ## Milestone 1.2: Body display (ESP32-P4), pulled forward
@@ -184,6 +196,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 ## Milestone 9: Camera, Face Detection and Identity Fusion
 
 - CoreS3 camera: face detection and location, optional recognition, visual presence confirmation
+- Option (user, 2026-12-01): the user has a Hailo AI accelerator for the Pi 5. With a Pi camera at the robot's face it would run face/person detection, recognition and pose at full video rate with little CPU (the CoreS3 camera is low resolution). To check first: which Hailo board (the newer Hailo-10H could also help speech-to-text), and whether it can share the Pi's single PCIe lane with the Pironman 5 case's NVMe slot
 - Fuse radar, camera, target continuity, conversation state and speaking activity; radar stays primary
 - Identity model with explicit uncertainty (unknown, known, active speaker, conversational partner)
 
