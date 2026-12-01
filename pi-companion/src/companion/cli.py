@@ -46,7 +46,8 @@ listen              hear one sentence from the body's microphone (until you paus
                     listen mode tap|wake|always (how it starts listening), listen status,
                     listen log on|off (also write what is heard into the log; off by default),
                     listen phrase NAME (the wake phrase), listen touch 1..16 (the head's top sensor),
-                    listen train PHRASE|stop (train a model for your own phrase, in the background)
+                    listen train PHRASE|stop (train a model for your own phrase, in the background),
+                    listen reply off|echo|canned (what it says to what it heard)
 listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
@@ -210,6 +211,10 @@ def parse_command(line: str) -> Command | None:
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
+        if raw_args[0].lower() == "reply":
+            if len(raw_args) != 2 or raw_args[1].lower() not in ("off", "echo", "canned"):
+                raise CommandError("listen reply off|echo|canned")
+            return Command("listen", ("reply", raw_args[1].lower()))
         if raw_args[0].lower() == "train":
             if len(raw_args) < 2:
                 raise CommandError(
@@ -541,6 +546,10 @@ class CommandRunner:
                         if self.listen is None:
                             return "the listening service is not running"
                         return await self.listen.set_phrase(str(cmd.args[1]))
+                    case "reply":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        return self.listen.set_reply(str(cmd.args[1]))
                     case "train":
                         if self.listen is None:
                             return "the listening service is not running"
@@ -715,6 +724,13 @@ class CommandRunner:
         v = VOICE_BY_ID[c.voice]
         speaker = f", speaker {c.speaker}" if v.speakers > 1 else ""
         return f"{v.name}{speaker} ({v.label}); pitch {c.pitch:+d} %, speed {c.speed} %"
+
+    async def stop_speaking(self) -> None:
+        """Stop the speech now (a Talk tap while it speaks)."""
+        if self._speaking and not self._speaking.done():
+            self._speaking.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._speaking
 
     async def say(self, text: str, lang: str = "en") -> str:
         """Speak on the body (the radar calibration's prompts)."""

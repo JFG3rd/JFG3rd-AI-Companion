@@ -114,6 +114,7 @@ function showListening(l) {
   $("listenState").textContent = l.privacy ? "privacy on: not listening"
     : `${LISTEN_STATES[l.state] || l.state} · ${l.mode}${wake} · model ${l.model}` + (l.error ? ` · ${l.error}` : "");
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
+  for (const b of document.querySelectorAll("#listenReplies button")) b.classList.toggle("on", b.dataset.reply === l.reply);
   $("wakeNow").textContent = (l.wake_phrase || "–") + (l.wake_typed ? " (typed; Whisper listens for it)" : "");
   $("wakeLast").textContent = l.last_wake ? `Last woken ${l.last_wake}` : "";
   const t = l.training;
@@ -144,7 +145,8 @@ function showListening(l) {
   list.dataset.key = key;
   list.replaceChildren(...[...l.history].reverse().map((h) => {
     const li = document.createElement("li");
-    li.textContent = `${h.when} (${h.language}, ${h.stt_s} s): ${h.text}`;
+    const timing = h.speech_s ? `${h.language}, ${h.speech_s} s of speech, ${h.stt_s} s to text` : h.language;
+    li.textContent = `${h.when} (${timing}): ${h.text}` + (h.reply ? `  → ${h.reply}` : "");
     return li;
   }));
 }

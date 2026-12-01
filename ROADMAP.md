@@ -188,7 +188,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
   - [ ] Faster speech-to-text: whisper.cpp with a shorter audio window for short sentences (could bring base under 1 s and make small usable), or a streaming recogniser; the Hailo-10H if that is the user's board
 - [ ] **Voice commands and replies for the radar calibration** (user, 2026-12-01): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here"). Every guided session (radar calibration, recording test sentences for speech-to-text) gives a clear spoken start cue ("start now") and listens for the answer, so nothing needs the screen (user, 2026-12-01)
 - [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
-- [ ] C. `speech_state` on the face and the body; echo and canned-reply modes
+- [x] C. The robot answers (2026-12-01): replies off / echo / simple answers (en/de); the head's face curious while listening and thinking while transcribing (from `listen_state`; the body's status bar already shows both); a Talk tap while it speaks stops it and listens; the panel shows replies and timings. Still open: stop by voice while it speaks (needs echo cancellation: the mic hears the speaker)
 - [ ] D. Panel (transcripts, latency) and docs
 
 ## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment

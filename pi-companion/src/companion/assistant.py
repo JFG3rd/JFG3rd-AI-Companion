@@ -74,7 +74,12 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     radar_cal.say = runner.say  # the calibration's prompts are spoken too: you are away from the screen
     # Listening: tap to talk (the Talk key), the wake phrase, or always; privacy stops it.
     listen = ListenService(
-        server, runner.stt, cfg.resolve("state/listen.json"), cfg.resolve("state/wake"), say=runner.say
+        server,
+        runner.stt,
+        cfg.resolve("state/listen.json"),
+        cfg.resolve("state/wake"),
+        say=runner.say,
+        stop_speaking=runner.stop_speaking,
     )
     runner.listen = listen
     server.on_button = listen.on_button

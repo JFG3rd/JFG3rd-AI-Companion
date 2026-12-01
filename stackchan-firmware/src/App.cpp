@@ -1139,6 +1139,39 @@ void App::updateIdle(uint32_t now)
     }
 }
 
+// Listening and thinking show on the face (M4 slice C): attentive (curious) while the Pi
+// listens, the thinking face with its small head tilt while it turns speech into text,
+// then back to the mood the Pi last set. From listen_state, which the Pi sends anyway;
+// the Pi's own mood is never overwritten.
+void App::updateListenFace(uint32_t now)
+{
+    const bool fresh = _session && _listen_at != 0 && now - _listen_at < 15000;
+    const proto::ListenActivity act = fresh ? _listen.state : proto::ListenActivity::Idle;
+    if (act == _listen_face) {
+        return;
+    }
+    const proto::ListenActivity was = _listen_face;
+    _listen_face = act;
+    switch (act) {
+        case proto::ListenActivity::Listening:
+            _idle.interact(now);  // wakes a drowsy face too
+            _blink.trigger(now);
+            _mixer.setMood(face::Mood::Curious, config::LISTEN_FACE_INTENSITY);
+            ESP_LOGI(TAG, "face: listening");
+            break;
+        case proto::ListenActivity::Thinking:
+            _mixer.setMood(face::Mood::Thinking, config::LISTEN_FACE_INTENSITY);
+            playGesture(gestures::Gesture::Thinking, config::THINK_GESTURE_INTENSITY, now);
+            ESP_LOGI(TAG, "face: thinking");
+            break;
+        default:
+            if (was == proto::ListenActivity::Listening || was == proto::ListenActivity::Thinking) {
+                _mixer.setMood(_pi_mood, _pi_intensity);
+            }
+            break;
+    }
+}
+
 // The mood sets the face's tempo, not just its pose: how often it blinks,
 // whether it may wink, how lively the gaze is.
 void App::applyMoodToLife()
@@ -1197,6 +1230,7 @@ void App::renderFace(uint32_t now, bool force)
                        steered ? _eye_y + _idle_gaze.y() : _idle_gaze.y());
     }
     updateIdle(now);
+    updateListenFace(now);
     _mixer.update(now);
     applyMoodToLife();
     _blink.update(now);

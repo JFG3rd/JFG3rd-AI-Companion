@@ -512,6 +512,17 @@ the check). The card shows how the phrase was last heard ("checked" after Whispe
 reacts to lighter taps; `listen touch 14`) is saved on the head; raise it if taps are missed, lower it if the
 head starts listening by itself.
 
+**It answers** (*Replies* on the *Listening* card, `listen reply off|echo|canned`): **Simple answers** (the
+default) answers greetings, "how are you", "what time is it", "what's the date", "thank you", "who are you",
+"can you hear me", good morning/evening/night and goodbye, in English or German as you spoke; anything else
+it says back ("You said: ..."). **Echo** always says it back; **Off** only shows it. The panel lists each
+sentence with its timing and the reply. Nothing leaves the Pi; Claude's answers come later (M6).
+
+**The face listens too:** while it listens the head looks attentive (curious); while it turns speech into text
+it shows its thinking face with a small head tilt; then it goes back to its mood.
+
+**Interrupt it:** tap the head or the Talk key while it speaks: it stops at once and listens.
+
 `listen record [S]` records S seconds into `state/recordings/` and shows the level (to check the microphone).
 
 ## Calibrating the Radar

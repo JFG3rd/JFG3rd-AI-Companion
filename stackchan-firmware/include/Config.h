@@ -54,6 +54,8 @@ constexpr float DISPLAY_UPDATE_RATE_HZ              = 5.0f;  // status screen
 constexpr float FACE_RATE_HZ                        = 30.0f; // face checks; it only redraws when something changed
 constexpr float TOUCH_POLL_RATE_HZ                  = 30.0f; // M5.update(): the screen tap
 // The head's 12 RGB LEDs: green while the Pi listens, else the hair's (or helmet's) colour, dimmed.
+constexpr float LISTEN_FACE_INTENSITY   = 0.6f;  // curious while listening, thinking while transcribing
+constexpr float THINK_GESTURE_INTENSITY = 0.4f;  // the small head tilt while it thinks
 constexpr uint32_t LED_LISTENING_RGB                = 0x00FF40;
 constexpr uint32_t LED_BRIGHTNESS_PCT               = 40;
 // A touch on top of the head this short (or shorter) is a tap = the Talk key.

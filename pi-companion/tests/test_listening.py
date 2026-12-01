@@ -8,6 +8,7 @@ import json
 from companion.audio.listening import ListenService
 from companion.audio.stt import WhisperStt
 from companion.cli import parse_command
+from companion.stackchan.protocol import Role
 
 
 async def test_modes_are_saved_and_checked(server, tmp_path) -> None:
@@ -182,3 +183,49 @@ async def test_training_needs_a_good_phrase_and_reports_progress(server, tmp_pat
 def test_train_parsing() -> None:
     assert parse_command("listen train Hey Robot").args == ("train", "hey robot")
     assert parse_command("listen train stop").args == ("train", "stop")
+
+
+async def test_it_replies_and_a_tap_while_speaking_interrupts(server, tmp_path) -> None:
+    from companion.audio.stt import Transcript
+
+    said: list[tuple[str, str]] = []
+    stopped: list[bool] = []
+
+    async def say(text: str, lang: str = "en") -> None:
+        said.append((text, lang))
+
+    async def stop() -> None:
+        stopped.append(True)
+
+    svc = ListenService(
+        server,
+        WhisperStt(tmp_path / "stt"),
+        tmp_path / "l.json",
+        tmp_path / "wake",
+        say=say,
+        stop_speaking=stop,
+    )
+    assert svc.reply == "canned"
+    svc.history.append({"when": "x", "text": "Danke!", "language": "de"})
+    await svc._respond(Transcript("Danke!", "de", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert said == [("Gern geschehen.", "de")] and svc.history[-1]["reply"] == "Gern geschehen."
+    assert "says back" in svc.set_reply("echo")
+    assert (
+        ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake").reply
+        == "echo"
+    )
+    assert "must be one of" in svc.set_reply("loud")
+
+    class Hub:  # the body is speaking
+        playing = True
+        connected = False
+
+    server.audio = Hub()
+    svc.on_button("talk", "click", Role.HEAD)
+    await asyncio.wait_for(svc._once_task, 2)
+    assert stopped == [True]  # the speech was stopped first, then it tried to listen
+    assert "audio link" in (svc.last_error or "")
+
+
+def test_reply_parsing() -> None:
+    assert parse_command("listen reply echo").args == ("reply", "echo")
