@@ -48,6 +48,10 @@ private:
     void taskLoop();
     void pollSubscribes(uint32_t now_ms);
     void forward(const uint8_t* frame, uint32_t now_ms);
+    // Hi-Link's command protocol on the same UART: send one command, wait for its ack.
+    bool command(uint16_t cmd, const uint8_t* value, size_t value_len, uint32_t timeout_ms);
+    // The radar talks at another rate than config::RADAR_BAUD: switch it (once per boot).
+    void switchRadarBaud(uint32_t now_ms);
 
     int _sock = -1;
     uint32_t _seq = 0;
@@ -61,6 +65,8 @@ private:
     // Baud rates tried while bytes arrive but no frame does; the first is config::RADAR_BAUD.
     static constexpr uint32_t kBauds[] = {256000, 115200, 57600, 38400, 230400, 460800, 9600, 19200};
     size_t _baud_index      = 0;
+    bool _baud_switch_due   = false;
+    bool _baud_switch_tried = false;
     uint32_t _baud_since_ms = 0;
     uint32_t _search_bytes  = 0;
 

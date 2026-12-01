@@ -208,9 +208,14 @@ guided test read big steps as −49 cm / 0 / +60 to +67 cm and a walk as a smoot
 Keep the antenna side clear; a few cm of air from the display or the case is enough.
 
 **Firmware 2.14.25112412** (updated with Hi-Link's HLKRadarTool app, multi-target and close detection on):
-- The update set the UART to **9600 baud**. The body now tries 256000, 115200, 57600, 38400, 230400,
-  460800, 9600 and 19200 by itself while bytes arrive but no frames do, and logs the rate it finds. At 9600
-  a frame takes ~30 ms on the wire; set it back to 256000 in the app.
+- The update set the UART to **9600 baud**, and the app could not set it back (it shows no current rate,
+  its baud menu does nothing). The body handles both now:
+  - it tries 256000, 115200, 57600, 38400, 230400, 460800, 9600 and 19200 by itself while bytes arrive but
+    no frames do (or frames stop), and logs the rate it finds;
+  - found at another rate than 256000, it switches the radar once over the same cable with Hi-Link's
+    command frames (`FD FC FB FA` … `04 03 02 01`): open settings `0x00FF`, baud rate `0x00A1` = 7
+    (256000), restart `0x00A3`. The radar keeps the rate. Firmware 2.14 answers "open settings" with an
+    unusual status (`0x0301`) but opens them. Done on the unit 2026-12-01: 9600 → 256000, 11.7 frames/s.
 - A person standing still is reported with **frozen coordinates** (the same x/y frame after frame); the old
   firmware jittered. The radar calibration accepts that. The head's attention still treats a track that
   never moves for 30 s as a reflection (`static_after_ms`): a person sitting still may need that rule

@@ -88,6 +88,15 @@ void RadarBridge::taskLoop()
         // Bytes but no frames: show what arrives (at most every 10 s), and try the
         // LD2450's other baud rates. A firmware update with Hi-Link's app can reset
         // it to another rate; read at the wrong one, its frames arrive as zeros.
+        // Frames stopped while bytes keep coming: the rate changed (or a few frames
+        // were found by chance at a wrong one). Search again.
+        if (got > 0 && _have_frame && now - _last_frame_ms > 3000) {
+            ESP_LOGW(TAG, "frames stopped at %lu baud while bytes arrive: searching the rate again",
+                     static_cast<unsigned long>(kBauds[_baud_index]));
+            _have_frame    = false;
+            _search_bytes  = 0;
+            _baud_since_ms = now;
+        }
         if (got > 0 && !_have_frame) {
             _search_bytes += static_cast<uint32_t>(got);
             if (got >= 8 && now - _last_dump_ms >= 10000) {
@@ -108,15 +117,22 @@ void RadarBridge::taskLoop()
         for (int i = 0; i < got; ++i) {
             if (_parser.push(buf[i])) {
                 if (!_have_frame && kBauds[_baud_index] != config::RADAR_BAUD) {
-                    ESP_LOGW(TAG, "LD2450 frames at %lu baud (not the usual %lu): set it back in Hi-Link's app",
+                    ESP_LOGW(TAG, "LD2450 frames at %lu baud (not the usual %lu)",
                              static_cast<unsigned long>(kBauds[_baud_index]),
                              static_cast<unsigned long>(config::RADAR_BAUD));
+                    _baud_switch_due = !_baud_switch_tried;
                 }
                 _rate.onFrame();
                 _last_frame_ms = now;
                 _have_frame    = true;
                 forward(_parser.lastRawFrame(), now);
             }
+        }
+        if (_baud_switch_due) {
+            _baud_switch_due   = false;
+            _baud_switch_tried = true;
+            switchRadarBaud(now);
+            continue;
         }
         pollSubscribes(now);
 
@@ -174,6 +190,99 @@ void RadarBridge::pollSubscribes(uint32_t now_ms)
             ESP_LOGI(TAG, "head %s at %s:%u subscribed to radar frames", id, _status.head_ip, port);
         }
     }
+}
+
+// Hi-Link's LD24xx command frame: FD FC FB FA, length (LE: the command word and
+// its value), command (LE), value, 04 03 02 01. The ack carries the command | 0x0100
+// and a status word, 0 = done.
+bool RadarBridge::command(uint16_t cmd, const uint8_t* value, size_t value_len, uint32_t timeout_ms)
+{
+    const auto port = static_cast<uart_port_t>(config::RADAR_UART_NUM);
+    uint8_t out[16];
+    size_t n = 0;
+    for (uint8_t b : {0xFD, 0xFC, 0xFB, 0xFA}) out[n++] = b;
+    const uint16_t len = static_cast<uint16_t>(2 + value_len);
+    out[n++] = static_cast<uint8_t>(len & 0xFF);
+    out[n++] = static_cast<uint8_t>(len >> 8);
+    out[n++] = static_cast<uint8_t>(cmd & 0xFF);
+    out[n++] = static_cast<uint8_t>(cmd >> 8);
+    for (size_t i = 0; i < value_len && n < sizeof(out) - 4; ++i) out[n++] = value[i];
+    for (uint8_t b : {0x04, 0x03, 0x02, 0x01}) out[n++] = b;
+    uart_flush_input(port);
+    uart_write_bytes(port, out, n);
+
+    // Look for FD FC FB FA, len, (cmd | 0x0100), status 00 00 among whatever arrives.
+    uint8_t win[10] = {};
+    size_t have = 0;
+    uint8_t seen[64];  // what came back, for the log when it fails
+    size_t seen_n = 0;
+    const uint16_t want = static_cast<uint16_t>(cmd | 0x0100);
+    const uint32_t until = nowMs() + timeout_ms;
+    while (static_cast<int32_t>(until - nowMs()) > 0) {
+        uint8_t b;
+        if (uart_read_bytes(port, &b, 1, pdMS_TO_TICKS(20)) != 1) continue;
+        if (seen_n < sizeof(seen)) seen[seen_n++] = b;
+        if (have < sizeof(win)) {
+            win[have++] = b;
+        } else {
+            std::memmove(win, win + 1, sizeof(win) - 1);
+            win[sizeof(win) - 1] = b;
+        }
+        if (have == sizeof(win) && win[0] == 0xFD && win[1] == 0xFC && win[2] == 0xFB && win[3] == 0xFA &&
+            (win[6] | (win[7] << 8)) == want) {
+            // The rest of the ack (len counts from the command word) and its footer, for the log.
+            const size_t rest = static_cast<size_t>(win[4] | (win[5] << 8)) - 4 + 4;
+            for (size_t i = 0; i < rest && seen_n < sizeof(seen); ++i) {
+                if (uart_read_bytes(port, &b, 1, pdMS_TO_TICKS(50)) == 1) seen[seen_n++] = b;
+            }
+            const uint16_t status = static_cast<uint16_t>(win[8] | (win[9] << 8));
+            if (status == 0) return true;
+            ESP_LOGW(TAG, "command 0x%04X: the radar answered with status 0x%04X:", cmd, status);
+            ESP_LOG_BUFFER_HEX_LEVEL(TAG, seen, seen_n, ESP_LOG_WARN);
+            // Firmware 2.14 answers "open settings" with an unusual status but does open them:
+            // the commands after it decide.
+            return cmd == 0x00FF;
+        }
+    }
+    ESP_LOGW(TAG, "command 0x%04X failed; sent %u bytes, received %u:", cmd, static_cast<unsigned>(n),
+             static_cast<unsigned>(seen_n));
+    ESP_LOG_BUFFER_HEX_LEVEL(TAG, out, n, ESP_LOG_WARN);
+    if (seen_n) ESP_LOG_BUFFER_HEX_LEVEL(TAG, seen, seen_n, ESP_LOG_WARN);
+    return false;
+}
+
+// The radar runs at another rate (Hi-Link's app or a firmware update set it, and
+// the app could not set it back): open its settings, set 256000, restart it. The
+// new rate stays in the radar. If anything fails, the baud search finds it again.
+void RadarBridge::switchRadarBaud(uint32_t now_ms)
+{
+    const auto port = static_cast<uart_port_t>(config::RADAR_UART_NUM);
+    const uint32_t from = kBauds[_baud_index];
+    // 0x0007 = 256000 in the LD2450's baud-rate table (1 = 9600 ... 8 = 460800).
+    static_assert(config::RADAR_BAUD == 256000, "the command below sets 256000");
+    const uint8_t enable[] = {0x01, 0x00};
+    const uint8_t baud[]   = {0x07, 0x00};
+    if (!command(0x00FF, enable, sizeof(enable), 1000)) {
+        ESP_LOGW(TAG, "the radar did not open its settings at %lu baud; it stays there",
+                 static_cast<unsigned long>(from));
+        command(0x00FE, nullptr, 0, 500);  // close them, in case
+        return;
+    }
+    if (!command(0x00A1, baud, sizeof(baud), 1000)) {
+        ESP_LOGW(TAG, "the radar refused 256000 baud; it stays at %lu", static_cast<unsigned long>(from));
+        command(0x00FE, nullptr, 0, 500);
+        return;
+    }
+    const bool restarted = command(0x00A3, nullptr, 0, 1000);  // applies (and keeps) the new rate
+    ESP_LOGW(TAG, "radar set from %lu to %lu baud%s; listening at %lu", static_cast<unsigned long>(from),
+             static_cast<unsigned long>(config::RADAR_BAUD), restarted ? " and restarted" : " (no restart ack)",
+             static_cast<unsigned long>(config::RADAR_BAUD));
+    _baud_index    = 0;  // kBauds[0] is config::RADAR_BAUD
+    _have_frame    = false;
+    _search_bytes  = 0;
+    _baud_since_ms = now_ms;  // the search waits 2 s and 200 bytes before trying another rate; a restarting radar sends none
+    uart_set_baudrate(port, config::RADAR_BAUD);
+    uart_flush_input(port);
 }
 
 void RadarBridge::forward(const uint8_t* frame, uint32_t now_ms)

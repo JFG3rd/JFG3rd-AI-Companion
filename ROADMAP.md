@@ -9,7 +9,8 @@ one shared Wi-Fi page (2026-12-01). **Next: M4 slice B, listening.**
 
 **Up next, in order (agreed 2026-12-01):**
 1. Finish M2 on the unit: ruler offsets for the radar, the walk calibration on a line at ~70 cm (where the
-   user sits), the radar back to 256000 baud, then the on-unit checks (sitting still, reflections, two people).
+   user sits), then the on-unit checks (sitting still, reflections, two people). (The radar is back at
+   256000 baud since 2026-12-01: the body switched it.)
 2. Add the hospital network (with its fixed address) on the head's Wi-Fi page before moving back there.
 3. M4 slice B, listening: the body's mic behind the privacy key, speech detection, faster-whisper on the
    Pi 5's CPU (en/de), the Talk key as push-to-talk, transcripts and timing in the log and the panel.
