@@ -427,6 +427,18 @@ matching card (clearing is idempotent).
 {"v":1,"type":"display_clear","seq":53,"t_ms":91000,"request_id":"pi-18"}
 ```
 
+### `caption`
+Pi → body, not acked: a caption under the body figure (switched on and off in the panel, `body captions on|off`).
+- `text` (≤ 200 bytes; longer is refused, the Pi cuts at a word with "..."): empty clears it.
+- `who` (optional): `robot` (what it says, white; default) or `you` (what it heard, blue, shown as "You: ...").
+- `ttl_s` (optional, 1..60, default 8): how long it stays. Hidden under a full-screen card.
+- `style` (optional): `plain` (a dark strip; default) or `comic` (a speech bubble pointing at the robot for
+  `robot`, a pale yellow narration box for `you`). Centred under the figure, as wide as the text needs.
+
+```json
+{"v":1,"type":"caption","seq":63,"t_ms":74000,"text":"It is 4:05 pm.","who":"robot","ttl_s":4,"style":"comic"}
+```
+
 ### `listen_state`
 What the Pi's listening service is doing, for the body's status bar. Sent when it changes and every few
 seconds (so a body that just connected catches up). Not acked.
@@ -498,6 +510,13 @@ offline. While `on` is true the Pi must not use the microphone or the camera (en
 
 ```json
 {"v":1,"type":"privacy","seq":15,"t_ms":17250,"on":true}
+```
+
+The Pi may also send `privacy` to the body (acked) to switch it **on**, for the voice command "privacy on".
+The body refuses `on: false` (`only_on`): only its red key switches privacy off.
+
+```json
+{"v":1,"type":"privacy","seq":62,"t_ms":73000,"request_id":"pi-20","on":true}
 ```
 
 ### `card_action`

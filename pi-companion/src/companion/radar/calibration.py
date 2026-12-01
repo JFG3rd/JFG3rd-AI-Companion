@@ -253,6 +253,20 @@ class WalkResult:
         seen = f"Seen from {_side(self.seen_to_mm)} to {_side(self.seen_from_mm)}"
         return f"{self.cal.describe()}{agree}. {seen}" + "".join(f". {n}" for n in self.notes)
 
+    def spoken(self) -> str:
+        """The result in a sentence to say (the screen has the details)."""
+        aim = self.cal.aim_deg
+        turned = (
+            "straight ahead"
+            if abs(aim) < 1
+            else f"turned {abs(aim):.0f} degrees to the robot's " + ("left" if aim >= 0 else "right")
+        )
+        flipped = " Left and right are flipped." if self.cal.x_sign != 1 else ""
+        agree = ""
+        if len(self.aims) > 1:
+            agree = f" The walks agree within {max(self.aims) - min(self.aims):.0f} degrees."
+        return f"The radar is {turned}.{flipped}{agree}"
+
 
 def _side(x_mm: float) -> str:
     return f"{abs(x_mm) / 10:.0f} cm {'right' if x_mm >= 0 else 'left'}"

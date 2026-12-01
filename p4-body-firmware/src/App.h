@@ -28,6 +28,7 @@
 #include "AudioLink.h"
 #include "BodyView.h"
 #include "CardModel.h"
+#include "CaptionView.h"
 #include "CardView.h"
 #include "MenuView.h"
 #include "OtaView.h"
@@ -135,6 +136,11 @@ private:
     body::BodyLayout _layout;
     BodyView _body_view;
     CardView _card_view;
+    CaptionView _captions;            // under the figure: what the robot says and what it heard
+    proto::CaptionUpdate _caption;    // the latest caption from the Pi
+    uint32_t _caption_until = 0;      // shown until then (0 = none)
+    bool _caption_dirty     = false;
+    bool _caption_visible   = false;
     StatusOverlay _overlay;
     MenuView _menu;      // on the top layer: survives a figure rebuild
     OtaView _ota_view;   // on the top layer, above the menu

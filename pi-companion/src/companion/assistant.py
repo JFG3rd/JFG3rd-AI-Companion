@@ -21,19 +21,21 @@ import signal
 from pathlib import Path
 
 from companion import __version__
+from companion.audio.commands import CommandContext
 from companion.audio.hub import AudioHub
 from companion.audio.listening import ListenService
 from companion.audio.stt import WhisperStt
 from companion.audio.tts import PiperTts
 from companion.audio.voices import VoiceSettings
-from companion.cli import CommandRunner, interactive
+from companion.captions import Captions
+from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
 from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
-from companion.stackchan.protocol import Role
+from companion.stackchan.protocol import MsgType, Role
 from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.websocket import DeviceServer
 from companion.web.server import WebPanel
@@ -82,6 +84,29 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         stop_speaking=runner.stop_speaking,
     )
     runner.listen = listen
+    captions = Captions(server, cfg.resolve("state/display.json"))  # under the body figure
+    runner.captions = captions
+    listen.captions = captions
+
+    async def run_line(line: str) -> str:
+        return await runner.run(parse_command(line))
+
+    async def privacy_on() -> None:
+        await server.request(MsgType.PRIVACY, to=Role.BODY, on=True)
+
+    def body_volume() -> int | None:
+        v = server.body.last_body_state.get("volume")
+        return v if isinstance(v, int) else None
+
+    # Voice commands (stop, privacy on, follow me, louder...; the radar calibration's answers).
+    listen.commands = CommandContext(
+        radar_cal=radar_cal,
+        stop_speaking=runner.stop_speaking,
+        run=run_line,
+        privacy_on=privacy_on,
+        volume=body_volume,
+    )
+    radar_cal.ask = listen.ask_for_commands  # the calibration listens for start / save / again / cancel
     server.on_button = listen.on_button
     server.on_privacy = listen.on_privacy
     listen.start()

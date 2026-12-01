@@ -64,6 +64,14 @@ VIEW_PATH_MAX = 24  # points in radar_view (the protocol's limit)
 _TITLE = "Radar calibration"
 
 
+def _said(mm: float) -> str:
+    """A distance as it is spoken: "70 centimeters", "1 meter", "1.5 meters"."""
+    if mm < 1000:
+        return f"{mm / 10:.0f} centimeters"
+    m = f"{mm / 1000:.1f}".removesuffix(".0")
+    return f"{m} meter" + ("" if m == "1" else "s")
+
+
 def _cm(mm: float) -> str:
     return f"{mm / 1000:.1f} m" if mm >= 1000 else f"{mm / 10:.0f} cm"
 
@@ -123,6 +131,10 @@ class RadarCalRoutine:
         self._lock = asyncio.Lock()
         # Speaks a prompt on the body (set by the assistant); None = silent.
         self.say: Callable[[str], Awaitable[Any]] | None = None
+        # Listens for the answer to a question (voice commands, set by the assistant): called with a
+        # function that says whether the question is still open.
+        self.ask: Callable[[Callable[[], bool]], Any] | None = None
+        self._prompt_no = 0
 
     # ------------------------------------------------------------------ status
     @property
@@ -399,19 +411,19 @@ class RadarCalRoutine:
             run.step = "review"
             run.error = str(exc)
             await self._prompt(
-                f"That didn't work out: {exc}. Try again?",
+                f"That didn't work out: {exc}. Try again? (Say again or cancel.)",
                 [("retry", "Again"), ("cancel", "Cancel")],
-                speak=True,
+                spoken=f"That didn't work out: {exc}. Say again, or cancel.",
             )
             return
         log.info("radar calibration: %s", run.result.describe())
         run.step = "review"
         run.error = None
         await self._prompt(
-            f"Measured: {run.result.describe()}. Save it on the head?",
+            f"Measured: {run.result.describe()}. Save it on the head? (Say save, again or cancel.)",
             [("save", "Save"), ("retry", "Again"), ("cancel", "Cancel")],
+            spoken=f"Done. {run.result.spoken()} Say save to keep it, again to walk once more, or cancel.",
         )
-        await self._speak("Done. The result is on the screen.")
 
     async def _fail(self, error: str) -> None:
         async with self._lock:
@@ -421,7 +433,11 @@ class RadarCalRoutine:
             run.busy = False
             run.step = "review"
             run.error = error
-            await self._prompt(f"{error}.", [("retry", "Again"), ("cancel", "Cancel")], speak=True)
+            await self._prompt(
+                f"{error}. (Say again or cancel.)",
+                [("retry", "Again"), ("cancel", "Cancel")],
+                spoken=f"{error}. Say again, or cancel.",
+            )
 
     async def _save(self) -> str:
         run = self._run
@@ -456,18 +472,28 @@ class RadarCalRoutine:
         await self._prompt(
             f"Put a straight line on the floor {_cm(run.distance_mm)} in front of the robot's face, "
             f"parallel to it, about {_cm(side_mm(run.distance_mm))} to each side. Only you in front of the "
-            "robot: the plot shows what the radar sees. Tap Start, then go to the end of the line on your "
-            "left.",
+            "robot: the plot shows what the radar sees. Tap Start or say start, then go to the end of the "
+            "line on your left.",
             [("go", "Start"), ("cancel", "Cancel")],
+            spoken=f"Radar calibration. Put a straight line on the floor {_said(run.distance_mm)} in front "
+            "of me. "
+            "Say start when you are ready, or cancel.",
         )
 
-    async def _prompt(self, text: str, actions: list[tuple[str, str]], speak: bool = False) -> None:
+    async def _prompt(
+        self, text: str, actions: list[tuple[str, str]], speak: bool = False, spoken: str | None = None
+    ) -> None:
         run = self._run
         assert run is not None
         run.text = text
         run.actions = actions
-        if speak:
-            await self._speak(text)
+        self._prompt_no += 1
+        if speak or spoken:
+            await self._speak(spoken or text)
+        if self.ask is not None and any(a != "cancel" for a, _ in actions):
+            # A question: listen for the answer (start, save, again, cancel) while it is open.
+            no = self._prompt_no
+            self.ask(lambda: self._prompt_no == no and self.active and bool(run.actions))
         if self._server.session(Role.BODY) is None:
             return
         step = {"walk1": " - walk 1/2", "walk2": " - walk 2/2"}.get(run.step, "")

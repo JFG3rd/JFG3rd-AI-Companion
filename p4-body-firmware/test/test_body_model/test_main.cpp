@@ -200,6 +200,11 @@ static void check_layout_sane(int32_t w, int32_t h)
     // Status bar along the bottom; everything else above it.
     TEST_ASSERT_EQUAL(h - kStatusBarHeight, l.status.y);
     TEST_ASSERT_EQUAL(h, l.status.bottom());
+    // Captions: under the figure, above the status bar, never into the card beside it.
+    TEST_ASSERT_TRUE(l.caption.w > 200 && l.caption.h == kCaptionMaxH);
+    TEST_ASSERT_TRUE(l.caption.x >= 0 && l.caption.bottom() <= l.status.y);
+    TEST_ASSERT_TRUE(l.caption.right() <= l.body_area.right());
+    TEST_ASSERT_TRUE(l.caption.y >= l.torso.bottom() - kCaptionMaxH);
     TEST_ASSERT_TRUE(l.torso.x >= 0 && l.torso.right() <= w && l.torso.bottom() <= l.status.y);
     TEST_ASSERT_TRUE(l.card.x >= 0 && l.card.right() <= w && l.card.y >= 0 && l.card.bottom() <= l.status.y);
     TEST_ASSERT_TRUE(l.card_full.bottom() <= l.status.y);

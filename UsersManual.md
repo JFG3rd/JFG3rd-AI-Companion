@@ -523,7 +523,33 @@ it shows its thinking face with a small head tilt; then it goes back to its mood
 
 **Interrupt it:** tap the head or the Talk key while it speaks: it stops at once and listens.
 
+**Captions:** tick *Captions under the body* on the panel's *Body display* card (`body captions on|off`) and
+the body shows what the robot says and what it heard ("You: ...") centred under the figure, up to four lines,
+for as long as it takes to say. *Style* (`body captions style comic|plain`): **Comic** (the default) puts what
+it says in a white speech bubble with a tail up to the robot, and what it heard in a pale yellow box; **Plain**
+is a dark strip (white text, blue for what it heard). They hide under a full-screen card.
+
 `listen record [S]` records S seconds into `state/recordings/` and shows the level (to check the microphone).
+
+## Voice Commands
+
+Short phrases that make the robot do something, in English or German, whenever it listens (a Talk tap, the
+wake phrase, or always). The whole sentence must be the command ("Hey Robot, stop" counts; "don't stop the
+music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
+
+| Say | It does |
+|---|---|
+| stop · be quiet · stopp · sei still | stops talking |
+| privacy on · stop listening · Privatsphäre an | switches privacy on (only the red key switches it off) |
+| follow me · look at me · folge mir · schau mich an | follows you with the head |
+| stop following · nicht folgen | stops following |
+| louder · quieter · lauter · leiser | the speaker's volume up or down by 15 % |
+| calibrate the radar [at 70 centimeters] · Radar kalibrieren | starts the radar calibration (1 m if no distance) |
+| what can you do · help · was kannst du | lists the commands |
+
+During the radar calibration it also listens by itself after each question: **start** (or ready, go, los),
+**save**, **again** (nochmal) and **cancel** (abbrechen); it says the result aloud. A tap on the screen
+still works.
 
 ## Calibrating the Radar
 

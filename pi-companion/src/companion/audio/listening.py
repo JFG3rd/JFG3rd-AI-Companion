@@ -31,6 +31,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
+from companion.audio.commands import CommandContext, match_command, run_command
 from companion.audio.hub import AudioHub
 from companion.audio.listen import MicRecorder
 from companion.audio.replies import REPLY_MODES, reply_for
@@ -145,6 +146,10 @@ class ListenService:
         self.say = say
         self.stop_speaking = stop_speaking  # a Talk tap while it speaks stops the speech and listens
         self.reply = "canned"  # what it says to what it heard: off | echo | canned (replies.py)
+        self.commands: CommandContext | None = None  # voice commands (commands.py); set by the companion
+        self.captions: Any = (
+            None  # Captions (captions.py): what it heard, under the body; set by the companion
+        )
         self.mode = "tap"
         self.wake_model = "hey_jarvis_v0.1"  # a stand-in until "hey robot" is trained
         self.state = "idle"  # idle | waiting (for the wake phrase or a sentence) | listening | thinking
@@ -161,6 +166,7 @@ class ListenService:
         self._stopping: asyncio.Task[None] | None = None
         self._announce_task: asyncio.Task[None] | None = None
         self._once_started = 0.0
+        self._ask_task: asyncio.Task[None] | None = None  # listening for a question's answer
         self._train_proc: asyncio.subprocess.Process | None = None
         self._train_phrase: str | None = None
         self.last_error: str | None = None
@@ -523,6 +529,9 @@ class ListenService:
         if not t.text:
             await self._clear_card()
             return t
+        if self.captions is not None:
+            with contextlib.suppress(Exception):
+                await self.captions.you(t.text)
         self.history.append(
             {
                 "when": time.strftime("%H:%M:%S"),
@@ -571,11 +580,73 @@ class ListenService:
                 await self.say("Yes?")
         await self._respond(await self._hear(wait_s=6.0, show_listening=True))
 
+    async def _command(self, text: str, lang: str) -> bool:
+        """A voice command: done (and its answer spoken). False if the text is no command now."""
+        m = match_command(text) if self.commands is not None else None
+        if m is None or self.commands is None:
+            return False
+        said = await run_command(m, lang, self.commands)
+        if said is None:
+            return False
+        if self.history and self.history[-1]["text"] == text:
+            self.history[-1]["reply"] = f"[{m.intent}] {said}".strip()
+        if said and self.say is not None:
+            with contextlib.suppress(Exception):
+                await self.say(said, lang)
+        return True
+
+    async def listen_for_commands(self, still_wanted: Callable[[], bool], timeout_s: float = 120.0) -> None:
+        """Listen for commands only while ``still_wanted()`` (a question of the radar calibration):
+        nothing else is answered, and the mode's loop pauses meanwhile."""
+        paused = self._loop_task is not None and not self._loop_task.done()
+        await self._stop_loop()
+        deadline = time.monotonic() + timeout_s
+        try:
+            while still_wanted() and not self._server.body.privacy:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                hearing = asyncio.ensure_future(self._hear(wait_s=min(left, 30.0), show_listening=False))
+                while not hearing.done():  # the question may be answered on the screen meanwhile
+                    await asyncio.wait({hearing}, timeout=0.5)
+                    if not still_wanted() and not hearing.done():
+                        hearing.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await hearing
+                        return
+                t = hearing.result()
+                if t is not None and t.text and still_wanted():
+                    await self._command(t.text, "de" if t.language == "de" else "en")
+        except NotConnectedError as exc:
+            self.last_error = str(exc)
+        finally:
+            if paused:
+                self.start()
+
+    def ask_for_commands(self, still_wanted: Callable[[], bool]) -> None:
+        """Start listen_for_commands in the background (the previous question's listening ends)."""
+        loop = asyncio.get_running_loop()
+        old = self._ask_task
+
+        async def run() -> None:
+            if old is not None and not old.done():
+                old.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await old
+            if self._once_task is not None and not self._once_task.done():
+                with contextlib.suppress(Exception):
+                    await self._once_task  # a Talk tap is listening: let it finish first
+            await self.listen_for_commands(still_wanted)
+
+        self._ask_task = loop.create_task(run())
+
     async def _respond(self, t: Transcript | None, lang: str | None = None) -> None:
-        """Say something to what was heard (the reply mode), and note it in the history."""
+        """Say something to what was heard (a voice command, else the reply mode); note it in the history."""
         if t is None or not t.text:
             return
         lang = "de" if (lang or t.language) == "de" else "en"
+        if await self._command(t.text, lang):
+            return
         reply = reply_for(t.text, lang, self.reply)
         if reply is None or self.say is None:
             return

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:caption",
+  "title": "caption (Pi -> body)",
+  "description": "A caption under the body figure: what the robot is saying, or what it heard. Shown for ttl_s, hidden under a full-screen card; an empty text clears it. Not acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "text"
+  ],
+  "properties": {
+    "type": {
+      "const": "caption"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "UTF-8, at most 200 bytes; empty clears the caption"
+    },
+    "who": {
+      "enum": [
+        "robot",
+        "you"
+      ],
+      "description": "robot: what it says (white); you: what it heard (blue, with \"You:\"). Default robot"
+    },
+    "ttl_s": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 60,
+      "description": "seconds to show it (default 8)"
+    },
+    "style": {
+      "enum": [
+        "plain",
+        "comic"
+      ],
+      "description": "plain: a dark strip (default); comic: a speech bubble pointing at the robot (robot) or a narration box (you)"
+    }
+  }
+}

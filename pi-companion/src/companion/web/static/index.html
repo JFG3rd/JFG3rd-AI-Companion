@@ -135,6 +135,13 @@
     <div class="row">
       <textarea id="cardText" rows="3" maxlength="480" placeholder="Card text (up to 480 bytes). Long texts go full screen."></textarea>
     </div>
+    <div class="row">
+      <label><input type="checkbox" id="captions"> Captions under the body <small>(what the robot says, and what
+        it heard)</small></label>
+      <label>Style <select id="captionStyle">
+        <option value="comic">Comic (speech bubble)</option><option value="plain">Plain (dark strip)</option>
+      </select></label>
+    </div>
     <div class="buttons">
       <button id="cardShow">Show card</button>
       <button data-cmd="body clear">Clear card</button>

@@ -21,7 +21,8 @@ constexpr TypeEntry kInboundTypes[] = {
     {"gesture", InType::Gesture},    {"face_style", InType::FaceStyle}, {"body_style", InType::BodyStyle},
     {"radar_cal", InType::RadarCal}, {"track", InType::Track},       {"mouth", InType::Mouth},
     {"radar_view", InType::RadarView}, {"listen_state", InType::ListenState},
-    {"top_touch", InType::TopTouch},
+    {"top_touch", InType::TopTouch}, {"privacy", InType::Privacy},
+    {"caption", InType::Caption},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},
 };
@@ -163,6 +164,10 @@ const char* toString(InType t)
             return "listen_state";
         case InType::TopTouch:
             return "top_touch";
+        case InType::Privacy:
+            return "privacy";
+        case InType::Caption:
+            return "caption";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -700,6 +705,54 @@ bool parseTopTouch(const char* json, size_t len, int& sensitivity)
     const int s = v.as<int>();
     if (s < kTopTouchMin || s > kTopTouchMax) return false;
     sensitivity = s;
+    return true;
+}
+
+bool parsePrivacyRequest(const char* json, size_t len)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst on = doc["on"];
+    return on.is<bool>() && on.as<bool>();
+}
+
+bool parseCaption(const char* json, size_t len, CaptionUpdate& out)
+{
+    out = CaptionUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst text = doc["text"];
+    if (!text.is<const char*>()) return false;
+    const char* t = text.as<const char*>();
+    if (std::strlen(t) >= kCaptionLen) return false;
+    JsonVariantConst who = doc["who"];
+    if (!who.isNull()) {
+        if (!who.is<const char*>()) return false;
+        if (std::strcmp(who.as<const char*>(), "you") == 0) {
+            out.you = true;
+        } else if (std::strcmp(who.as<const char*>(), "robot") != 0) {
+            return false;
+        }
+    }
+    JsonVariantConst ttl = doc["ttl_s"];
+    if (!ttl.isNull()) {
+        if (!ttl.is<int>() || ttl.as<int>() < 1 || ttl.as<int>() > 60) return false;
+        out.ttl_s = static_cast<uint16_t>(ttl.as<int>());
+    }
+    JsonVariantConst style = doc["style"];
+    if (!style.isNull()) {
+        if (!style.is<const char*>()) return false;
+        if (std::strcmp(style.as<const char*>(), "comic") == 0) {
+            out.comic = true;
+        } else if (std::strcmp(style.as<const char*>(), "plain") != 0) {
+            return false;
+        }
+    }
+    std::strncpy(out.text, t, kCaptionLen - 1);
     return true;
 }
 

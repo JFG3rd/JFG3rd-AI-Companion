@@ -97,6 +97,8 @@ function showState(s) {
   showAttention(h.attention, s.connected && s.connected.head);
   showVoice(s.voice || {});
   showListening(s.listen);
+  if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
+  if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
 
 let voiceState = null;
@@ -224,6 +226,8 @@ function setupVoice() {
   $("sayText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } };
   $("volume").oninput = (e) => ($("volumeOut").textContent = e.target.value);
   $("volume").onchange = (e) => send(`volume ${e.target.value}`);
+  $("captions").onchange = (e) => send(`body captions ${e.target.checked ? "on" : "off"}`);
+  $("captionStyle").onchange = (e) => { send(`body captions style ${e.target.value}`); e.target.blur(); };
   $("topTouch").oninput = (e) => ($("topTouchOut").textContent = e.target.value);
   $("topTouch").onchange = (e) => { send(`listen touch ${e.target.value}`); e.target.blur(); };
   $("wakeUse").onclick = () => { if ($("wakeSel").value) send(`listen phrase ${$("wakeSel").value}`); };

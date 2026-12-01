@@ -8,6 +8,7 @@ idf_component_register(
         "PiLink.cpp"
         "BodyView.cpp"
         "CardView.cpp"
+        "CaptionView.cpp"
         "StatusOverlay.cpp"
         "RadarBridge.cpp"
         "AudioLink.cpp"

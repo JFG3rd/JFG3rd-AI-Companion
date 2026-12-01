@@ -25,6 +25,8 @@ face reset          the default face look
 body show TEXT...   show a text card on the body display
 body clear          remove the card, back to the body
 body status         body display details (screen, card, privacy, speaker, keys)
+body captions on|off  captions under the body: what the robot says and what it heard;
+                    body captions style plain|comic (a dark strip, or a speech bubble)
 body figure NAME    neutral masculine feminine robot modern   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
@@ -80,6 +82,7 @@ from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
 from companion.audio.voices import BY_ID as VOICE_BY_ID
 from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, VoiceChoice
 from companion.audio.voices import find as find_voice
+from companion.captions import Captions
 from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
@@ -124,6 +127,7 @@ _BODY_SUBCOMMANDS = (
     "bottom",
     "look",
     "scale",
+    "captions",
 )
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
@@ -386,6 +390,13 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if raw_args[1:] != ["reset"]:
             raise CommandError("body look: expected 'reset'")
         return Command("body", ("look", "reset"))
+    if sub == "captions":
+        args = [a.lower() for a in raw_args[1:]]
+        if args in (["on"], ["off"]):
+            return Command("body", ("captions", args[0]))
+        if len(args) == 2 and args[0] == "style" and args[1] in ("plain", "comic"):
+            return Command("body", ("captions", "style", args[1]))
+        raise CommandError("body captions on|off, body captions style plain|comic")
     if sub == "rotate":
         if len(raw_args) != 2 or raw_args[1] not in {str(r) for r in _ROTATIONS}:
             raise CommandError("body rotate: one of 0 90 180 270 (0/180 landscape, 90/270 portrait)")
@@ -456,6 +467,7 @@ class CommandRunner:
         self._recordings_dir = recordings_dir or Path("state/recordings")
         self.stt = stt or WhisperStt(Path("state/stt"))
         self.listen: ListenService | None = None  # set by the assistant
+        self.captions: Captions | None = None  # captions under the body figure; set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -757,6 +769,8 @@ class CommandRunner:
                             log.info("say: first audio after %.0f ms", (time.monotonic() - started) * 1000)
                         yield pcm
 
+                if self.captions is not None:
+                    await self.captions.robot(text)
                 # The head's mouth moves with the speech (when the head is there).
                 mouth = MouthTrack(self._send_mouth) if self._server.session(Role.HEAD) else None
                 try:
@@ -764,6 +778,9 @@ class CommandRunner:
                 except BaseException:
                     if mouth:
                         await mouth.stop()
+                    if self.captions is not None:
+                        with contextlib.suppress(Exception):
+                            await self.captions.clear()
                     raise
                 if mouth:
                     await mouth.finish()
@@ -869,6 +886,12 @@ class CommandRunner:
                 return _ack_text(await server.request(MsgType.DISPLAY_CLEAR, to=Role.BODY), "card cleared")
             case "status":
                 return _block("body", server.body.snapshot())
+            case "captions":
+                if self.captions is None:
+                    return "captions are not available"
+                if args[1] == "style":
+                    return await self.captions.set_style(str(args[2]))
+                return await self.captions.set(args[1] == "on")
             case "rotate":
                 return await self._body_rotate(int(args[1]))
             case "figure" | "outfit" | "top" | "bottom" | "scale":

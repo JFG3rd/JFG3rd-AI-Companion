@@ -52,6 +52,8 @@ enum class InType : uint8_t {
     RadarView,     // body: marks on the live radar plot of a "radar" card; read with parseRadarView()
     ListenState,   // body (head later): what the listening is doing; read with parseListenState()
     TopTouch,      // head: the touch sensor on top's sensitivity; read with parseTopTouch()
+    Privacy,       // body: the Pi asks for privacy on (a voice command); read with parsePrivacyRequest()
+    Caption,       // body: a caption under the figure; read with parseCaption()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -246,6 +248,21 @@ bool parseListenState(const char* json, size_t len, ListenStateUpdate& out);
 constexpr int kTopTouchMin = 1;
 constexpr int kTopTouchMax = 16;
 bool parseTopTouch(const char* json, size_t len, int& sensitivity);
+
+// privacy (Pi -> body): the Pi may switch privacy ON (a voice command), never off: that stays the
+// body's red key. True only for {"on": true}.
+bool parsePrivacyRequest(const char* json, size_t len);
+
+// caption (Pi -> body): what the robot says, or what it heard ("you"), under the body figure.
+// At most 200 bytes (longer is refused, never cut); empty clears; ttl_s 1..60 (default 8).
+constexpr size_t kCaptionLen = 201;
+struct CaptionUpdate {
+    char text[kCaptionLen] = "";
+    bool you               = false;
+    bool comic             = false;  // style "comic": a speech bubble (robot) or a narration box (you)
+    uint16_t ttl_s         = 8;
+};
+bool parseCaption(const char* json, size_t len, CaptionUpdate& out);
 
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);

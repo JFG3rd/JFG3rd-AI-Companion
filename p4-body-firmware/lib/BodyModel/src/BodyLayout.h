@@ -59,7 +59,10 @@ struct BodyLayout {
     int32_t heart_radius = 0;  // at rest (heart_scale 1)
     Rect card;             // beside (landscape) or below (portrait) the body
     Rect card_full;        // everything above the status bar: long texts, body hidden
+    Rect caption;          // captions: the most room they may take, bottom-aligned above the status bar
 };
+
+constexpr int32_t kCaptionMaxH = 4 * 29 + 16;  // four lines of the 24 px font plus padding
 
 // figure_scale (0.5..1.2) sizes the figure around its neck, which stays put
 // under the real head; the card and the status bar don't change.

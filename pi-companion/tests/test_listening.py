@@ -229,3 +229,45 @@ async def test_it_replies_and_a_tap_while_speaking_interrupts(server, tmp_path) 
 
 def test_reply_parsing() -> None:
     assert parse_command("listen reply echo").args == ("reply", "echo")
+
+
+async def test_a_command_is_done_instead_of_a_reply(server, tmp_path) -> None:
+    from companion.audio.commands import CommandContext
+    from companion.audio.stt import Transcript
+
+    said: list[str] = []
+    lines: list[str] = []
+
+    async def say(text: str, lang: str = "en") -> None:
+        said.append(text)
+
+    async def run(line: str) -> str:
+        lines.append(line)
+        return "ok"
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake", say=say)
+    svc.commands = CommandContext(run=run)
+    svc.history.append({"when": "x", "text": "Folge mir!", "language": "de"})
+    await svc._respond(Transcript("Folge mir!", "de", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert lines == ["track on", "auto"] and said == ["Ich folge dir."]
+    assert svc.history[-1]["reply"] == "[follow_on] Ich folge dir."
+    await svc._respond(Transcript("Start.", "en", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert said[-1] == "You said: Start."  # nothing to start: an ordinary sentence
+
+
+async def test_captions_follow_the_switch(server, tmp_path) -> None:
+    from companion.captions import Captions
+    from companion.stackchan.protocol import caption_fields
+
+    cap = Captions(server, tmp_path / "display.json")
+    assert cap.on is False
+    assert "captions on" in await cap.set(True)
+    assert Captions(server, tmp_path / "display.json").on is True  # saved
+    long = caption_fields("word " * 80, "you", 99)
+    assert len(long["text"].encode()) <= 200 and long["text"].endswith("...") and long["ttl_s"] == 60
+    assert caption_fields("Grüße", "robot")["text"] == "Grüße"
+    assert parse_command("body captions on").args == ("captions", "on")
+    assert parse_command("body captions style comic").args == ("captions", "style", "comic")
+    assert cap.style == "comic" and "plain" in await cap.set_style("plain")
+    assert Captions(server, tmp_path / "display.json").style == "plain"
+    assert caption_fields("Hi", "you", 3, "comic")["style"] == "comic"

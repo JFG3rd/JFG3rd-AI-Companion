@@ -6,6 +6,7 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "Protocol.h"
 
@@ -433,6 +434,46 @@ void test_parse_top_touch()
     for (const char* bad : {R"({"type":"top_touch","sensitivity":0})", R"({"type":"top_touch","sensitivity":17})",
                             R"({"type":"top_touch"})"}) {
         TEST_ASSERT_FALSE(parseTopTouch(bad, std::strlen(bad), sens));
+    }
+}
+
+void test_parse_privacy_request()
+{
+    const char* on = R"({"v":1,"type":"privacy","request_id":"pi-4","on":true})";
+    TEST_ASSERT_TRUE(parsePrivacyRequest(on, std::strlen(on)));
+    Inbound in;
+    parseStr(on, in);
+    TEST_ASSERT_EQUAL(InType::Privacy, in.type);
+    for (const char* bad : {R"({"type":"privacy","on":false})", R"({"type":"privacy"})",
+                            R"({"type":"privacy","on":1})"}) {
+        TEST_ASSERT_FALSE(parsePrivacyRequest(bad, std::strlen(bad)));  // the Pi can't switch it off
+    }
+}
+
+void test_parse_caption()
+{
+    CaptionUpdate c;
+    const char* msg = R"({"v":1,"type":"caption","text":"Grüße","who":"you","ttl_s":6})";
+    TEST_ASSERT_TRUE(parseCaption(msg, std::strlen(msg), c));
+    TEST_ASSERT_EQUAL_STRING("Grüße", c.text);
+    TEST_ASSERT_TRUE(c.you);
+    TEST_ASSERT_EQUAL_UINT16(6, c.ttl_s);
+    TEST_ASSERT_FALSE(c.comic);
+    const char* comic = R"({"type":"caption","text":"Hi","style":"comic"})";
+    TEST_ASSERT_TRUE(parseCaption(comic, std::strlen(comic), c));
+    TEST_ASSERT_TRUE(c.comic);
+    const char* clear = R"({"type":"caption","text":""})";
+    TEST_ASSERT_TRUE(parseCaption(clear, std::strlen(clear), c));
+    TEST_ASSERT_FALSE(c.you);
+    TEST_ASSERT_EQUAL_UINT16(8, c.ttl_s);
+    Inbound in;
+    parseStr(msg, in);
+    TEST_ASSERT_EQUAL(InType::Caption, in.type);
+    std::string longText = R"({"type":"caption","text":")" + std::string(201, 'a') + R"("})";
+    for (const char* bad : {R"({"type":"caption"})", R"({"type":"caption","text":"x","who":"cat"})",
+                            R"({"type":"caption","text":"x","ttl_s":0})",
+                            R"({"type":"caption","text":"x","style":"neon"})", longText.c_str()}) {
+        TEST_ASSERT_FALSE(parseCaption(bad, std::strlen(bad), c));
     }
 }
 
@@ -888,6 +929,8 @@ int main(int, char**)
     RUN_TEST(test_parse_radar_view);
     RUN_TEST(test_parse_listen_state);
     RUN_TEST(test_parse_top_touch);
+    RUN_TEST(test_parse_privacy_request);
+    RUN_TEST(test_parse_caption);
     RUN_TEST(test_parse_display_card_refusals);
     RUN_TEST(test_parse_display_card_length_limits);
     RUN_TEST(test_encode_hello_role);

@@ -66,6 +66,7 @@ class MsgType(StrEnum):
     RADAR_VIEW = "radar_view"  # marks on the live radar plot beside a "radar" card
     LISTEN_STATE = "listen_state"  # what the listening is doing, for the body's status bar
     TOP_TOUCH = "top_touch"  # the sensitivity of the touch sensor on top of the head (1..16)
+    CAPTION = "caption"  # captions under the body figure: what the robot says and what it heard
     # Pi -> every embodiment device (broadcast)
     EMOTION = "emotion"
     GESTURE = "gesture"
@@ -265,6 +266,26 @@ def _check_bytes(value: str, limit: int, name: str) -> str:
     if len(value.encode("utf-8")) > limit:
         raise ValueError(f"{name} is longer than {limit} bytes (UTF-8)")
     return value
+
+
+CAPTION_MAX_BYTES = 200
+CAPTION_TTL_MAX_S = 60
+
+
+CAPTION_STYLES = ("plain", "comic")
+
+
+def caption_fields(text: str, who: str = "robot", ttl_s: int = 8, style: str = "plain") -> dict[str, Any]:
+    """A caption under the body figure; "" clears it. A longer text is cut at a word with "..."."""
+    if who not in ("robot", "you"):
+        raise ValueError("who must be robot or you")
+    if style not in CAPTION_STYLES:
+        raise ValueError(f"style must be one of {', '.join(CAPTION_STYLES)}")
+    text = " ".join(text.split())
+    if len(text.encode()) > CAPTION_MAX_BYTES:
+        cut = text.encode()[: CAPTION_MAX_BYTES - 3].decode(errors="ignore")
+        text = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "..."
+    return {"text": text, "who": who, "ttl_s": max(1, min(CAPTION_TTL_MAX_S, int(ttl_s))), "style": style}
 
 
 def display_text_fields(

@@ -97,6 +97,7 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
     if (l.portrait) {
         l.body_area = {0, 0, width, area_h};
         l.card      = {margin, area_h + 8, width - 2 * margin, usable - area_h - 8 - margin};
+        l.caption   = {margin, area_h - kCaptionMaxH, width - 2 * margin, kCaptionMaxH};  // under the figure
     } else {
         // The card starts clear of the right hand in any resting pose (arm up
         // to ~40 degrees); a raised arm may pass under a shown card.
@@ -104,6 +105,7 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
         const int32_t card_x     = l.shoulder_right.x + rest_reach + l.arm_width / 2 + margin;
         l.body_area = {0, 0, card_x, usable};
         l.card      = {card_x, margin, width - card_x - margin, usable - 2 * margin};
+        l.caption   = {margin / 2, usable - 6 - kCaptionMaxH, card_x - margin, kCaptionMaxH};  // the figure's column
     }
     return l;
 }

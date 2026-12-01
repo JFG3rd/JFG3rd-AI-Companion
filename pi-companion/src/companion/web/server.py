@@ -193,6 +193,8 @@ class WebPanel:
             },
             "radar_cal": self._runner.radar_cal.status(),
             "listen": self._runner.listen.status() if self._runner.listen else None,
+            "captions": bool(self._runner.captions and self._runner.captions.on),
+            "caption_style": self._runner.captions.style if self._runner.captions else None,
             "voice": self._voice(),
             "body": {**body.snapshot(), "detail": body.last_body_state},
             "connected": {role.value: self._devices.session(role) is not None for role in Role},

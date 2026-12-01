@@ -281,6 +281,9 @@ void App::buildUi()
     _card_plot.setHidden(true);
     _marks_dirty = true;  // a rebuilt plot gets its marks back
     _overlay.create(screen, _layout);
+    _captions.create(screen, _layout);
+    _caption_visible = false;
+    _caption_dirty   = true;  // a caption that was up before the rebuild comes back
     _body_view.update(_model.pose());
     _card_dirty = true;  // show a card that was up before the rebuild
 
@@ -675,6 +678,25 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             }
             break;
 
+        case InType::Caption: {  // under the figure; not acked
+            proto::CaptionUpdate c;
+            if (proto::parseCaption(_rx, len, c)) {
+                _caption       = c;
+                _caption_until = c.text[0] ? (now ? now : 1) + c.ttl_s * 1000u : 0;
+                _caption_dirty = true;
+            }
+            break;
+        }
+
+        case InType::Privacy:  // a voice command: the Pi may switch privacy on, never off
+            if (!proto::parsePrivacyRequest(_rx, len)) {
+                sendAck(in, false, "only_on", now);
+                break;
+            }
+            setPrivacy(true, now);
+            sendAck(in, true, nullptr, now);
+            break;
+
         case InType::Look:
         case InType::Head:
         case InType::Auto:
@@ -1052,6 +1074,16 @@ void App::render(uint32_t now)
         _marks_dirty = false;
         _card_plot.setMarks(_radar_marks);
     }
+    // Captions: until their time is up; hidden under a full-screen card (the body is hidden then).
+    const bool caption_on = _caption_until != 0 && static_cast<int32_t>(_caption_until - now) > 0 &&
+                            !(_card.visible() && _card_full);
+    if (caption_on && (_caption_dirty || !_caption_visible)) {
+        _captions.show(_caption.text, _caption.you, _caption.comic);
+    } else if (!caption_on && _caption_visible) {
+        _captions.hide();
+    }
+    _caption_visible = caption_on;
+    _caption_dirty   = false;
     if (status_due) {
         StatusInfo s;
         // The Pi says what its listening does every few seconds; quiet for 15 s = not known.
