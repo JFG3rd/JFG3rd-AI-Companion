@@ -129,8 +129,8 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_t* cal = plain(controls);
     lv_obj_set_size(cal, LV_PCT(100), 56);
     row(cal, 12);
-    _cal_100 = button(cal, "Calibrate radar at 1 m", (right_w - 12) / 2, 52);
-    _cal_150 = button(cal, "at 1.5 m", (right_w - 12) / 2, 52);
+    _cal_near = button(cal, "Calibrate radar at 70 cm", (right_w - 12) / 2, 52);  // where the user sits
+    _cal_far  = button(cal, "at 1 m", (right_w - 12) / 2, 52);
 
     lv_obj_set_hidden(_root, true);
 }
@@ -240,8 +240,8 @@ void MenuView::update(const MenuInfo& m)
     if (lv_obj_has_state(_privacy, LV_STATE_CHECKED) != m.privacy) {
         lv_obj_set_state(_privacy, LV_STATE_CHECKED, m.privacy);
     }
-    lv_obj_set_state(_cal_100, LV_STATE_DISABLED, !m.session);
-    lv_obj_set_state(_cal_150, LV_STATE_DISABLED, !m.session);
+    lv_obj_set_state(_cal_near, LV_STATE_DISABLED, !m.session);
+    lv_obj_set_state(_cal_far, LV_STATE_DISABLED, !m.session);
     _plot.setTargets(m.frame, m.radar_live);
 }
 
@@ -271,9 +271,9 @@ void MenuView::onEvent(lv_event_t* e)
         c.muted = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_privacy) {
         c.privacy = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
-    } else if (t == self->_cal_100) {
+    } else if (t == self->_cal_near) {
+        c.calibrate_cm = 70;
+    } else if (t == self->_cal_far) {
         c.calibrate_cm = 100;
-    } else if (t == self->_cal_150) {
-        c.calibrate_cm = 150;
     }
 }

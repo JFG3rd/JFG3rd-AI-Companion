@@ -54,6 +54,7 @@ POLL_S = 0.05
 START_DELAY_S = 3.0  # after Start: time to leave the screen before the robot looks for you
 STILL_S = 1.5  # standing still this long: at the start, and at the end of a walk
 STILL_MM = 150  # "still": every position of the last STILL_S within this of the latest
+START_OFF_CENTRE_MM = 250  # the start of the first walk is at least this far to the side (raw x)
 FIND_TIMEOUT_S = 60.0  # waiting for the person at the start of the line
 WALK_TIMEOUT_S = 30.0  # one walk
 LOST_S = 3.0  # not seen this long during a walk: the walk ends there
@@ -63,8 +64,13 @@ VIEW_PATH_MAX = 24  # points in radar_view (the protocol's limit)
 _TITLE = "Radar calibration"
 
 
-def _metres(mm: float) -> str:
-    return f"{mm / 1000:.1f} m"
+def _cm(mm: float) -> str:
+    return f"{mm / 1000:.1f} m" if mm >= 1000 else f"{mm / 10:.0f} cm"
+
+
+def side_mm(distance_mm: float) -> float:
+    """How far the line reaches to each side: as far as it is away (45°, inside the ±60° view), max 1 m."""
+    return min(1000.0, max(500.0, round(distance_mm / 100) * 100))
 
 
 def _thin(points: list[XY], n: int) -> list[XY]:
@@ -319,11 +325,14 @@ class RadarCalRoutine:
                 yield time.monotonic(), [tuple(map(float, t.raw)) for t in radar.latest.list]
 
     def _plausible(self, p: XY) -> bool:
-        """Where the start of the line can be: not at the robot's screen, not across the room."""
+        """Where the start of the line can be: not at the robot's screen, not across the room, and
+        clearly to one side. Left and right come from the direction of the first walk, so a pause in
+        the middle must not count as its start (it did on the unit, 2026-12-01, and flipped the sign)."""
         run = self._run
         assert run is not None
         reach = math.hypot(run.distance_mm, 1500) + 500
-        return 0.6 * run.distance_mm <= math.hypot(*p) <= reach
+        off_centre = abs(p[0]) >= max(START_OFF_CENTRE_MM, 0.35 * run.distance_mm)
+        return 0.6 * run.distance_mm <= math.hypot(*p) <= reach and off_centre
 
     async def _find_still(self) -> XY | None:
         """Wait until one person stands still where the line can be; their position, or None (timeout)."""
@@ -445,9 +454,10 @@ class RadarCalRoutine:
         run.step = "ready"
         run.busy = False
         await self._prompt(
-            f"Put a straight line on the floor {_metres(run.distance_mm)} in front of the robot's face, "
-            "parallel to it, about 1 m to each side. Only you in front of the robot: the plot shows what "
-            "the radar sees. Tap Start, then go to the end of the line on your left.",
+            f"Put a straight line on the floor {_cm(run.distance_mm)} in front of the robot's face, "
+            f"parallel to it, about {_cm(side_mm(run.distance_mm))} to each side. Only you in front of the "
+            "robot: the plot shows what the radar sees. Tap Start, then go to the end of the line on your "
+            "left.",
             [("go", "Start"), ("cancel", "Cancel")],
         )
 

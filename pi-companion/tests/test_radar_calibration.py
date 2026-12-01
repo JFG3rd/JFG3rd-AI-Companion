@@ -98,6 +98,19 @@ def test_solve_walk_recovers_sign_and_aim_and_keeps_the_typed_values() -> None:
     assert "walks agree" in result.describe()
 
 
+def test_solve_walk_accepts_a_drifting_walk_and_says_so() -> None:
+    # The second walk drifts 10 cm nearer over its length (as on the unit, 2026-12-01: 12° apart).
+    drifting = RadarCal(x_sign=-1, aim_deg=8.0 - 11.0)
+    walks = [
+        (fit_line(walk(MOUNTING, 1000, False)), False),
+        (fit_line(walk(drifting, 1000, True, seed=3)), True),
+    ]
+    result = solve_walk(walks, 1000, RadarCal())
+    assert result.cal.x_sign == -1
+    assert 8.0 - 11.0 < result.cal.aim_deg < 8.0  # one line through both: between the two
+    assert any("differed by" in n for n in result.notes)
+
+
 def test_solve_walk_notes_a_wrong_offset() -> None:
     walks = [(fit_line(walk(MOUNTING, 1000, False)), False)]
     result = solve_walk(walks, 1000, RadarCal(offset_y_mm=-500))  # the radar typed in 47 cm too far back
@@ -105,7 +118,7 @@ def test_solve_walk_notes_a_wrong_offset() -> None:
 
 
 def test_solve_walk_refuses_disagreeing_walks() -> None:
-    other = RadarCal(x_sign=-1, aim_deg=-6.0)
+    other = RadarCal(x_sign=-1, aim_deg=-12.0)  # 20° from the first: too far apart
     walks = [(fit_line(walk(MOUNTING, 1000, False)), False), (fit_line(walk(other, 1000, True)), True)]
     with pytest.raises(CalibrationError, match="apart"):
         solve_walk(walks, 1000, RadarCal())

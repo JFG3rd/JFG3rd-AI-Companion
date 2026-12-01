@@ -40,7 +40,8 @@ MIN_WALK_POINTS = 10  # frames on the line
 INLIER_MM = 150  # a frame this close to the line is on it (the LD2450 jitters ~10 cm)
 MIN_INLIER_SHARE = 0.6  # of the frames: the rest are jumps to reflections
 MAX_RMS_MM = 120  # a straight walk fits the line this well
-AIM_AGREE_DEG = 5.0  # the two walks must agree this well
+AIM_AGREE_DEG = 15.0  # the walks must agree this well (a 10 cm drift over 80 cm is already 7°)
+AIM_NOTE_DEG = 5.0  # more apart than this: the result says so
 LINE_DEPTH_NOTE_MM = 250  # the line's distance from the head this far from the one typed in: say so
 
 
@@ -272,16 +273,26 @@ def solve_walk(walks: Sequence[tuple[Line, bool]], distance_mm: float, base: Rad
         raise CalibrationError(
             f"the walks came out {max(aims) - min(aims):.0f}° apart; walk slowly and straight along the line"
         )
-    aim = sum(aims) / len(aims)
+    # One line through every walk's points: a walk that drifted a little counts by its points, not as
+    # a whole direction against the other one.
+    x_sign = signs.pop()
+    _, (ux, uy) = _principal([p for line, _ in walks for p in line.inliers])
+    first, toward_right = walks[0]
+    rx, ry = first.direction if toward_right else (-first.direction[0], -first.direction[1])
+    if ux * rx + uy * ry < 0:  # point it to the robot's right, like the walks
+        ux, uy = -ux, -uy
+    aim = -math.degrees(math.atan2(uy, x_sign * ux))
     if abs(aim) > AIM_MAX_DEG:
         raise CalibrationError(
             f"the radar would be turned {abs(aim):.0f}°; is the line parallel to the robot's face?"
         )
-    cal = RadarCal(signs.pop(), aim, base.offset_x_mm, base.offset_y_mm, base.height_mm)
+    cal = RadarCal(x_sign, aim, base.offset_x_mm, base.offset_y_mm, base.height_mm)
     body = [cal.apply(x, y) for line, _ in walks for x, y in line.inliers]
     depth = sum(b[1] for b in body) / len(body)
     xs = [b[0] for b in body]
     notes = []
+    if max(aims) - min(aims) > AIM_NOTE_DEG:
+        notes.append(f"The walks differed by {max(aims) - min(aims):.0f}°; another run may be more exact")
     if abs(depth - distance_mm) > LINE_DEPTH_NOTE_MM:
         notes.append(
             f"The line came out {depth / 1000:.2f} m away, you said {distance_mm / 1000:.2f} m: "

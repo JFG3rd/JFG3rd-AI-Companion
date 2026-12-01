@@ -8,11 +8,13 @@ working updates over Wi-Fi; Wi-Fi for several places on the head and the body, w
 one shared Wi-Fi page (2026-12-01). **Next: M4 slice B, listening.**
 
 **Up next, in order (agreed 2026-12-01):**
-1. Finish M2 on the unit: ruler offsets for the radar, the walk calibration on a line at ~70 cm (where the
-   user sits), then the on-unit checks (sitting still, reflections, two people). (The radar is back at
-   256000 baud since 2026-12-01: the body switched it.)
+1. Finish M2 on the unit: the ruler offsets for the radar (the walk at 70 cm saw the line at ~1.1 m from the
+   radar, so the old offsets are off), then the on-unit checks (sitting still, reflections, two people).
+   Done 2026-12-01: the radar back at 256000 baud (the body switched it); the walk calibration at 70 cm
+   (turn 7.3° to the robot's left, the walks within 3.5°; left/right corrected by hand, see M2).
 2. Add the hospital network (with its fixed address) on the head's Wi-Fi page before moving back there.
-3. M4 slice B, listening: the body's mic behind the privacy key, speech detection, faster-whisper on the
+3. M4 slice B, listening, then voice commands for the radar calibration (user, 2026-12-01: reaching the
+   body's screen from the line is awkward): the body's mic behind the privacy key, speech detection, faster-whisper on the
    Pi 5's CPU (en/de), the Talk key as push-to-talk, transcripts and timing in the log and the panel.
 4. M4 slices C/D: listening/thinking shown on the face and the body, an echo test mode, the panel.
 5. M6, the conversation with Claude (needs an Anthropic API key on the Pi).
@@ -120,7 +122,9 @@ Built 2026-10-03 (head 116 native tests, 128 now). Following verified on the uni
 - [x] Where people's faces are (above, level, below the robot's eyes, or cm) is a setting too, since the robot's place is not known in advance
 - [x] Diagnostics: `state.attention` (state, track, position, velocity, direction, tracks, ghost spots); the control panel shows it and rings the chosen person on the radar plot
 - [x] Host tests: walking and stationary person, dropouts, disappearance/reappearance, steady ghost, crossing people, nearer person, equal distance, jitter, radar silence
-- [ ] Run the walk calibration on the unit with the upright radar and the ruler offsets (line at ~70 cm, where the user sits)
+- [x] Walk calibration on the unit at 70 cm (2026-12-01): turned 7.3° to the robot's left, the two walks within 3.5° and 1–2 cm from straight. The first save had left and right reversed (a pause in the middle of the line was taken as the start of the first walk; fixed: the start must be clearly to one side); corrected by hand to sign −1, aim +7.3°
+- [ ] The ruler offsets: the radar saw the 70 cm line at ~1.1 m, so it sits further back than the old offsets (11 cm right, 24 cm in front) say
+- [ ] **Voice commands for the radar calibration** (user, 2026-12-01; needs M4 slice B): see Milestone 4
 - [ ] On the unit: follow a walking person, hold still for a still person, ignore the ghost, release and reacquire, two people (also HARDWARE step 11); tune `GAZE_HEAD_RATE_DEG_S`, the dead zone and the face height
 - [ ] Later: speaking activity and camera identity in the selection; a conversational lock (stay with the person being talked to)
 
@@ -162,6 +166,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [x] A. The body speaks (built 2026-10-03): `/audio` link, ES8311 playback with a jitter buffer, Piper en/de on the Pi, `say`/`volume`/`voice stop`, panel *Voice* card. Tests: body 34, Pi 174
 - [x] Verified on the unit (2026-10-03): English and German from the body's speaker, no gaps (0 underruns over 7.5 s), first sound 130–320 ms after the command, also the first sentence after a restart
 - [ ] B. The body listens: mic capture behind the privacy key, VAD, faster-whisper (en/de), the Talk key
+- [ ] **Voice commands and replies for the radar calibration** (user, 2026-12-01): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here")
 - [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
 - [ ] C. `speech_state` on the face and the body; echo and canned-reply modes
 - [ ] D. Panel (transcripts, latency) and docs

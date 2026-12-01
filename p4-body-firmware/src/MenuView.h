@@ -40,7 +40,7 @@ struct MenuChanges {
     int brightness    = -1;
     int muted         = -1;
     int privacy       = -1;
-    int calibrate_cm  = 0;   // 100 or 150: start the radar calibration at that distance
+    int calibrate_cm  = 0;   // 70 or 100: start the radar calibration with the line that far away
     bool touched      = false;  // any interaction (keeps the menu open)
 };
 
@@ -82,6 +82,6 @@ private:
     lv_obj_t* _brightness_value = nullptr;
     lv_obj_t* _mute    = nullptr;
     lv_obj_t* _privacy = nullptr;
-    lv_obj_t* _cal_100 = nullptr;
-    lv_obj_t* _cal_150 = nullptr;
+    lv_obj_t* _cal_near = nullptr;
+    lv_obj_t* _cal_far = nullptr;
 };

@@ -479,22 +479,31 @@ the direction of that line is what the calibration needs.
 (−) and in front (+) or behind (−), and how far below the eyes. Enter them in the panel's *Radar* card or with
 `radar cal set x 4`, `radar cal set y -3`, `radar cal set height 12` (cm). They stay on the head.
 
+**The two walks** are fitted as one line; they may differ by up to 15° (more and it asks you to walk
+again; over 5° the result says so).
+
 **You need:** the radar mounted **upright** (the board on its short edge, antennas facing you; lying flat it
 measures almost no sideways position), a straight line on the floor (tape) parallel to the robot's face, 1 m in front of it (1.5 m if
 the room allows), about 1 m long to each side of the centre, and only you in front of the robot.
 
 **Start it** in one of three ways:
-- On the body's touchscreen: tap **≡ Menu** at the bottom right, then **Calibrate radar at 1 m** or
-  **at 1.5 m**.
+- On the body's touchscreen: tap **≡ Menu** at the bottom right, then **Calibrate radar at 70 cm** (where
+  you sit) or **at 1 m**.
 - In the control panel: the *Radar* card, **Start calibration** (the line's distance, and the ruler values).
 - In the console: `radar cal start 100` (the line's distance in cm), then `radar cal go`.
+
+**Where you sit:** calibrate on a line at about the distance you usually are from the robot (the body's
+menu offers 70 cm and 1 m; the console and the panel take any distance from 50 cm). The line reaches as
+far to each side as it is away from the robot (70 cm at 70 cm, at most 1 m). Voice commands for the
+calibration ("start", "save", ...) are planned with listening (Milestone 4).
 
 **Then follow the prompts.** They appear on the body's screen beside a live radar plot, in the panel, and are
 spoken, so you don't need to go back to the screen:
 1. The plot shows what the radar sees right now (each dot a target). Check that only you show up, then tap
    **Start**.
 2. Go to the end of the line on **your left** (the robot's right) and stand still, facing the robot. When the
-   robot has found you (a white ring on the plot), it says *walk*.
+   robot has found you (a white ring on the plot), it says *walk*. Standing still in the middle doesn't
+   count: left and right come from the direction of your first walk, so it waits until you are at the end.
 3. Walk slowly along the line to the other end, and stand still there. Your path appears in violet.
 4. When it says so, walk slowly back to where you started and stand still.
 5. Check the result (left/right, how far the radar is turned, where along the line it saw you) and tap
@@ -601,7 +610,7 @@ takes the whole screen and closes with **Close**, or by itself after a minute un
 - **Radar plot**: the people the radar sees right now, from above, in the sensor's own view (rings every
   metre, up to 6 m).
 - **Controls**: speaker **Volume** and **Brightness** sliders, **Speaker mute** and **Privacy (mic off)**
-  switches, and **Calibrate radar at 1 m / 1.5 m** (needs the Pi). The volume is shared with the Pi: the
+  switches, and **Calibrate radar at 70 cm / 1 m** (needs the Pi). The volume is shared with the Pi: the
   last change wins, from the menu or from the Pi, and the control panel shows the body's current volume
   and mute. Mute is the body's own switch: speech still arrives and is dropped. Changes are saved on the
   body.

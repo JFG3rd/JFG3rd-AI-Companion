@@ -238,3 +238,17 @@ async def test_sizes_are_remembered_per_body_figure(server, fake, fake_body, tmp
     # A file from before width and height: one size becomes both.
     path.write_text('{"sizes": {"robot": {"face_size": 91}}}')
     assert LooksMemory(path).sizes("robot") == {"face_width": 91, "face_height": 91}
+
+
+async def test_a_pause_in_the_middle_is_not_the_start(server, crooked):
+    """On the unit the person stopped in the middle of the line after tapping Start: that must not
+    count as the start of the first walk (it flipped left and right)."""
+    routine = quick(server)
+    await until(lambda: server.state.last_state.get("radar_cal") is not None)
+    crooked.person = (-150, 700)  # straight in front of the radar (the sim's radar sits 15 cm left)
+    await routine.start(700)
+    await routine.action("go")
+    await asyncio.sleep(1.0)  # well past the still time
+    assert routine.status()["step"] == "find"
+    crooked.person = (700, 700)  # now at the end of the line
+    await until(lambda: routine.status()["step"] == "walk1")
