@@ -203,13 +203,19 @@ stopping audio and camera.
 | `audio/frames.py`, `audio/hub.py` | M4 | The body's `/audio` link: binary framing; one body connection, paced playback, stop, volume, capture on/off |
 | `audio/tts.py` | M4 | Piper sentence by sentence in a worker thread, resampled to 16 kHz; pitch by resampling with the pace kept |
 | `audio/voices.py` | M4 | The voice catalogue (en, de), the choice per language (`state/voice.json`), downloads |
-| `audio/` (more) | M4–5 | VAD, STT (next) |
-| `llm/` | M6 | Claude streaming client, prompts, emotion parser |
-| `conversation/` | M6–8 | Turn manager, state, memory |
+| `audio/stt.py`, `audio/listening.py` | M4 | The endpointer and faster-whisper (en/de; short words padded, hotwords while a card waits); the listening modes (tap, wake phrase, always), privacy, replies |
+| `audio/wake*.py`, `audio/commands.py`, `audio/replies.py` | M4 | Wake phrases (openWakeWord, typed phrases spotted by Whisper, training on the Pi); voice commands; simple answers |
+| `captions.py`, `status_bar.py` | M4, M6 | Captions under the body; what the Pi puts on the body's status bar (the Claude cost, the time zone) |
+| `llm/claude.py` | M6 | Claude: async streaming client, the key from `secret_store.py`, a tool loop (weather, web search), costs per response, budgets (Haiku at the limit), note clean-up |
+| `llm/weather.py`, `llm/costs.py` | M6 | The `get_weather` tool (Open-Meteo, kept 30 min); list prices, credit and budgets (`state/costs.json`) |
+| `profile.py`, `secret_store.py` | M6 | Who it lives with, places by network, notes (`state/profile.json`); write-only secrets (mode 600) |
+| `cards/` | M6 | Cards the Pi draws with Pillow (weather, clock) at the body's card size, served as RGB565 at `/card/<token>` on the device port |
+| `conversation/` | M6–8 | Turn manager, state, memory (later: the archive, T4) |
 
-Everything on the Pi runs on one asyncio loop. Blocking work (stdin, and later
-audio devices and model inference) moves to threads or executors, never onto the
-event loop.
+Everything on the Pi runs on one asyncio loop. Blocking work (stdin, speech-to-text, Piper, drawing cards,
+HTTP lookups) moves to threads or executors, never onto the event loop. Only the Pi talks to the internet:
+the Anthropic API (Claude, web search) and Open-Meteo (weather). In the Claude reply mode the text of what it
+heard (never the sound), the profile and the notes go to Anthropic; nothing leaves the Pi otherwise.
 
 ## Data flows
 
@@ -320,7 +326,8 @@ the WebSocket, and LAN only. Moving the arms on their own waits for the `gesture
 
 **Later**, the same site grows into everything that needs storage and history:
 - conversation transcripts and camera images, with download, delete and automatic retention limits;
-- personality, voice, Claude model and audio routing settings;
+- personality, voice and audio routing settings (the Claude model, key, profile and costs are there since
+  2026-12-02);
 - service logs and latency dashboards (from the JSONL traces);
 - later, a memory browser.
 

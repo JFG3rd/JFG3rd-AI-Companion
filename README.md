@@ -1,11 +1,11 @@
 # JFG3rd-AI-Companion
 
 An AI companion robot: a StackChan head (M5Stack CoreS3), an ESP32-P4X body display with an LD2450
-radar and a speaker, and a Raspberry Pi running the voice and, later, the conversation with Claude.
+radar, a speaker and a microphone, and a Raspberry Pi that listens, speaks and talks with Claude.
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/Status-M4%20speech%3A%20slice%20A%20done%2C%20listening%20next-blue)](ROADMAP.md)
+[![Status](https://img.shields.io/badge/Status-M6%20Claude%3A%20memory%2C%20tools%2C%20cards%20done%3B%20streaming%20speech%20next-blue)](ROADMAP.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
 ## Why this project exists
@@ -35,7 +35,44 @@ even while it is thinking.
 - **Claude (Anthropic API):** cognition. It decides what to say and provides high-level intent without controlling servo angles.
 - **HLK-LD2450:** reflexive spatial awareness of up to 3 people.
 
-> **Status (2026-12-01):** Milestones 1, 1.2 and 1.3 are done and verified on the robot (only bring-up step 11, several people, and step 15, battery current, are open). Milestone 2: the head follows the nearest person, verified on the unit with the radar mounted upright; the radar is calibrated by walking a line. Milestone 3, the living face, is largely done. Milestone 4, slice A is done: the body speaks (Piper on the Pi, 24 voices in English and German, a voice per look, lip-sync on the head). The body has a full-screen menu and takes firmware updates over Wi-Fi with a progress screen. **Next: Milestone 4 slice B, listening (the body's mic, speech-to-text).** See [ROADMAP.md](ROADMAP.md), the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
+> **Status (2026-12-02):** Milestones 1, 1.2 and 1.3 are done and verified on the robot (bring-up steps 11 and 15 open). The head follows the nearest person (M2), the living face is largely done (M3), and the robot speaks, listens and answers (M4). **Claude is in (M5/M6, first part):** it answers by voice, knows who it lives with and where it is, keeps notes, looks up the weather and searches the web, shows a weather card and a clock card on the body, and counts what it costs. **Next: the robot speaks each sentence as soon as Claude writes it (slice B), then an archive of answers and a workspace page.** See [ROADMAP.md](ROADMAP.md), the [bring-up checklist](HARDWARE.md#hardware-bring-up-checklist) and the [user manual](UsersManual.md).
+
+## What it does (functional overview)
+
+**Today:**
+
+- **Notices you:** a 24 GHz radar finds up to three people; the head turns its eyes, then itself, toward the
+  nearest one. The face is alive on its own: it blinks, glances around, gets drowsy and falls asleep when
+  nobody is there, and shows nine emotions.
+- **Listens:** tap the head or the body's Talk key, say a wake phrase ("Hey Robot", trained on the Pi), or let it
+  listen always. Speech is turned into text on the Pi (Whisper, English and German); the red Privacy key stops all
+  listening. While it listens the head's LEDs turn green.
+- **Speaks:** natural voices on the Pi (Piper, 24 voices in English and German), played on the body's speaker,
+  with the head's mouth moving in time; captions under the body (plain or as a comic speech bubble).
+- **Talks with Claude:** answers in the language you used (Claude Opus 5.5 by default; Sonnet or Haiku to choose).
+  It knows your name, your languages, a few things about you and where it is (home or the hospital, by the
+  network it is on), and keeps notes you give it by voice ("remember that ...", "forget ...").
+- **Looks things up:** the weather (Open-Meteo, kept 30 minutes) and the web (Anthropic's web search), and
+  shows a **weather card** on the body; "what time is it?" shows a **clock card** with the date and this month.
+  Cards stay until you tap them or say "thanks".
+- **Voice commands** without Claude: stop, privacy on, follow me, louder, quieter, the time, calibrate the radar,
+  remember / forget, thanks.
+- **Keeps an eye on the money:** counts what each answer costs, shows the credit left on the panel and on the
+  body's status bar, warns near a daily or monthly budget and switches to the cheaper Haiku at the limit.
+- **Set up from a browser:** the Companion Control panel on the Pi (password protected) holds every setting,
+  including the Claude API key (write-only, kept on the Pi), the profile, the costs and the voices. The head and
+  the body have their own pages too, and both update over Wi-Fi.
+
+**Coming next** (see [ROADMAP.md](ROADMAP.md)):
+
+- Speaking while Claude still writes, so the first words come in about two seconds.
+- An archive of questions and answers to search and copy, and a **workspace page** where you can paste text and
+  pictures for the robot to talk about, in the same conversation.
+- Emotions and gestures that come with Claude's sentences; a follow-up window (no wake phrase for the next
+  question); interrupting it by voice (echo cancellation on the Pi); head movements while it speaks.
+- Choosing Haiku for everyday talk and Opus on request; finishing the radar calibration by voice.
+- Later: proper logins for every page, a camera with face recognition (a second Pi with an AI accelerator),
+  knowing who is speaking, smart-home tools, and a 3D-printed case.
 
 ## Design approach
 
@@ -68,10 +105,14 @@ LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄�
    (or LD2450 ─UART─► body display ─UDP─► StackChan: the radar wired to the body, same reflex loop)
                    ▲  presence/state/diag        │ look/head/auto/track, emotion, gesture, face, mouth
                    └──────── WebSocket (Wi-Fi) ───┘
-               Raspberry Pi 5 (voices (Piper), later listening, conversation, memory, Claude; latency logs)
-                   │  /audio WebSocket: speech to the body's speaker (later: the body's mic to the Pi)
+               Raspberry Pi 5 (listening: Whisper, wake phrase; voices: Piper; Claude with tools,
+                   │             profile, notes, costs; cards drawn for the body; control panel :8080)
+                   │  /audio WebSocket: speech to the body's speaker, the body's mic to the Pi
+                   │  GET /card/<token>: weather and clock cards, drawn at the body's size
                    ▼
-               body display (speaker, mic, touch, keycaps, cards, menu)
+               body display (speaker, mic, touch, keycaps, cards, captions, status bar, menu)
+
+Only the Pi talks to the internet: the Anthropic API (Claude, web search) and Open-Meteo (weather), over HTTPS.
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.md](PROTOCOL.md) for the messages.
@@ -89,9 +130,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`, `track …`, `radar cal …`, `say`, `voice …`, `volume`), latency logging to JSONL, and a control panel in the browser (`:8080`). Runs as a service that starts at boot.
 - **Simulator:** a simulated StackChan for working without hardware.
 - **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure with pants, skirt or dress; a metal robot; a modern white companion robot on a stand), sized to fit the head and remembered per figure, that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head (the body finds the radar's baud rate by itself). The robot's voice plays on its speaker. A full-screen menu shows its status like the head's, a live radar plot, and has volume and brightness sliders, speaker mute, privacy and the radar calibration. Fixed addresses per Wi-Fi network come from its `secrets.h` (`WIFI_STATIC_IPS`).
+- **Listening (M4):** the body's microphone streamed to the Pi only while it listens; tap to talk (head or
+  body), a wake phrase (openWakeWord, your own phrase trained on the Pi and checked by Whisper) or always;
+  faster-whisper speech-to-text in English and German; voice commands; captions under the body.
+- **Claude (M5/M6, first part):** a streaming client with the API key entered on the panel; the profile and
+  notes; tools for the weather and web search; cards the Pi draws (weather, clock) and the body fetches;
+  costs and budgets; status bar layouts on the body.
 
-Not yet implemented: a live face simulator window and faster face drawing (M3 leftovers),
-listening and speech-to-text (M4 slice B), and Claude (M6). See [ROADMAP.md](ROADMAP.md).
+Not yet implemented: speaking while Claude still writes (M5/M7), emotions from Claude's answers, the
+follow-up window and interrupting by voice, the archive and the workspace page, logins (M1.4), and the
+camera (M9). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -146,7 +194,9 @@ git clone <this repo> JFG3rd-AI-Companion        # or, from your dev machine: to
 cd JFG3rd-AI-Companion
 tools/pi_setup.sh --service                      # creates pi-companion/.venv and starts the companion at boot
                                                  # (prints the control-panel password once)
-cd pi-companion && .venv/bin/pip install -e '.[voice]' && cd .. && tools/get_voices.sh   # the voices
+cd pi-companion && .venv/bin/pip install -e '.[voice,listen]' && cd ..   # speaking and listening
+tools/get_voices.sh && tools/get_stt_models.sh && tools/get_wake_models.sh  # voices, speech-to-text, wake phrases
+tools/get_fonts.sh                               # the font for the cards (umlauts); no root needed
 # by hand instead of the service: cd pi-companion && .venv/bin/companion
 ```
 
@@ -167,6 +217,10 @@ face … | body …        face and body looks (help lists them)
 radar cal start 100    radar calibration: walk a line 1 m in front (then radar cal go|retry|save|cancel);
                        radar cal shows the values; radar cal set x|y|height (cm, ruler values)
 say Hello! | voice     speak on the body | choose voices; volume 60
+listen [mode|reply …]  listening: tap, wake, always; replies off|echo|canned|claude
+claude …               the Claude key (better on the panel), test, model, search on|off, ask TEXT
+profile … | cost …     who it lives with, places and notes | what Claude costs, credit and budgets
+weather [card|full]    the weather (and its card on the body); clock [full] shows the clock card
 track on | off         the head follows the nearest person; track faces above|level|below
 ```
 

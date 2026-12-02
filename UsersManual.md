@@ -1,7 +1,15 @@
 # JFG3rd-AI-Companion User Manual
 
-This manual covers the robot as of Milestone 4 slice A: the StackChan head (M5Stack CoreS3), the
-ESP32-P4X body display and the companion on a Raspberry Pi 5.
+This manual covers the robot as of 2026-12-02: the StackChan head (M5Stack CoreS3), the ESP32-P4X body
+display and the companion on a Raspberry Pi 5, which listens, speaks and talks with Claude.
+
+**In short, what you can do with it:** tap its head (or say "Hey Robot") and talk to it in English or German.
+It answers with Claude, knows who you are and where it is, remembers what you tell it ("remember that ..."),
+looks up the weather and the web, shows a weather card or a clock with this month's calendar on its body
+(tap it or say "thanks" to close it), and obeys voice commands (stop, privacy on, follow me, louder, quieter,
+what time is it). Its head follows you with the radar, and its face shows how it feels. Everything is set up on
+the Companion Control panel in a browser, including the Claude API key, your profile, the costs and budgets,
+the voices and the body's status bar.
 
 ## Current State
 
@@ -24,6 +32,12 @@ Verified on the working unit:
 - The body's full-screen menu, and firmware updates over Wi-Fi for the head and the body.
 - The living face (Milestone 3): springs, per-eye blinks, idle drowsiness and sleep, drawing in its own task.
 - The head's own web page, the body's, and the control panel, linked to each other.
+- Listening (Milestone 4 slice B): tap to talk on the head or the body, the trained wake phrase "Hey Robot",
+  or always; speech-to-text in English and German; privacy stops all listening.
+- Answers, voice commands and captions under the body (Milestone 4 slice C).
+- Claude (Milestones 5/6, first part): answers by voice with the API key from the panel; your profile, places
+  and notes; the weather and web search; the weather card and the clock card on the body; costs, credit and
+  budgets on the panel and the body's status bar; status bar layouts.
 
 Not yet completed:
 
@@ -32,7 +46,8 @@ Not yet completed:
   simulator).
 - The full on-robot checks of following people.
 - The head's own Wi-Fi setup without a known network (an access-point fallback, Milestone 1.1).
-- Listening and speech-to-text (Milestone 4 slice B), and the conversation with Claude (Milestone 6).
+- Speaking while Claude still writes (answers start only when the whole answer is written, about 3–8 s).
+- An archive of answers and a workspace page; emotions from Claude's answers; interrupting it by voice.
 
 ## Network Layout
 
@@ -146,6 +161,17 @@ ssh -t <pi-user>@<pi-ip> \
 Tested on a Raspberry Pi 5 (8 GB) with Debian 13 (trixie) and Python 3.13, in a Pironman 5 case
 (reinstalled from scratch on 2026-11-29 with these steps). For a robot that runs on its own, use
 `tools/pi_setup.sh --service` below instead: it also creates the control-panel password.
+
+The setup also installs the font for the body's cards (`tools/get_fonts.sh`, DejaVu Sans with umlauts, no root
+needed). For speaking and listening, once on the Pi:
+
+```bash
+cd ~/JFG3rd-AI-Companion/pi-companion && .venv/bin/pip install -e '.[voice,listen]' && cd ..
+tools/get_voices.sh && tools/get_stt_models.sh && tools/get_wake_models.sh
+```
+
+Then open the control panel, enter the Claude API key on the *Claude* card and fill in the *Profile* card
+(see *Talking with Claude*).
 
 The setup creates `pi-companion/.venv` on the Pi. Do not try to activate the
 Mac path from the Pi, and do not expect the Pi virtual environment to exist on

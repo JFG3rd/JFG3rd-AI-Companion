@@ -1,19 +1,16 @@
 # Roadmap
 
-**Where we are (2026-12-02):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first
-part (the head's own page); M2: the head follows the nearest person on the unit, with the radar mounted upright
-and a new walk calibration; M3 largely done; M4 slices A (the body speaks), B (the body listens) and C (the
-robot answers) done and in use on the unit. Listening: tap to talk on the head (all three zones) or the body's
-Talk key, a wake phrase, or always; privacy stops all. Your own wake phrase can be typed on the panel and works
-at once (Whisper spots it); *Train a model* then builds a real wake-phrase model on the Pi (~25 min), checked by
-Whisper on each trigger: "Hey Robot" is trained and in use. The robot answers (echo or simple answers, en/de),
-shows listening and thinking on the face, stops talking on a tap, obeys voice commands (stop, privacy on,
-follow me, louder/quieter, calibrate the radar, help), and shows captions of what it says and hears under the
-body (plain or a comic speech bubble, switchable on the panel). Since 2026-11-29 also: the Pi reinstalled
-(Debian 13, Pironman 5 case), the body's full-screen menu and updates over Wi-Fi, Wi-Fi for several places with
-a preferred order. Claude answers by voice since 2026-12-02 (slice A). **Next: Claude gets a memory and tools (T1–T5: profile and
-notes, weather and web search, a weather card on the body, an archive, a workspace page), then the rest of
-M5/M6 (plan in *Up next*, step 4); the radar later.**
+**Where we are (2026-12-02, evening):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first
+part (the head's own page); M2: the head follows the nearest person on the unit (radar upright, walk
+calibration; the ruler offsets still to do); M3 largely done; M4 done and in daily use: the body speaks
+(Piper, a voice per look, lip-sync), listens (tap to talk, the trained "Hey Robot", always; Whisper en/de;
+privacy stops all), answers, obeys voice commands and shows captions. **M5/M6, first part, done today:**
+Claude answers by voice (slice A, Opus 5.5, the key entered on the panel); a profile with places by network
+and notes by voice (T1); the weather and web search as tools (T2); costs counted at list prices with a credit,
+budgets and Haiku at the limit, shown on the panel and on the body's status bar (with status bar layouts); a
+weather card and a clock card drawn by the Pi and fetched by the body, closed by a tap or "thanks" (T3); the
+time and the date as a voice command. **Next: slice B, speaking each sentence while Claude still writes; then
+T4 (archive) and T5 (workspace); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -67,12 +64,12 @@ M5/M6 (plan in *Up next*, step 4); the radar later.**
      - **T3. Weather card** (done 2026-12-02, Pi tests 289, works on the unit; with the clock card; closed by a tap or "thanks"): the Pi draws the card (icon, temperature, the next hours and days) at the size of
        the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
        URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.
-     - **T4. Archive:** every question and answer kept on the Pi in a searchable database (SQLite full-text),
+     - **T4. Archive** (next after slice B): every question and answer kept on the Pi in a searchable database (SQLite full-text),
        switchable, deleted after N days.
      - **T5. Workspace:** a `/workspace` page (same password): search and copy the archive, a chat, paste text
        and pictures into the same conversation the robot speaks in. Use from outside home or hospital
        needs M1.4 (logins, HTTPS) first.
-   - **B. Speak while it streams** (M5/M7 basics): sentences are cut from the stream and each goes to Piper as
+   - **B. Speak while it streams** (M5/M7 basics; **next**, 2026-12-03 or later): sentences are cut from the stream and each goes to Piper as
      soon as it is complete, so the first sentence plays while Claude still writes the rest; captions per
      sentence; a tap stops the stream, the speech and the mouth together and listens. Target: first sound
      ≤ 2 s after you stop talking (Whisper ~1.7–3 s today is the bigger part; faster STT stays on the list).
@@ -88,7 +85,10 @@ M5/M6 (plan in *Up next*, step 4); the radar later.**
      body and its play times as the reference, so "stop" or talking over it interrupts. Option for later
      (user): a USB microphone on the Pi as an alternative input, so the mic need not be streamed from the body.
    Order A → T1 → T2 → T3 → B → T4 → T5 → C → D → F → E (B moved up, since tools make answers a little
-   slower); each slice ends with a check on the unit.
+   slower); each slice ends with a check on the unit. Done 2026-12-02: A, T1, T2, costs, T3 (with the clock
+   card). Open questions: Haiku as the everyday model with Opus on request ("think carefully"), or Haiku calling
+   Opus by itself (decide after a day or two with Haiku); weather questions answered by the robot itself within
+   the 30 minutes it keeps a forecast (no Claude cost), if wanted.
 5. **Finish M2 on the unit, by voice** (after M5/M6): the ruler offsets for the radar (the walk at 70 cm saw
    the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
@@ -261,6 +261,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - Coordinate mouth, blinks, gaze, small head movement and expression during speech
 - Barge-in foundation: stop TTS and mouth, switch to listening, reset the pipeline cleanly
 - Planned with M6 (2026-12-02): slices B, E and F of *Up next* step 4; an optional USB microphone on the Pi (later)
+- [ ] B. Speak while it streams (next); E. speaking behaviour; F. barge-in by voice (echo cancellation)
 
 ## Milestone 6: Claude Conversational Brain
 
@@ -268,6 +269,12 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - Personality from `config/personality.yaml`; conversation context and token management
 - Emotion/gesture metadata that never delays speech (see ARCHITECTURE.md)
 - Planned with M5 (2026-12-02): slices A, C and D of *Up next* step 4; Claude Opus 5.5, a follow-up window
+- [x] A. Claude answers (2026-12-02): async streaming client, the API key on the panel (write-only, `state/secrets.json`), Opus 5.5 / Sonnet 5.5 / Haiku 5.5, the conversation forgotten after 10 quiet minutes, spoken errors en/de, server-side refusal fallback
+- [x] T1. Profile, places (by network) and notes by voice, told to Claude at the start of each conversation; spoken notes tidied by Haiku
+- [x] T2. Tools: the weather (Open-Meteo, kept 30 minutes, set on the panel) and Anthropic's web search (3 per answer), with cited sources on the panel
+- [x] Costs: list prices per answer, the credit entered on the panel, daily and monthly budgets, Haiku at the limit; the amount on the body's status bar
+- [x] T3. Cards the Pi draws and the body fetches (`image` card): the weather card and the clock card
+- [ ] C. Emotion tags; D. the follow-up window; T4 archive; T5 workspace (see *Up next*)
 - [x] CLI grows `emotion <name|params>` and `gesture <name>` (done early: `emotion NAME [I]`, `gesture tantrum|thinking [I]`)
 
 ## Milestone 7: Streaming, Latency Optimization and Emotional Synchronization
@@ -281,6 +288,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 
 - Configurable personality (style, verbosity, humor, expressiveness, gesture intensity, idle activity, voice)
 - Memory layers (conversation, summaries, preferences, people, facts), selectively retrieved
+- [x] First layer, pulled forward (2026-12-02, T1): the profile, places and notes by voice; Claude saving notes itself (option 1C) later
 - Slowly decaying emotional state owned by StackChan/Pi; Claude only influences it
 - Contextual behavior: return after absence, quieting after inactivity, reacting to interruption
 
@@ -299,6 +307,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 ## Milestone 11: Tools, MCP and Smart-Home Integration
 
 - Tool execution on the Pi: MCP, Home Assistant/HomeKit, calendar, reminders, weather, timers, music
+- [x] Pulled forward (2026-12-02): the weather (`get_weather`) and web search as Claude's tools; the clock card
 - StackChan shows thinking / working / success / failure; tools never block local animation
 
 ## Milestone 12: Polish, Reliability and Deployment
