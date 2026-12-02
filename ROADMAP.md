@@ -1,32 +1,34 @@
 # Roadmap
 
-**Where we are (2026-12-01, evening):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first
+**Where we are (2026-12-02):** M1, M1.2 and M1.3 done (bring-up steps 11 and 15 open); M1.1 first
 part (the head's own page); M2: the head follows the nearest person on the unit, with the radar mounted upright
-and a new walk calibration; M3 largely done; M4 slices A (the body speaks) and B (the body listens) done and in
-use on the unit. Listening: tap to talk on the head (all three zones) or the body's Talk key, a wake phrase, or
-always; privacy stops all. Your own wake phrase can be typed on the panel and works at once (Whisper spots it);
-*Train a model* then builds a real wake-phrase model on the Pi (~25 min), checked by Whisper on each trigger:
-"Hey Robot" is trained and in use. Since 2026-11-29 also: the Pi reinstalled (Debian 13, Pironman 5 case), the
-body's full-screen menu and updates over Wi-Fi, Wi-Fi for several places with a preferred order. **Next: a few
-days of daily use, then M4 slice C (the robot answers: echo, listening/thinking on the face, stop by voice or
-tap).**
+and a new walk calibration; M3 largely done; M4 slices A (the body speaks), B (the body listens) and C (the
+robot answers) done and in use on the unit. Listening: tap to talk on the head (all three zones) or the body's
+Talk key, a wake phrase, or always; privacy stops all. Your own wake phrase can be typed on the panel and works
+at once (Whisper spots it); *Train a model* then builds a real wake-phrase model on the Pi (~25 min), checked by
+Whisper on each trigger: "Hey Robot" is trained and in use. The robot answers (echo or simple answers, en/de),
+shows listening and thinking on the face, stops talking on a tap, obeys voice commands (stop, privacy on,
+follow me, louder/quieter, calibrate the radar, help), and shows captions of what it says and hears under the
+body (plain or a comic speech bubble, switchable on the panel). Since 2026-11-29 also: the Pi reinstalled
+(Debian 13, Pironman 5 case), the body's full-screen menu and updates over Wi-Fi, Wi-Fi for several places with
+a preferred order. **Next: a few days of daily use, then M2 on the unit by voice, then M6 (Claude).**
 
-**Up next, in order (planned 2026-12-01, evening):**
+**Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
    - How often the trained "Hey Robot" misses your real voice (66 % of synthetic test voices) and how many
      triggers Whisper rejects: count both and show them on the *Listening* card; if it misses often, retrain
      with more weight on hearing the phrase (Whisper's check already filters the false triggers).
    - Head taps nobody made: none since all three zones are needed; keep watching.
    - The body's keycap flicker: try another power supply (5 V, ≥ 3 A); if it stays, look at the keycaps' 3V3.
-2. **M4 slice C, the robot answers** (closes the loop before Claude):
-   - Echo and canned replies: it says back what it heard, or a fixed reply per phrase, in the language it heard.
-   - `speech_state` on the face and the body: listening (ears/eyes open, LEDs green), thinking (a thinking face
-     while Whisper works), speaking (already the mouth).
-   - Stop it talking: a Talk tap or "stop" while it speaks ends the speech and listens (barge-in basics, from M5).
-   - The panel: transcripts with timings (slice D).
+2. ~~**M4 slice C, the robot answers**~~ done 2026-12-01: echo and simple answers in the language it heard;
+   curious face while listening, thinking face while Whisper works; a Talk tap stops it talking and listens;
+   replies and timings on the panel. Still open: "stop" by voice while it speaks (needs echo cancellation).
 3. ~~**Voice commands**~~ done 2026-12-01: stop, privacy on, follow me / look at me, stop following, louder,
    quieter, calibrate the radar, help; the calibration asks aloud and listens for start / save / again /
    cancel, and says the result.
+   Also done 2026-12-01: **captions** under the body of what the robot says and what it heard, centred under
+   the body, plain or as a comic speech bubble (switch and style on the panel's *Body Display* card).
+   Daily use: check the caption size and the bubble's tail, and whether "you" captions are wanted.
 4. **Finish M2 on the unit, by voice:** the ruler offsets for the radar (the walk at 70 cm saw the line at
    ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
 5. **M6, the conversation with Claude** (needs an Anthropic API key on the Pi): what it hears goes to Claude,
@@ -111,6 +113,10 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
 - [x] **Slice D, hardware bring-up** of the P4X (checklist in HARDWARE.md): flashing, Wi-Fi, Pi link, emotions, cards, touch, keys and resilience verified; layout reworked after the first look; portrait and landscape both supported (a console setting, following the 3D model); LEDs verified. Running with the head against the real Pi verified 2026-09-30, including a Pi reboot
 - [x] Radar on the body display, forwarded to the head over UDP (option A; the head's PORT.C stays supported)
 - [x] Body follows the face: skin colour and background
+- [x] **Captions (2026-12-01, user):** what the robot says and what it heard, centred under the body; plain
+  (a dark strip) or comic (a speech bubble with a tail for the robot, a yellow box for you); on/off and the style
+  on the panel's *Body Display* card (`body captions on|off`, `body captions style plain|comic`; new `caption`
+  message). Hidden under a full-screen card
 - [x] **Menu and updates (2026-11-30):** a full-screen menu (status like the head's, live radar plot, volume and brightness, speaker mute, privacy, radar calibration); an update screen during firmware uploads over Wi-Fi; uploads over Wi-Fi fixed (ESP-Hosted buffers in PSRAM) and verified; fixed addresses per Wi-Fi network from `secrets.h`; the radar's baud rate found automatically
 - Keycaps: Key 1 "Talk" (click; hold 2 s = restart), Key 2 "Privacy" (red LED while on)
 - [ ] **Body looks (user, 2026-09-25):** changeable clothes and body type. *First step done 2026-09-30:*
@@ -189,7 +195,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [x] **Voice commands and replies for the radar calibration** (user, 2026-12-01; built the same day, with general commands: stop, privacy on, follow me, louder/quieter, help): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here"). Every guided session (radar calibration, recording test sentences for speech-to-text) gives a clear spoken start cue ("start now") and listens for the answer, so nothing needs the screen (user, 2026-12-01)
 - [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
 - [x] C. The robot answers (2026-12-01): replies off / echo / simple answers (en/de); the head's face curious while listening and thinking while transcribing (from `listen_state`; the body's status bar already shows both); a Talk tap while it speaks stops it and listens; the panel shows replies and timings. Still open: stop by voice while it speaks (needs echo cancellation: the mic hears the speaker)
-- [ ] D. Panel (transcripts, latency) and docs
+- [ ] D. Panel (transcripts, latency) and docs. Partly done with C: the *Listening* card shows each sentence with its reply and timings; still open: a latency summary and the wake hit/reject counts (step 1 of *Up next*)
 
 ## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment
 
