@@ -27,6 +27,7 @@ from typing import Any
 
 import yaml
 
+from companion.llm.weather import TOOL as WEATHER_TOOL
 from companion.secret_store import SecretStore, hint
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,13 @@ FORGET_AFTER_S = 600.0  # a new conversation after ten quiet minutes
 MAX_MESSAGES = 60  # then a new conversation (only whole histories are dropped, never edited)
 TIMEOUT_S = 30.0
 _KEY_OK = re.compile(r"^sk-ant-[A-Za-z0-9_\-]{20,200}$")
+WEB_SEARCH_MAX = 3  # searches per answer ($10 per 1000 searches)
+MAX_ROUNDS = 5  # tool calls and their results within one answer
+TOOLS_NOTE = (
+    "Tools: you can look up the weather (get_weather){web}. Use them when the answer depends on current "
+    "information. Do not announce that you are looking something up and do not read out web addresses; "
+    "just give the answer, in a sentence or two."
+)
 TIDY_MODEL = "claude-haiku-5-5"  # tidying a spoken note: small and fast
 TIDY_TIMEOUT_S = 8.0
 TIDY_PROMPT = """You tidy up a note that a person asked their robot companion to remember.
@@ -176,7 +184,13 @@ class ClaudeChat:
             personality = yaml.safe_load(personality_path.read_text()) or {}
         self.system = system_prompt(personality)
         self.profile: Any = None  # Profile (profile.py), set by the companion
-        self._conv_system = self.system  # the system prompt of this conversation (with the profile)
+        self.weather: Any = None  # Weather (weather.py), the get_weather tool; set by the companion
+        self.web_search = True
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
+            self.web_search = bool(json.loads(settings_path.read_text()).get("web_search", True))
+        # The system prompt and the tools of this conversation (fixed while it lasts: the cache).
+        self._conv_system = self.system
+        self._conv_tools: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
         self._last_turn = 0.0
         self.last: dict[str, Any] | None = None  # timing and tokens of the last answer
@@ -215,18 +229,71 @@ class ClaudeChat:
         if model not in MODELS:
             return f"refused: the model is one of {', '.join(MODELS)}"
         self.model = model
-        self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-        self._settings_path.write_text(json.dumps({"model": model}))
+        self._save_settings()
         self.forget()  # thinking from one model is not read by another: start fresh
         return f"Claude model: {MODELS[model]} ({model})"
+
+    def set_web_search(self, on: bool) -> str:
+        self.web_search = on
+        self._save_settings()
+        self.forget()  # the tools are fixed for a conversation
+        return f"web search {'on' if on else 'off'} (from a new conversation)"
+
+    def _save_settings(self) -> None:
+        self._settings_path.parent.mkdir(parents=True, exist_ok=True)
+        self._settings_path.write_text(json.dumps({"model": self.model, "web_search": self.web_search}))
 
     def forget(self) -> str:
         self.messages = []
         return "conversation forgotten"
 
     def _system_now(self) -> str:
-        extra = self.profile.prompt() if self.profile is not None else ""
-        return f"{self.system}\n\n{extra}" if extra else self.system
+        parts = [self.system]
+        if self.weather is not None:
+            parts.append(TOOLS_NOTE.format(web=" and search the web (web_search)" if self.web_search else ""))
+        if self.profile is not None and (extra := self.profile.prompt()):
+            parts.append(extra)
+        return "\n\n".join(parts)
+
+    async def _location(self) -> dict[str, Any] | None:
+        """Where the robot is, for the web search (city, country, time zone)."""
+        here = self.profile.here() if self.profile is not None else None
+        if not here:
+            return None
+        loc: dict[str, Any] = {"type": "approximate", "city": here["city"].split(",")[0].strip()}
+        if self.weather is not None:
+            with contextlib.suppress(Exception):
+                found = await asyncio.to_thread(self.weather.find, here["city"])
+                loc["city"] = found["name"]
+                if found.get("country_code"):
+                    loc["country"] = found["country_code"]
+                if found.get("timezone"):
+                    loc["timezone"] = found["timezone"]
+        return loc
+
+    async def _tools_now(self) -> list[dict[str, Any]]:
+        tools: list[dict[str, Any]] = []
+        if self.weather is not None:
+            tools.append(WEATHER_TOOL)
+        if self.web_search:
+            # Dynamic filtering (the 20260209 version) is for Opus and Sonnet; Haiku has the basic one.
+            kind = "web_search_20250305" if self.model == "claude-haiku-5-5" else "web_search_20260209"
+            search: dict[str, Any] = {"type": kind, "name": "web_search", "max_uses": WEB_SEARCH_MAX}
+            if loc := await self._location():
+                search["user_location"] = loc
+            tools.append(search)
+        return tools
+
+    async def _run_tool(self, block: Any) -> dict[str, Any]:
+        if block.name == "get_weather" and self.weather is not None:
+            text, error = await self.weather.run(block.input)
+        else:
+            text, error = f"Error: there is no tool called {block.name}", True
+        result: dict[str, Any] = {"type": "tool_result", "tool_use_id": block.id, "content": text}
+        if error:
+            result["is_error"] = True
+        log.info("claude: tool %s%s", block.name, " (error)" if error else "")
+        return result
 
     def noted(self, what: str, lang: str) -> None:
         """A note was made or dropped by voice: the running conversation hears of it (a new one
@@ -244,7 +311,9 @@ class ClaudeChat:
             "key_source": source,
             "model": self.model,
             "models": [{"id": m, "name": n} for m, n in MODELS.items()],
-            "turns": sum(1 for m in self.messages if m["role"] == "user"),
+            "turns": sum(1 for m in self.messages if m["role"] == "user" and isinstance(m["content"], str)),
+            "web_search": self.web_search,
+            "weather": self.weather is not None,
             "last": self.last,
             "last_test": self.last_test,
             "error": self.last_error,
@@ -271,7 +340,12 @@ class ClaudeChat:
             self._client_key = key
         return self._client.beta.messages
 
-    def _request(self, messages: list[dict[str, Any]], max_tokens: int = MAX_TOKENS) -> dict[str, Any]:
+    def _request(
+        self,
+        messages: list[dict[str, Any]],
+        max_tokens: int = MAX_TOKENS,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": max_tokens,
@@ -280,6 +354,8 @@ class ClaudeChat:
             "output_config": {"effort": EFFORT},
             "cache_control": {"type": "ephemeral"},  # the conversation so far is cached for the next turn
         }
+        if tools:
+            kwargs["tools"] = tools
         if self.model in FALLBACK_MODELS:
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
@@ -337,7 +413,8 @@ class ClaudeChat:
         return note.group(1).strip(), say.group(1).strip()
 
     async def stream(self, text: str, lang: str) -> AsyncIterator[str]:
-        """Claude's answer to what was heard, as it is written (text pieces).
+        """Claude's answer to what was heard, as it is written (text pieces); tool calls (the
+        weather) are answered on the way, web searches run at Anthropic.
 
         Raises ClaudeError. If the caller stops early (you interrupted it), the part said so far
         stays in the conversation."""
@@ -350,19 +427,47 @@ class ClaudeChat:
             self.messages.pop()  # an unanswered question (an error): never two user turns in a row
         if not self.messages:
             self._conv_system = self._system_now()
+            self._conv_tools = await self._tools_now()
+        start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text(text, lang)})
         started = time.monotonic()
         first: float | None = None
         pieces: list[str] = []
         final: Any = None
+        done = False
+        totals = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "searches": 0}
+        used: list[str] = []
+        sources: dict[str, str] = {}
         try:
-            async with api.stream(**self._request(self.messages)) as s:
-                async for piece in s.text_stream:
-                    if first is None:
-                        first = time.monotonic() - started
-                    pieces.append(piece)
-                    yield piece
-                final = await s.get_final_message()
+            for round_no in range(1, MAX_ROUNDS + 1):
+                final = None
+                gap = bool(pieces) and not pieces[-1].endswith((" ", "\n"))
+                async with api.stream(**self._request(self.messages, tools=self._conv_tools)) as s:
+                    async for piece in s.text_stream:
+                        if first is None:
+                            first = time.monotonic() - started
+                        if gap:
+                            pieces.append(" ")
+                            yield " "
+                            gap = False
+                        pieces.append(piece)
+                        yield piece
+                    final = await s.get_final_message()
+                _count(final, totals, used, sources)
+                stop = getattr(final, "stop_reason", None)
+                if stop == "pause_turn" and round_no < MAX_ROUNDS:
+                    self._add_assistant(final.content)  # a long search: send it back, it goes on
+                    continue
+                calls = [b for b in final.content if getattr(b, "type", "") == "tool_use"]
+                if stop == "tool_use" and calls and round_no < MAX_ROUNDS:
+                    self._add_assistant(final.content)
+                    self.messages.append(
+                        {"role": "user", "content": [await self._run_tool(b) for b in calls]}
+                    )
+                    used += [b.name for b in calls]
+                    continue
+                break
+            done = True
         except ClaudeError:
             raise
         except Exception as exc:
@@ -374,36 +479,49 @@ class ClaudeChat:
                 log.warning("claude: %s", err)
             raise err from exc
         finally:
-            self._close_turn(final, "".join(pieces))
+            self._close_turn(start, final if done else None, "".join(pieces))
             self._last_turn = time.monotonic()
         self.last_error = None
-        usage = getattr(final, "usage", None)
         self.last = {
             "when": time.strftime("%H:%M:%S"),
             "model": getattr(final, "model", self.model),
             "first_s": round(first if first is not None else time.monotonic() - started, 1),
             "total_s": round(time.monotonic() - started, 1),
-            "input_tokens": getattr(usage, "input_tokens", None),
-            "cached_tokens": getattr(usage, "cache_read_input_tokens", None),
-            "output_tokens": getattr(usage, "output_tokens", None),
+            **totals,
+            "tools": used,
+            "sources": [{"url": u, "title": t} for u, t in list(sources.items())[:5]],
             "stop": getattr(final, "stop_reason", None),
         }
         log.info(
-            "claude: %s, first words after %.1f s, %.1f s in all (%s in, %s cached, %s out)",
+            "claude: %s, first words after %.1f s, %.1f s in all (%s in, %s cached, %s out; tools %s)",
             self.last["model"], self.last["first_s"], self.last["total_s"],
-            self.last["input_tokens"], self.last["cached_tokens"], self.last["output_tokens"],
+            totals["input_tokens"], totals["cached_tokens"], totals["output_tokens"], used or "none",
         )  # fmt: skip
 
-    def _close_turn(self, final: Any, said: str) -> None:
-        """Append the answer (append only: earlier turns are never changed)."""
-        if final is not None and getattr(final, "stop_reason", None) != "refusal":
-            # The whole answer, thinking blocks included, exactly as it came.
-            self.messages.append({"role": "assistant", "content": final.content})
-        elif said.strip():
+    def _add_assistant(self, content: Any) -> None:
+        """An assistant turn; a paused turn's continuation is added to it (its content extended)."""
+        if self.messages and self.messages[-1]["role"] == "assistant":
+            prev = self.messages[-1]["content"]
+            self.messages[-1] = {"role": "assistant", "content": [*prev, *content]}
+        else:
+            self.messages.append({"role": "assistant", "content": content})
+
+    def _close_turn(self, start: int, final: Any, said: str) -> None:
+        """Finish the turn that began at ``start`` (append only: earlier turns never change)."""
+        if final is not None and getattr(final, "stop_reason", None) not in (
+            "refusal",
+            "tool_use",
+            "pause_turn",
+        ):
+            # The whole answer, thinking blocks and tool calls included, exactly as it came.
+            self._add_assistant(final.content)
+            return
+        del self.messages[start + 1 :]  # an unfinished tool round must not stay
+        if said.strip():
             # Interrupted (or declined part way): what was said so far.
             self.messages.append({"role": "assistant", "content": said.strip() + " ..."})
-        elif self.messages and self.messages[-1]["role"] == "user":
-            self.messages.pop()  # nothing came back: as if it had not been asked
+        else:
+            del self.messages[start:]  # nothing came back: as if it had not been asked
 
     async def reply(self, text: str, lang: str) -> str:
         """The whole answer at once (slice A; slice B speaks it sentence by sentence)."""
@@ -414,3 +532,19 @@ def _make_client(key: str) -> Any:
     import anthropic
 
     return anthropic.AsyncAnthropic(api_key=key, timeout=TIMEOUT_S, max_retries=1)
+
+
+def _count(final: Any, totals: dict[str, int], used: list[str], sources: dict[str, str]) -> None:
+    """Add one response's tokens, web searches and cited sources to the answer's totals."""
+    usage = getattr(final, "usage", None)
+    totals["input_tokens"] += getattr(usage, "input_tokens", 0) or 0
+    totals["cached_tokens"] += getattr(usage, "cache_read_input_tokens", 0) or 0
+    totals["output_tokens"] += getattr(usage, "output_tokens", 0) or 0
+    searches = getattr(getattr(usage, "server_tool_use", None), "web_search_requests", 0) or 0
+    totals["searches"] += searches
+    used += ["web_search"] * searches
+    for block in getattr(final, "content", []) or []:
+        for c in getattr(block, "citations", None) or []:
+            url = getattr(c, "url", None)
+            if url and url not in sources:
+                sources[url] = getattr(c, "title", None) or url

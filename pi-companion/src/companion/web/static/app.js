@@ -172,7 +172,19 @@ function showClaude(c) {
   $("claudeLast").textContent = l
     ? `Last answer ${l.when}: first words after ${l.first_s} s, ${l.total_s} s in all · ${l.input_tokens ?? "–"} tokens in`
       + ` (${l.cached_tokens ?? 0} cached), ${l.output_tokens ?? "–"} out`
+      + (l.tools && l.tools.length ? ` · used ${[...new Set(l.tools)].map((t) => t === "get_weather" ? "the weather" : t === "web_search" ? `web search ×${l.searches}` : t).join(", ")}` : "")
     : "";
+  const src = $("claudeSources"), skey = JSON.stringify(l ? l.sources : []);
+  if (src.dataset.key !== skey) {
+    src.dataset.key = skey;
+    src.replaceChildren(...((l && l.sources) || []).map((x) => {
+      const li = document.createElement("li");
+      const a = Object.assign(document.createElement("a"), { href: x.url, target: "_blank", rel: "noopener noreferrer", textContent: x.title || x.url });
+      li.append("Source: ", a);
+      return li;
+    }));
+  }
+  if (document.activeElement !== $("claudeSearch")) $("claudeSearch").checked = !!c.web_search;
   const sel = $("claudeModel"), key = JSON.stringify(c.models);
   if (sel.dataset.key !== key) {
     sel.dataset.key = key;
@@ -197,6 +209,7 @@ function setupClaude() {
   $("claudeKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } };
   $("claudeKeyRemove").onclick = () => { if (confirm("Remove the saved API key from the Pi?")) send("claude key remove"); };
   $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
+  $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
 }
 
 // ------------------------------------------------------------------ profile (T1)

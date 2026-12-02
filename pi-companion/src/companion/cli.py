@@ -52,7 +52,9 @@ listen              hear one sentence from the body's microphone (until you paus
                     listen reply off|echo|canned|claude (what it says to what it heard)
 claude              Claude (M6): status; claude key KEY|remove (the Anthropic API key, kept on the Pi),
                     claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
-                    claude forget (a new conversation), claude ask [en|de] TEXT (answer as text)
+                    claude forget (a new conversation), claude ask [en|de] TEXT (answer as text),
+                    claude search on|off (Claude may search the web)
+weather [PLACE]     the weather Claude would get (Open-Meteo; no place: where the robot is)
 profile             who the robot lives with (T1): status; profile name|languages|about [TEXT];
                     profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
                     on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
@@ -91,6 +93,7 @@ from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, V
 from companion.audio.voices import find as find_voice
 from companion.captions import Captions
 from companion.llm.claude import ClaudeChat, ClaudeError
+from companion.llm.weather import Weather
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
@@ -171,11 +174,15 @@ def _parse_claude(line: str, raw_args: list[str]) -> Command:
         return Command("claude", ("remove",) if raw_args[1].lower() == "remove" else ("key", raw_args[1]))
     if sub == "model" and len(raw_args) == 2:
         return Command("claude", ("model", raw_args[1].lower()))
+    if sub == "search" and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
+        return Command("claude", ("search", raw_args[1].lower()))
     if sub == "ask" and len(raw_args) >= 2:
         has_lang = len(raw_args) > 2 and raw_args[1].lower() in ("en", "de")
         words = line.strip().split(None, 3 if has_lang else 2)
         return Command("claude", ("ask", raw_args[1].lower() if has_lang else "en", words[-1]))
-    raise CommandError("claude [status] | key KEY|remove | test | model ID | forget | ask [en|de] TEXT")
+    raise CommandError(
+        "claude [status] | key KEY|remove | test | model ID | forget | search on|off | ask [en|de] TEXT"
+    )
 
 
 _PROFILE_USAGE = (
@@ -296,6 +303,8 @@ def parse_command(line: str) -> Command | None:
         return _parse_claude(line, raw_args)
     if name == "profile":
         return _parse_profile(line, raw_args)
+    if name == "weather":
+        return Command("weather", (line.strip().split(None, 1)[1],) if raw_args else ())
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
@@ -554,6 +563,7 @@ class CommandRunner:
         self.captions: Captions | None = None  # captions under the body figure; set by the assistant
         self.claude: ClaudeChat | None = None  # the conversation with Claude (M6); set by the assistant
         self.profile: Profile | None = None  # who it lives with, places, notes (T1); set by the assistant
+        self.weather: Weather | None = None  # the get_weather tool (T2); set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -628,6 +638,8 @@ class CommandRunner:
                 return await self._claude(cmd.args)
             case "profile":
                 return self._profile(cmd.args)
+            case "weather":
+                return await self._weather(cmd.args)
             case "listen":
                 match cmd.args[0]:
                     case "record":
@@ -840,6 +852,8 @@ class CommandRunner:
                 return await c.test()
             case "model":
                 return c.set_model(str(args[1]))
+            case "search":
+                return c.set_web_search(args[1] == "on")
             case "forget":
                 return c.forget()
             case "ask":
@@ -848,6 +862,17 @@ class CommandRunner:
                 except ClaudeError as exc:
                     return f"no answer: {exc}"
         return c.describe()
+
+    async def _weather(self, args: tuple[Any, ...]) -> str:
+        if self.weather is None:
+            return "the weather is not set up in this companion"
+        text, error = await self.weather.run({"place": str(args[0])} if args else {})
+        if error:
+            return text
+        w = json.loads(text)
+        now = w["now"]
+        days = "; ".join(f"{d['date'][5:]} {d['sky']} {d['min_c']}..{d['max_c']} °C" for d in w["days"])
+        return f"{w['place']}: {now['temperature_c']} °C, {now['sky']}, wind {now['wind_kmh']} km/h · {days}"
 
     def _profile(self, args: tuple[Any, ...]) -> str:
         p = self.profile

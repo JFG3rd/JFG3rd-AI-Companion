@@ -270,7 +270,12 @@
       <select id="claudeModel"></select>
       <button data-cmd="claude forget" title="Start a new conversation (it forgets by itself after 10 quiet minutes)">New conversation</button>
     </div>
+    <div class="row">
+      <label><input type="checkbox" id="claudeSearch"> Claude may search the web
+        <small>(up to 3 searches an answer, about 1 cent each; the weather comes from Open-Meteo, free)</small></label>
+    </div>
     <p class="live" id="claudeLast"></p>
+    <ul class="heard" id="claudeSources"></ul>
     <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it. Only then is what the robot
       hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>

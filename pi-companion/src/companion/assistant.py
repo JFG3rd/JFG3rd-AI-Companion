@@ -31,6 +31,7 @@ from companion.captions import Captions
 from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
 from companion.llm.claude import ClaudeChat
+from companion.llm.weather import Weather
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
@@ -98,6 +99,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     listen.brain = claude
     profile = Profile(cfg.resolve("state/profile.json"))  # who it lives with, places, notes (T1)
     claude.profile = profile
+    weather = Weather(here=lambda: (profile.here() or {}).get("city"))  # the get_weather tool (T2)
+    claude.weather = weather
+    runner.weather = weather
     runner.profile = profile
     captions = Captions(server, cfg.resolve("state/display.json"))  # under the body figure
     runner.captions = captions

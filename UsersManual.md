@@ -560,6 +560,16 @@ the sound) goes to Anthropic. The red Privacy key stops all listening as before.
 Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude model ID`, `claude forget`,
 `claude ask [en|de] TEXT` (the answer as text, nothing spoken).
 
+### Weather and web search
+
+Claude can look up the weather and search the web. Ask "What's the weather like?" (where the robot is now,
+from the *Profile* card's place) or "Will it rain in Hamburg tomorrow?". The weather comes from Open-Meteo
+(free; only the place's name and coordinates go there). Web search runs at Anthropic: up to 3 searches per
+answer, about 1 cent each on top of the tokens; switch it off with *Claude may search the web* on the
+*Claude* card (`claude search on|off`; it starts a new conversation). The card shows which tools the last
+answer used and the sources it cited. Answers that look something up take longer (about 7–8 s for now).
+Console: `weather [PLACE]` shows what Claude would get.
+
 ### Your profile: who you are, where the robot is, notes
 
 Claude knows only what the robot tells it. The panel's **Profile** card holds what it should always know:

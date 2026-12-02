@@ -56,7 +56,7 @@ M5/M6 (plan in *Up next*, step 4); the radar later.**
        city picked by the network it is on, "things to know"); "remember …" / "forget …" by voice adds or
        removes notes, listed and editable on the panel; all of it goes into what Claude is told (kept on the
        Pi in `state/`, never in the repo).
-     - **T2. Tools:** Claude looks up the weather (Open-Meteo, free, no key) for the current city and searches
+     - **T2. Tools** (done 2026-12-02, Pi tests 262; weather 6.9 s and web search 8.1 s on the unit: slice B matters): Claude looks up the weather (Open-Meteo, free, no key) for the current city and searches
        the web (Anthropic's web search, ~$10 per 1000 searches); the spoken answer stays short.
      - **T3. Weather card:** the Pi draws the card (icon, temperature, the next hours and days) at the size of
        the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
