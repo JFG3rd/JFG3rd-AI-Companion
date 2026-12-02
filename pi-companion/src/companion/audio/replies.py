@@ -2,7 +2,8 @@
 
 Modes: ``off`` (it only shows what it heard), ``echo`` (it says it back), ``canned``
 (fixed answers to a few everyday phrases, in the language it heard; anything else
-is said back). Nothing here leaves the Pi.
+is said back). Nothing here leaves the Pi. The fourth mode, ``claude``, asks Claude
+(llm/claude.py, M6); this module is not used for it.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import re
 import time
 from collections.abc import Callable
 
-REPLY_MODES = ("off", "echo", "canned")
+REPLY_MODES = ("off", "echo", "canned", "claude")
 
 EN_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 DE_DAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -74,7 +75,7 @@ def echo(text: str, lang: str) -> str:
 def reply_for(text: str, lang: str, mode: str, now: time.struct_time | None = None) -> str | None:
     """What the robot says to ``text`` (heard in ``lang``), or None."""
     text = text.strip()
-    if mode == "off" or not text:
+    if mode in ("off", "claude") or not text:
         return None
     lang = "de" if lang == "de" else "en"
     if mode == "canned":

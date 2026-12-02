@@ -36,6 +36,7 @@ from companion.audio.hub import AudioHub
 from companion.audio.listen import MicRecorder
 from companion.audio.replies import REPLY_MODES, reply_for
 from companion.audio.stt import SttUnavailable, Transcript, WhisperStt
+from companion.llm.claude import SPOKEN_ERRORS, ClaudeError
 from companion.stackchan.protocol import MsgType, Role, display_text_fields
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
 
@@ -145,7 +146,8 @@ class ListenService:
         self._wake_dir = wake_dir
         self.say = say
         self.stop_speaking = stop_speaking  # a Talk tap while it speaks stops the speech and listens
-        self.reply = "canned"  # what it says to what it heard: off | echo | canned (replies.py)
+        self.reply = "canned"  # what it says to what it heard: off | echo | canned (replies.py) | claude
+        self.brain: Any = None  # ClaudeChat (llm/claude.py) for the claude mode; set by the companion
         self.commands: CommandContext | None = None  # voice commands (commands.py); set by the companion
         self.captions: Any = (
             None  # Captions (captions.py): what it heard, under the body; set by the companion
@@ -153,6 +155,7 @@ class ListenService:
         self.mode = "tap"
         self.wake_model = "hey_jarvis_v0.1"  # a stand-in until "hey robot" is trained
         self.state = "idle"  # idle | waiting (for the wake phrase or a sentence) | listening | thinking
+        self.asking = False  # thinking while Claude answers (not while turning speech into text)
         # What was heard goes to the panel and the body; into the log file only when switched on
         # (a phone call once ended up there, 2026-12-01).
         self.log_text = False
@@ -210,6 +213,7 @@ class ListenService:
             "off": "replies off: it only shows what it heard",
             "echo": "replies: it says back what it heard",
             "canned": "replies: fixed answers to everyday phrases, otherwise it says it back",
+            "claude": "replies: Claude answers (what it hears is sent to Anthropic)",
         }[mode]
 
     def set_log_text(self, on: bool) -> str:
@@ -371,6 +375,7 @@ class ListenService:
             "mode": self.mode,
             "reply": self.reply,
             "state": self.state,
+            "asking": self.asking,
             "model": self.stt.size,
             "wake_phrase": self.phrase_name(self.wake_model),
             "wake_model": self.wake_model,
@@ -647,13 +652,34 @@ class ListenService:
         lang = "de" if (lang or t.language) == "de" else "en"
         if await self._command(t.text, lang):
             return
-        reply = reply_for(t.text, lang, self.reply)
-        if reply is None or self.say is None:
+        if self.reply == "claude":
+            reply = await self._ask_claude(t.text, lang)
+        else:
+            reply = reply_for(t.text, lang, self.reply)
+        if not reply or self.say is None:
             return
         if self.history and self.history[-1]["text"] == t.text:
             self.history[-1]["reply"] = reply
         with contextlib.suppress(Exception):
             await self.say(reply, lang)
+
+    async def _ask_claude(self, text: str, lang: str) -> str | None:
+        """Claude's answer (the face thinks meanwhile); if it cannot answer, why, to be spoken."""
+        if self.brain is None:
+            return None
+        self.state, self.asking = "thinking", True
+        try:
+            reply = await self.brain.reply(text, lang)
+        except ClaudeError as exc:
+            self.last_error = f"Claude: {exc}"
+            return SPOKEN_ERRORS.get(exc.kind, SPOKEN_ERRORS["other"])[lang]
+        finally:
+            self.state, self.asking = "idle", False
+        if self.history and self.history[-1]["text"] == text and self.brain.last:
+            self.history[-1]["claude_s"] = self.brain.last["first_s"]
+        return reply or (
+            "Darauf möchte ich lieber nicht antworten." if lang == "de" else "I'd rather not answer that."
+        )
 
     async def _spot_typed(self, phrase: str) -> tuple[str, str]:
         """Wait for a typed wake phrase: Whisper on each short utterance. Returns what followed it."""

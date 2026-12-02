@@ -30,9 +30,11 @@ from companion.audio.voices import VoiceSettings
 from companion.captions import Captions
 from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
+from companion.llm.claude import ClaudeChat
 from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
+from companion.secret_store import SecretStore
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
 from companion.stackchan.protocol import MsgType, Role
@@ -84,6 +86,15 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         stop_speaking=runner.stop_speaking,
     )
     runner.listen = listen
+    # Claude (M6): the API key from the panel (state/secrets.json) or ANTHROPIC_API_KEY.
+    claude = ClaudeChat(
+        SecretStore(cfg.resolve("state/secrets.json")),
+        cfg.resolve("state/claude.json"),
+        cfg.resolve(cfg.personality_file),
+        config_model=cfg.llm.model,
+    )
+    runner.claude = claude
+    listen.brain = claude
     captions = Captions(server, cfg.resolve("state/display.json"))  # under the body figure
     runner.captions = captions
     listen.captions = captions

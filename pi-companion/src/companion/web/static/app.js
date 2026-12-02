@@ -40,7 +40,7 @@ function connect() {
 
 function send(cmd) {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    logLine(cmd, "not connected to the Pi", false);
+    logLine(cmd.replace(/^(claude key) (?!remove\b)\S+/i, "$1 ****"), "not connected to the Pi", false);
     return;
   }
   ws.send(JSON.stringify({ id: nextId++, cmd }));
@@ -97,6 +97,7 @@ function showState(s) {
   showAttention(h.attention, s.connected && s.connected.head);
   showVoice(s.voice || {});
   showListening(s.listen);
+  showClaude(s.claude);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
@@ -106,6 +107,7 @@ let voiceState = null;
 // ------------------------------------------------------------------ listening
 
 const LISTEN_STATES = { idle: "ready", waiting: "waiting", listening: "listening…", thinking: "turning it into text…" };
+const REPLY_NAMES = { off: "no replies", echo: "says it back", canned: "simple answers", claude: "Claude answers" };
 
 let lastListen = null;
 
@@ -114,7 +116,8 @@ function showListening(l) {
   if (!l) { $("listenState").textContent = "not running"; return; }
   const wake = l.mode === "wake" ? ` · say "${l.wake_phrase}"` : "";
   $("listenState").textContent = l.privacy ? "privacy on: not listening"
-    : `${LISTEN_STATES[l.state] || l.state} · ${l.mode}${wake} · model ${l.model}` + (l.error ? ` · ${l.error}` : "");
+    : `${l.asking ? "Claude is thinking…" : LISTEN_STATES[l.state] || l.state} · ${l.mode}${wake}`
+      + ` · ${REPLY_NAMES[l.reply] || l.reply} · speech model ${l.model}` + (l.error ? ` · ${l.error}` : "");
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
   for (const b of document.querySelectorAll("#listenReplies button")) b.classList.toggle("on", b.dataset.reply === l.reply);
   $("wakeNow").textContent = (l.wake_phrase || "–") + (l.wake_typed ? " (typed; Whisper listens for it)" : "");
@@ -147,10 +150,52 @@ function showListening(l) {
   list.dataset.key = key;
   list.replaceChildren(...[...l.history].reverse().map((h) => {
     const li = document.createElement("li");
-    const timing = h.speech_s ? `${h.language}, ${h.speech_s} s of speech, ${h.stt_s} s to text` : h.language;
+    const timing = (h.speech_s ? `${h.language}, ${h.speech_s} s of speech, ${h.stt_s} s to text` : h.language)
+      + (h.claude_s != null ? `, Claude ${h.claude_s} s` : "");
     li.textContent = `${h.when} (${timing}): ${h.text}` + (h.reply ? `  → ${h.reply}` : "");
     return li;
   }));
+}
+
+function showClaude(c) {
+  if (!c) { $("claudeState").textContent = "not set up"; return; }
+  const model = (c.models || []).find((m) => m.id === c.model);
+  $("claudeState").textContent = (c.key ? "ready" : "no API key") + (model ? ` · ${model.name}` : "")
+    + (c.turns ? ` · ${c.turns} turns` : "") + (c.error ? ` · ${c.error}` : "");
+  $("claudeKeyNow").textContent = c.key
+    ? `set, ends in ${c.key.replace("…", "")}` + (c.key_source === "environment" ? " (from ANTHROPIC_API_KEY)" : "")
+    : "not set";
+  $("claudeKeyRemove").disabled = c.key_source !== "panel";
+  $("claudeTest").textContent = c.last_test ? `Test: ${c.last_test}` : "";
+  const l = c.last;
+  $("claudeLast").textContent = l
+    ? `Last answer ${l.when}: first words after ${l.first_s} s, ${l.total_s} s in all · ${l.input_tokens ?? "–"} tokens in`
+      + ` (${l.cached_tokens ?? 0} cached), ${l.output_tokens ?? "–"} out`
+    : "";
+  const sel = $("claudeModel"), key = JSON.stringify(c.models);
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.replaceChildren(...(c.models || []).map((m) => {
+      const o = document.createElement("option");
+      o.value = m.id;
+      o.textContent = `${m.name} (${m.id})`;
+      return o;
+    }));
+  }
+  if (document.activeElement !== sel) sel.value = c.model;
+}
+
+function setupClaude() {
+  const save = () => {
+    const key = $("claudeKey").value.trim();
+    if (!key) return;
+    $("claudeKey").value = "";
+    send(`claude key ${key}`);  // the Pi echoes it as "claude key ****"
+  };
+  $("claudeKeySave").onclick = save;
+  $("claudeKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } };
+  $("claudeKeyRemove").onclick = () => { if (confirm("Remove the saved API key from the Pi?")) send("claude key remove"); };
+  $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
 }
 
 function showVoice(v) {
@@ -719,6 +764,7 @@ setupFace();
 setupLooks();
 setupTracking();
 setupVoice();
+setupClaude();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

@@ -11,6 +11,7 @@ license = "Apache-2.0"
 dependencies = [
     "websockets>=14,<17",
     "PyYAML>=6.0",
+    "anthropic>=2.16,<3",  # Claude (M6)
 ]
 
 [project.optional-dependencies]

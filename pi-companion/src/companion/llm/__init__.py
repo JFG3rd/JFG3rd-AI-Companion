@@ -1,6 +1,5 @@
-"""Claude integration (Milestone 6): streaming client, prompts, emotion metadata.
+"""Claude integration (Milestone 6): claude.py, the streaming conversation client.
 
-Planned modules: claude_client.py, prompts.py, emotion_parser.py. The model is
-always taken from configuration (CLAUDE_MODEL), never hard-coded.
-Not implemented in Milestone 1.
+The model comes from the panel or the configuration (CLAUDE_MODEL), never hard-coded
+elsewhere. Planned: the emotion-tag parser (slice C).
 """

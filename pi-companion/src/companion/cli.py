@@ -49,7 +49,10 @@ listen              hear one sentence from the body's microphone (until you paus
                     listen log on|off (also write what is heard into the log; off by default),
                     listen phrase NAME (the wake phrase), listen touch 1..16 (the head's top sensor),
                     listen train PHRASE|stop (train a model for your own phrase, in the background),
-                    listen reply off|echo|canned (what it says to what it heard)
+                    listen reply off|echo|canned|claude (what it says to what it heard)
+claude              Claude (M6): status; claude key KEY|remove (the Anthropic API key, kept on the Pi),
+                    claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
+                    claude forget (a new conversation), claude ask [en|de] TEXT (answer as text)
 listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
@@ -71,7 +74,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from companion.audio.hub import AudioHub
 from companion.audio.lipsync import MouthTrack
@@ -83,6 +86,7 @@ from companion.audio.voices import BY_ID as VOICE_BY_ID
 from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, VoiceChoice
 from companion.audio.voices import find as find_voice
 from companion.captions import Captions
+from companion.llm.claude import ClaudeChat, ClaudeError
 from companion.looks_memory import LooksMemory
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
@@ -153,6 +157,35 @@ class Command:
     args: tuple[float | str, ...] = ()
 
 
+def _parse_claude(line: str, raw_args: list[str]) -> Command:
+    sub = raw_args[0].lower() if raw_args else "status"
+    if sub in ("status", "test", "forget") and len(raw_args) <= 1:
+        return Command("claude", (sub,))
+    if sub == "key" and len(raw_args) == 2:
+        # Case kept; never echoed or logged (redact_secret).
+        return Command("claude", ("remove",) if raw_args[1].lower() == "remove" else ("key", raw_args[1]))
+    if sub == "model" and len(raw_args) == 2:
+        return Command("claude", ("model", raw_args[1].lower()))
+    if sub == "ask" and len(raw_args) >= 2:
+        has_lang = len(raw_args) > 2 and raw_args[1].lower() in ("en", "de")
+        words = line.strip().split(None, 3 if has_lang else 2)
+        return Command("claude", ("ask", raw_args[1].lower() if has_lang else "en", words[-1]))
+    raise CommandError("claude [status] | key KEY|remove | test | model ID | forget | ask [en|de] TEXT")
+
+
+def redact_secret(line: str) -> str:
+    """A console line as it may be logged or echoed: the API key replaced."""
+    parts = line.strip().split()
+    if (
+        len(parts) >= 3
+        and parts[0].lower() == "claude"
+        and parts[1].lower() == "key"
+        and parts[2] != "remove"
+    ):
+        return f"{parts[0]} {parts[1]} ****"
+    return line.strip()
+
+
 def parse_command(line: str) -> Command | None:
     """Parse one console line. Returns None for blank lines."""
     parts = line.strip().split()
@@ -212,12 +245,14 @@ def parse_command(line: str) -> Command | None:
         if len(words) < (3 if has_lang else 2):
             raise CommandError("say: expected [en|de] TEXT")
         return Command("say", (lang, words[-1]))
+    if name == "claude":
+        return _parse_claude(line, raw_args)
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
         if raw_args[0].lower() == "reply":
-            if len(raw_args) != 2 or raw_args[1].lower() not in ("off", "echo", "canned"):
-                raise CommandError("listen reply off|echo|canned")
+            if len(raw_args) != 2 or raw_args[1].lower() not in ("off", "echo", "canned", "claude"):
+                raise CommandError("listen reply off|echo|canned|claude")
             return Command("listen", ("reply", raw_args[1].lower()))
         if raw_args[0].lower() == "train":
             if len(raw_args) < 2:
@@ -468,6 +503,7 @@ class CommandRunner:
         self.stt = stt or WhisperStt(Path("state/stt"))
         self.listen: ListenService | None = None  # set by the assistant
         self.captions: Captions | None = None  # captions under the body figure; set by the assistant
+        self.claude: ClaudeChat | None = None  # the conversation with Claude (M6); set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -538,6 +574,8 @@ class CommandRunner:
                 return await self._track(cmd.args)
             case "say":
                 return await self._say(str(cmd.args[0]), str(cmd.args[1]))
+            case "claude":
+                return await self._claude(cmd.args)
             case "listen":
                 match cmd.args[0]:
                     case "record":
@@ -736,6 +774,28 @@ class CommandRunner:
         v = VOICE_BY_ID[c.voice]
         speaker = f", speaker {c.speaker}" if v.speakers > 1 else ""
         return f"{v.name}{speaker} ({v.label}); pitch {c.pitch:+d} %, speed {c.speed} %"
+
+    async def _claude(self, args: tuple[Any, ...]) -> str:
+        c = self.claude
+        if c is None:
+            return "Claude is not set up in this companion"
+        match args[0]:
+            case "key":
+                return c.set_key(str(args[1]))
+            case "remove":
+                return c.remove_key()
+            case "test":
+                return await c.test()
+            case "model":
+                return c.set_model(str(args[1]))
+            case "forget":
+                return c.forget()
+            case "ask":
+                try:
+                    return await c.reply(str(args[2]), str(args[1]))
+                except ClaudeError as exc:
+                    return f"no answer: {exc}"
+        return c.describe()
 
     async def stop_speaking(self) -> None:
         """Stop the speech now (a Talk tap while it speaks)."""

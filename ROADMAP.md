@@ -33,18 +33,18 @@ a preferred order. **Next: M5 and M6 together, the robot talks with Claude (plan
    and answering well need each other; the radar calibration is perfected later). Decided: **Claude Opus 5.5**
    (`CLAUDE_MODEL`, low effort so it starts quickly); a **follow-up window** (~6 s of listening after each
    answer, no wake phrase needed); **echo cancellation on the Pi** for barge-in by voice. Slices:
-   - **A. Claude answers** (M6 core): `llm/claude.py`, an async streaming client (model from the config;
+   - **A. Claude answers** (M6 core; done 2026-12-02, Pi tests 245, answers on the unit): `llm/claude.py`, an async streaming client (model from the config;
      timeout, retry, cancel). **The API key is entered on the panel** (user, 2026-12-02: easy setup for other
      users and workspaces): a *Claude* card with a key field (write-only: the page never gets the key back, it
      shows only "set, ends in …4f2a"), *Test* (one tiny request: works / wrong key / no credit / no network),
      *Remove*, and the model choice. The key is stored on the Pi in `state/secrets.json` (file mode 600,
-     gitignored, never logged); `ANTHROPIC_API_KEY` in the environment still works and wins. Because anyone on
-     the network can open the panel today, changing the key should come with M1.4 (the panel's password)
-     or at least ask for the panel password when one is set; the system prompt from
+     gitignored, never logged); `ANTHROPIC_API_KEY` in the environment still works and wins. The panel
+     already asks for its password (HTTP Basic, random per run unless `web.password` is set); M1.4 adds
+     proper logins; the system prompt from
      `config/personality.yaml` (short spoken sentences, no markdown, the language it heard, the time of day);
      the conversation kept for the session and forgotten after ~10 min of quiet; prompt caching on the fixed
-     part. A new reply mode `claude` next to off/echo/simple; if there is no key or no network it says so once
-     and falls back to the simple answers. The panel's *Listening* card shows the answer and the time to the
+     part. A new reply mode `claude` next to off/echo/simple; if there is no key or no network it says why
+     (en/de). The panel's *Listening* card shows the answer and the time to the
      first sentence. Privacy: what it hears now leaves the Pi for the first time, only in `claude` mode, shown
      on the card; privacy on stops it as before.
    - **B. Speak while it streams** (M5/M7 basics): sentences are cut from the stream and each goes to Piper as

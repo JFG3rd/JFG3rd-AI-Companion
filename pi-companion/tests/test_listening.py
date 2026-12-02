@@ -271,3 +271,37 @@ async def test_captions_follow_the_switch(server, tmp_path) -> None:
     assert cap.style == "comic" and "plain" in await cap.set_style("plain")
     assert Captions(server, tmp_path / "display.json").style == "plain"
     assert caption_fields("Hi", "you", 3, "comic")["style"] == "comic"
+
+
+async def test_claude_replies_and_says_why_not(server, tmp_path) -> None:
+    from companion.audio.stt import Transcript
+    from companion.llm.claude import ClaudeError
+
+    said: list[tuple[str, str]] = []
+
+    async def say(text: str, lang: str = "en") -> None:
+        said.append((text, lang))
+
+    class Brain:
+        def __init__(self) -> None:
+            self.last = {"first_s": 1.2}
+            self.fail: str | None = None
+            self.states: list[str] = []
+
+        async def reply(self, text: str, lang: str) -> str:
+            self.states.append(svc.state)
+            if self.fail:
+                raise ClaudeError(self.fail, "no key")
+            return f"Answer to {text}"
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake", say=say)
+    svc.brain = Brain()
+    assert "Anthropic" in svc.set_reply("claude")
+    svc.history.append({"when": "x", "text": "Tell me a joke", "language": "en"})
+    await svc._respond(Transcript("Tell me a joke", "en", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert said == [("Answer to Tell me a joke", "en")]
+    assert svc.history[-1]["reply"] == "Answer to Tell me a joke" and svc.history[-1]["claude_s"] == 1.2
+    assert svc.brain.states == ["thinking"] and svc.state == "idle"  # the face thinks meanwhile
+    svc.brain.fail = "no_key"
+    await svc._respond(Transcript("Hallo", "de", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert "API-Schlüssel" in said[-1][0] and "Claude" in (svc.last_error or "")

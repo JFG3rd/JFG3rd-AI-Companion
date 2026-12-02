@@ -223,6 +223,7 @@
       <button data-cmd="listen reply off" data-reply="off" title="Only show what it heard">Off</button>
       <button data-cmd="listen reply echo" data-reply="echo" title="Say back what it heard">Echo</button>
       <button data-cmd="listen reply canned" data-reply="canned" title="Answer greetings, the time, the date, thanks...; otherwise say it back">Simple answers</button>
+      <button data-cmd="listen reply claude" data-reply="claude" title="Claude answers (set it up on the Claude card); what it hears is sent to Anthropic">Claude</button>
     </div>
     <div class="buttons">
       <button data-cmd="listen">Listen now</button>
@@ -251,6 +252,27 @@
     <ul class="heard" id="listenHistory"></ul>
     <p class="hint">Tap the top of the head (or the body's Talk key) to talk. The red Privacy key on the body stops all listening: it sends no sound then. While the robot
       speaks it does not listen.</p>
+  </section>
+
+  <section class="card" id="claude">
+    <h2>Claude <small id="claudeState"></small></h2>
+    <div class="row">
+      <label for="claudeKey">API key <b id="claudeKeyNow">–</b>
+        <small>(from console.anthropic.com; kept on the Pi only, never shown again)</small></label>
+      <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+      <button id="claudeKeySave">Save key</button>
+      <button data-cmd="claude test">Test</button>
+      <button id="claudeKeyRemove">Remove key</button>
+    </div>
+    <p class="live" id="claudeTest"></p>
+    <div class="row">
+      <label for="claudeModel">Model</label>
+      <select id="claudeModel"></select>
+      <button data-cmd="claude forget" title="Start a new conversation (it forgets by itself after 10 quiet minutes)">New conversation</button>
+    </div>
+    <p class="live" id="claudeLast"></p>
+    <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it. Only then is what the robot
+      hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>
 
   <section class="card" id="radar">

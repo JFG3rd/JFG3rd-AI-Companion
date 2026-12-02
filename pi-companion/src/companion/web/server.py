@@ -35,7 +35,7 @@ from websockets.http11 import Request, Response
 
 from companion.audio.tts import VOICES
 from companion.audio.voices import CATALOGUE
-from companion.cli import CommandError, CommandRunner, parse_command
+from companion.cli import CommandError, CommandRunner, parse_command, redact_secret
 from companion.config import WebConfig
 from companion.stackchan.protocol import Role
 from companion.stackchan.websocket import DeviceServer
@@ -158,10 +158,11 @@ class WebPanel:
         except CommandError as exc:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": str(exc)})
             return
-        log.info("panel: %s", line.strip())
+        shown = redact_secret(line)  # the API key never reaches the log or the page's console
+        log.info("panel: %s", shown)
         text = await self._runner.run(cmd)
         ok = not text.startswith(("refused", "no ")) and "not connected" not in text and "timeout" not in text
-        await _send(conn, {"type": "result", "id": req_id, "ok": ok, "cmd": line.strip(), "text": text})
+        await _send(conn, {"type": "result", "id": req_id, "ok": ok, "cmd": shown, "text": text})
 
     async def _push_state(self, conn: ServerConnection) -> None:
         while True:
@@ -193,6 +194,7 @@ class WebPanel:
             },
             "radar_cal": self._runner.radar_cal.status(),
             "listen": self._runner.listen.status() if self._runner.listen else None,
+            "claude": self._runner.claude.status() if self._runner.claude else None,
             "captions": bool(self._runner.captions and self._runner.captions.on),
             "caption_style": self._runner.captions.style if self._runner.captions else None,
             "voice": self._voice(),

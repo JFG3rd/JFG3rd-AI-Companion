@@ -512,11 +512,12 @@ the check). The card shows how the phrase was last heard ("checked" after Whispe
 reacts to lighter taps; `listen touch 14`) is saved on the head; raise it if taps are missed, lower it if the
 head starts listening by itself.
 
-**It answers** (*Replies* on the *Listening* card, `listen reply off|echo|canned`): **Simple answers** (the
+**It answers** (*Replies* on the *Listening* card, `listen reply off|echo|canned|claude`): **Simple answers** (the
 default) answers greetings, "how are you", "what time is it", "what's the date", "thank you", "who are you",
 "can you hear me", good morning/evening/night and goodbye, in English or German as you spoke; anything else
 it says back ("You said: ..."). **Echo** always says it back; **Off** only shows it. The panel lists each
-sentence with its timing and the reply. Nothing leaves the Pi; Claude's answers come later (M6).
+sentence with its timing and the reply. Nothing leaves the Pi in these three modes. **Claude** lets Claude
+answer (see *Talking with Claude* below).
 
 **The face listens too:** while it listens the head looks attentive (curious); while it turns speech into text
 it shows its thinking face with a small head tilt; then it goes back to its mood.
@@ -530,6 +531,34 @@ it says in a white speech bubble with a tail up to the robot, and what it heard 
 is a dark strip (white text, blue for what it heard). They hide under a full-screen card.
 
 `listen record [S]` records S seconds into `state/recordings/` and shows the level (to check the microphone).
+
+## Talking with Claude
+
+The robot can answer with Claude (Anthropic's AI). You need an API key from your Anthropic account
+(console.anthropic.com → *API keys*; the account needs credit).
+
+1. On the panel's **Claude** card, paste the key into *API key* and press **Save key** (or Enter). The key is
+   kept on the Pi only (`state/secrets.json`, readable by the companion's user only) and never shown again: the
+   card shows only "set, ends in …4f2a". **Remove key** deletes it. A key in the Pi's environment
+   (`ANTHROPIC_API_KEY`) is used instead, if set.
+2. Press **Test**: one tiny request, then "works: Opus 5.5 answered in 1.2 s", or why not (the key was not
+   accepted, no credit left, no connection).
+3. Choose **Claude** under *Replies* on the *Listening* card (`listen reply claude`).
+
+Now talk to it as usual (Talk key, head tap or the wake phrase). The face thinks while Claude writes; then
+the robot speaks the answer, in the language you used. It remembers the conversation while you talk and
+forgets it after 10 quiet minutes (**New conversation** starts over at once). Voice commands (stop, privacy
+on, louder...) still work and never go to Claude.
+
+*Model* chooses Claude's model: **Opus 5.5** (the default, the smartest), **Sonnet 5.5** or **Haiku 5.5** (the
+fastest and cheapest). The card shows how long the last answer took and the tokens used. An exchange with Opus
+5.5 costs about half a cent to a cent.
+
+**Privacy:** only in the *Claude* mode does what the robot hears leave the Pi: the text of each sentence (not
+the sound) goes to Anthropic. The red Privacy key stops all listening as before.
+
+Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude model ID`, `claude forget`,
+`claude ask [en|de] TEXT` (the answer as text, nothing spoken).
 
 ## Voice Commands
 
