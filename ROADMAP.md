@@ -64,7 +64,7 @@ M5/M6 (plan in *Up next*, step 4); the radar later.**
        on the body's status bar ("Claude $18.40"), always or only when low (amber near, red over).
        Open question (user, 2026-12-02): Haiku as the everyday model and Opus on request ("think carefully"),
        or Haiku calling in Opus by itself; decide after a day or two with Haiku.
-     - **T3. Weather card:** the Pi draws the card (icon, temperature, the next hours and days) at the size of
+     - **T3. Weather card** (done 2026-12-02, Pi tests 289, works on the unit; with the clock card; closed by a tap or "thanks"): the Pi draws the card (icon, temperature, the next hours and days) at the size of
        the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
        URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.
      - **T4. Archive:** every question and answer kept on the Pi in a searchable database (SQLite full-text),

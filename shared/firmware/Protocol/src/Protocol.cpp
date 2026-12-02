@@ -322,13 +322,35 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out)
         out.kind = CardKind::Text;
     } else if (kind != nullptr && std::strcmp(kind, "prompt") == 0) {
         out.kind = CardKind::Prompt;
+    } else if (kind != nullptr && std::strcmp(kind, "image") == 0) {
+        out.kind = CardKind::Image;
     } else {
         return CardResult::Unsupported;
     }
 
     // Text is required; id, title and ttl_s are optional. Nothing is truncated:
     // a field that does not fit is refused, like the Pi refuses to send it.
-    if (!obj["text"].is<const char*>() || !copyOptionalString(obj["text"], out.text, sizeof(out.text)) ||
+    if (out.kind == CardKind::Image) {
+        // A path the Pi drew the card at: "/card/" and 8..40 of [A-Za-z0-9_-]; text optional.
+        if (!obj["path"].is<const char*>() || !copyOptionalString(obj["path"], out.path, sizeof(out.path)) ||
+            std::strncmp(out.path, "/card/", 6) != 0) {
+            return CardResult::Invalid;
+        }
+        const size_t n = std::strlen(out.path + 6);
+        if (n < 8 || n > 40) return CardResult::Invalid;
+        for (const char* c = out.path + 6; *c; ++c) {
+            if (!(std::isalnum(static_cast<unsigned char>(*c)) || *c == '_' || *c == '-')) return CardResult::Invalid;
+        }
+        JsonVariantConst full = obj["full"];
+        if (!full.isNull()) {
+            if (!full.is<bool>()) return CardResult::Invalid;
+            out.full = full.as<bool>();
+        }
+        if (!obj["radar"].isNull() || !obj["actions"].isNull()) return CardResult::Invalid;
+    } else if (!obj["text"].is<const char*>()) {
+        return CardResult::Invalid;
+    }
+    if (!copyOptionalString(obj["text"], out.text, sizeof(out.text)) ||
         !copyOptionalString(obj["id"], out.id, sizeof(out.id)) ||
         !copyOptionalString(obj["title"], out.title, sizeof(out.title))) {
         return CardResult::Invalid;

@@ -19,6 +19,7 @@ PY
 python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -e '.[dev]'
+"$TOOLS/get_fonts.sh" || echo "no card font (umlauts on cards): run tools/get_fonts.sh later"
 echo
 echo "Setup complete."
 

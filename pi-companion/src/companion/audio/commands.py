@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from companion.cards.clock import spoken as clock_spoken
 from companion.profile import meaningful_words
 
 log = logging.getLogger(__name__)
@@ -58,6 +60,17 @@ PHRASES: dict[str, tuple[str, ...]] = {
     "louder": ("louder", "speak up", "volume up", "lauter", "sprich lauter"),
     "quieter": ("quieter", "softer", "volume down", "not so loud", "leiser", "sprich leiser",
                 "nicht so laut"),
+    "thanks": ("thanks", "thank you", "thank you very much", "thanks a lot", "many thanks", "close",
+               "close it", "close the card", "danke", "danke schön", "dankeschön", "vielen dank",
+               "danke sehr", "schließen", "mach zu",
+               # how Whisper has heard them: "danke" as "dunke" (user, 2026-12-02)
+               "dunke", "danka", "dankö", "thank", "thanks you", "thank u"),
+    "time": ("what time is it", "what's the time", "whats the time", "what is the time", "tell me the time",
+             "the time", "time", "clock", "what's the date", "whats the date", "what is the date",
+             "what day is it",
+             "what day is today", "what's today's date", "wie spät ist es", "wie spät", "wie viel uhr ist es",
+             "wieviel uhr ist es", "uhrzeit", "uhr", "welcher tag ist heute", "was ist heute für ein tag",
+             "welches datum haben wir", "datum", "welches datum ist heute"),
     "help": ("what can you do", "help", "commands", "voice commands", "was kannst du", "hilfe", "befehle"),
 }  # fmt: skip
 
@@ -132,6 +145,8 @@ class CommandContext:
     privacy_on: Callable[[], Awaitable[Any]] | None = None
     volume: Callable[[], int | None] | None = None  # the body's volume now
     profile: Any = None  # Profile (profile.py): the notes
+    show_clock: Callable[[str], Awaitable[Any]] | None = None  # "what time is it": the clock card
+    dismiss_card: Callable[[], Awaitable[bool]] | None = None  # "thanks": close the weather card
     noted: Callable[[str, str], Any] | None = None  # (what was noted or forgotten, lang): tells Claude
     # (note as heard, lang) -> (tidied note, what to say) or None: Claude fixes misheard words
     # (only in the claude reply mode: otherwise nothing leaves the Pi).
@@ -153,6 +168,7 @@ SPOKEN = {
         "de": "Du kannst sagen: stopp, Privatsphäre an, folge mir, nicht folgen, schau mich an, lauter, "
         "leiser, Radar kalibrieren, merk dir, und vergiss.",
     },
+    "thanks": {"en": "You're welcome.", "de": "Gern geschehen."},
     "remember": {"en": "Okay, I'll remember that.", "de": "Okay, das merke ich mir."},
     "remembered": {"en": "I know that already.", "de": "Das weiß ich schon."},
     "forget": {"en": "Okay, I've forgotten that.", "de": "Okay, das habe ich vergessen."},
@@ -185,6 +201,14 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
     match m.intent:
         case "remember" | "forget":
             return await _note(m, lang, ctx)
+        case "time":
+            if ctx.show_clock is not None:
+                await ctx.show_clock(lang)
+            return clock_spoken(time.localtime(), lang)
+        case "thanks":
+            # Only while a card the Pi drew is up; otherwise "thanks" is ordinary talk.
+            if ctx.dismiss_card is None or not await ctx.dismiss_card():
+                return None
         case "stop":
             if ctx.stop_speaking:
                 await ctx.stop_speaking()

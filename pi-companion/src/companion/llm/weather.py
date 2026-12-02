@@ -7,12 +7,14 @@ The last result is kept for the weather card on the body (T3).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -20,7 +22,8 @@ log = logging.getLogger(__name__)
 GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT_S = 8.0
-CACHE_S = 600.0  # a forecast is reused for ten minutes
+KEEP_MIN = 30  # a forecast is reused this long (user, 2026-12-02: 30 minutes; set on the panel)
+KEEP_RANGE = (1, 180)
 
 # WMO weather codes (Open-Meteo's weather_code).
 CODES = {
@@ -74,9 +77,19 @@ def describe(code: Any) -> str:
 
 class Weather:
     def __init__(
-        self, here: Callable[[], str | None] = lambda: None, fetch: Callable[..., Any] = _get
+        self,
+        here: Callable[[], str | None] = lambda: None,
+        fetch: Callable[..., Any] = _get,
+        settings_path: Path | None = None,
     ) -> None:
         self._here = here  # the city where the robot is (profile.py)
+        self._settings_path = settings_path
+        self.keep_min = KEEP_MIN
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
+            if settings_path is not None:
+                keep = int(json.loads(settings_path.read_text()).get("keep_min", KEEP_MIN))
+                if KEEP_RANGE[0] <= keep <= KEEP_RANGE[1]:
+                    self.keep_min = keep
         self._fetch = fetch
         self._places: dict[str, dict[str, Any]] = {}
         self._cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
@@ -119,7 +132,7 @@ class Weather:
         days = max(1, min(7, int(days)))
         key = (" ".join(where.lower().split()), days)
         cached = self._cache.get(key)
-        if cached and time.monotonic() - cached[0] < CACHE_S:
+        if cached and time.monotonic() - cached[0] < self.keep_min * 60:
             self.last = cached[1]
             return cached[1]
         p = self.find(where)
@@ -176,6 +189,16 @@ class Weather:
         self._cache[key] = (time.monotonic(), result)
         self.last = result
         return result
+
+    def set_keep(self, minutes: int) -> str:
+        """How long a forecast is reused (minutes)."""
+        if not KEEP_RANGE[0] <= minutes <= KEEP_RANGE[1]:
+            return f"refused: {KEEP_RANGE[0]} to {KEEP_RANGE[1]} minutes"
+        self.keep_min = minutes
+        if self._settings_path is not None:
+            self._settings_path.parent.mkdir(parents=True, exist_ok=True)
+            self._settings_path.write_text(json.dumps({"keep_min": minutes}))
+        return f"the weather is kept for {minutes} minutes"
 
     async def run(self, args: Any) -> tuple[str, bool]:
         """The tool call: (result text for Claude, is_error)."""

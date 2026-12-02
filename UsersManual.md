@@ -586,6 +586,16 @@ answer, about 1 cent each on top of the tokens; switch it off with *Claude may s
 answer used and the sources it cited. Answers that look something up take longer (about 7–8 s for now).
 Console: `weather [PLACE]` shows what Claude would get.
 
+**The weather card:** after an answer that looked up the weather, the body shows a weather card while the robot
+speaks, and it stays until you **tap it** (the full-screen card: tap anywhere) or say **"thanks"** ("thank you",
+"close", "danke", "vielen Dank", "schließen"; the robot answers "You're welcome"). It shows the place, now (icon, temperature, sky, feels like, wind), the next hours and the next
+days, in the language you asked in. It sits beside the figure (landscape) or below it (portrait). The **Weather
+card** button on the *Body display* card shows it any time; console: `weather card [en|de] [PLACE]`, or
+`weather full …` for full screen. The robot keeps a forecast for **30 minutes** (*Keep the weather for* on the
+*Claude* card, `weather keep MIN`, 1–180) and only looks it up again after that. Open-Meteo is free either way:
+the cost of a weather question is Claude's answer (about 1 cent). The Pi draws it (`tools/get_fonts.sh` once, for umlauts) and the body
+fetches it from the Pi.
+
 ### What it costs, and budgets
 
 The robot counts what it spends at Anthropic's list prices: every answer, web search and note clean-up. The
@@ -650,6 +660,8 @@ music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
 | calibrate the radar [at 70 centimeters] · Radar kalibrieren | starts the radar calibration (1 m if no distance) |
 | remember that … · merk dir, dass … | keeps a note in your profile (see *Your profile*) |
 | forget that … · vergiss … | removes the note that best matches |
+| what time is it · what's the date · wie spät ist es · welcher Tag ist heute | says the time and the date, and shows the clock card: the time in large bold digits, the date and this month's calendar with today marked (updated each minute; closed with a tap or "thanks"). Never goes to Claude, so it costs nothing |
+| thanks · close · danke · schließen | closes the weather or the clock card (only while one is shown; otherwise it is ordinary talk) |
 | what can you do · help · was kannst du | lists the commands |
 
 During the radar calibration it also listens by itself after each question: **start** (or ready, go, los),

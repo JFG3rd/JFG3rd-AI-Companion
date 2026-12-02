@@ -352,6 +352,28 @@ def display_text_fields(
     }
 
 
+_CARD_PATH = re.compile(r"^/card/[A-Za-z0-9_-]{8,40}$")
+
+
+def image_card_fields(
+    path: str, card_id: str | None = None, ttl_s: int = 0, title: str | None = None, full: bool = False
+) -> dict[str, Any]:
+    """A card the Pi drew (cards/store.py): the body fetches <path>?w=&h= at its card size (RGB565).
+    The title is shown instead if it cannot be loaded."""
+    if not _CARD_PATH.match(path):
+        raise ValueError("path must be /card/<token>")
+    if card_id is not None and not 0 < len(card_id) <= CARD_ID_MAX:
+        raise ValueError(f"card id must be 1..{CARD_ID_MAX} characters")
+    if not 0 <= int(ttl_s) <= CARD_TTL_MAX_S:
+        raise ValueError(f"ttl_s must be within 0..{CARD_TTL_MAX_S}")
+    fields: dict[str, Any] = {"card": "image", "path": path, "ttl_s": int(ttl_s), "full": bool(full)}
+    if card_id is not None:
+        fields["id"] = card_id
+    if title is not None:
+        fields["title"] = _check_bytes(title, CARD_TITLE_MAX_BYTES, "title")
+    return fields
+
+
 def prompt_card_fields(
     card_id: str,
     text: str,

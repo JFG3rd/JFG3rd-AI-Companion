@@ -197,6 +197,7 @@ class WebPanel:
             "claude": self._runner.claude.status() if self._runner.claude else None,
             "profile": self._runner.profile.status() if self._runner.profile else None,
             "costs": self._runner.costs.status() if self._runner.costs else None,
+            "weather_keep_min": self._runner.weather.keep_min if self._runner.weather else None,
             "captions": bool(self._runner.captions and self._runner.captions.on),
             "caption_style": self._runner.captions.style if self._runner.captions else None,
             "voice": self._voice(),

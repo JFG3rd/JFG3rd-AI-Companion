@@ -104,6 +104,7 @@ function showState(s) {
   showClaude(s.claude);
   showProfile(s.profile);
   showCosts(s.costs);
+  setNumberIfIdle("weatherKeep", s.weather_keep_min);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
@@ -253,6 +254,7 @@ function setupCosts() {
   $("costLimit").onchange = (e) => { send(`cost limit ${e.target.value}`); e.target.blur(); };
   $("costWarn").onchange = (e) => { if (e.target.value !== "") send(`cost warn ${e.target.value}`); };
   $("costBody").onchange = (e) => { send(`cost body ${e.target.value}`); e.target.blur(); };
+  $("weatherKeep").onchange = (e) => { if (e.target.value !== "") send(`weather keep ${Math.round(e.target.value)}`); };
 }
 
 // ------------------------------------------------------------------ profile (T1)

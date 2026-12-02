@@ -34,6 +34,10 @@ def frame_dbfs(pcm: bytes) -> float:
     return 20 * math.log10(rms / 32768) if rms > 0 else -120.0
 
 
+SHORT_S = 1.5  # utterances shorter than this get silence around them
+PAD_S = 0.4
+
+
 @dataclass
 class EndpointConfig:
     above_floor_db: float = 12.0  # speech: this far above the room's level
@@ -145,13 +149,21 @@ class WhisperStt:
             log.info("stt: %s model loaded in %.1f s", size, time.monotonic() - started)
         return self._models[size]
 
-    def transcribe(self, pcm: bytes, size: str | None = None, language: str | None = None) -> Transcript:
-        """Text of one utterance (16 kHz mono 16-bit PCM). Blocking: run it in a thread."""
+    def transcribe(
+        self, pcm: bytes, size: str | None = None, language: str | None = None, hint: str | None = None
+    ) -> Transcript:
+        """Text of one utterance (16 kHz mono 16-bit PCM). Blocking: run it in a thread.
+
+        hint: words that are likely now (Whisper's hotwords), e.g. "thanks" while a card is up."""
         import numpy as np
 
         size = size or self.size
         model = self._model(size)
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        if len(audio) < SHORT_S * SAMPLE_RATE:
+            # A single short word ("thanks", 0.6 s) often came back as nothing: give it some silence.
+            pad = np.zeros(int(PAD_S * SAMPLE_RATE), dtype=np.float32)
+            audio = np.concatenate([pad, audio, pad])
         started = time.monotonic()
         options = {
             "beam_size": 1,
@@ -159,6 +171,8 @@ class WhisperStt:
             "without_timestamps": True,
             "vad_filter": False,  # the Endpointer already cut out the utterance
         }
+        if hint:
+            options["hotwords"] = hint
         prob = 1.0
         if language is None:
             # One pass: Whisper finds the language from the same audio it transcribes (deciding it

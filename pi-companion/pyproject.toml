@@ -12,6 +12,7 @@ dependencies = [
     "websockets>=14,<17",
     "PyYAML>=6.0",
     "anthropic>=2.16,<3",  # Claude (M6)
+    "Pillow>=11",  # cards drawn for the body (weather, T3)
 ]
 
 [project.optional-dependencies]

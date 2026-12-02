@@ -19,11 +19,17 @@ public:
     void show(const char* title, const char* text, const body::Rect& where, const char* const* labels = nullptr,
               int n = 0, int pressed = -1);
     void hide();
+    // A card the Pi drew (RGB565, w x h pixels, kept by the caller until clearImage()).
+    void showImage(const uint8_t* pixels, int32_t w, int32_t h, const body::Rect& where);
+    // Stop showing the pixels (before the caller frees them).
+    void clearImage();
 
 private:
     lv_obj_t* _panel = nullptr;
     lv_obj_t* _title = nullptr;
     lv_obj_t* _text  = nullptr;
+    lv_obj_t* _image = nullptr;
+    lv_image_dsc_t _dsc = {};
     lv_obj_t* _buttons[body::kMaxPromptButtons] = {};
     lv_obj_t* _button_labels[body::kMaxPromptButtons] = {};
 };

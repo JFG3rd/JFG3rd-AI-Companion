@@ -496,6 +496,24 @@ void test_parse_cost()
     }
 }
 
+void test_parse_image_card()
+{
+    DisplayCard card;
+    const char* ok = R"({"type":"display_show","card":"image","id":"weather","path":"/card/Xk3vQ9mT2pLa","title":"Weather","ttl_s":60,"full":true})";
+    TEST_ASSERT_EQUAL(CardResult::Ok, parseDisplayCard(ok, std::strlen(ok), card));
+    TEST_ASSERT_TRUE(card.kind == CardKind::Image);
+    TEST_ASSERT_EQUAL_STRING("/card/Xk3vQ9mT2pLa", card.path);
+    TEST_ASSERT_TRUE(card.full);
+    TEST_ASSERT_EQUAL_UINT32(60, card.ttl_s);
+    for (const char* bad : {R"({"type":"display_show","card":"image"})",
+                            R"({"type":"display_show","card":"image","path":"/etc/passwd"})",
+                            R"({"type":"display_show","card":"image","path":"/card/short"})",
+                            R"({"type":"display_show","card":"image","path":"/card/../../secret1"})",
+                            R"({"type":"display_show","card":"image","path":"/card/Xk3vQ9mT2pLa","radar":true})"}) {
+        TEST_ASSERT_EQUAL(CardResult::Invalid, parseDisplayCard(bad, std::strlen(bad), card));
+    }
+}
+
 void test_parse_status_bar()
 {
     StatusBarUpdate u;
@@ -976,6 +994,7 @@ int main(int, char**)
     RUN_TEST(test_parse_caption);
     RUN_TEST(test_parse_cost);
     RUN_TEST(test_parse_status_bar);
+    RUN_TEST(test_parse_image_card);
     RUN_TEST(test_parse_display_card_refusals);
     RUN_TEST(test_parse_display_card_length_limits);
     RUN_TEST(test_encode_hello_role);

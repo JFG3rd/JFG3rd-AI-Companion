@@ -28,6 +28,8 @@ from companion.audio.stt import WhisperStt
 from companion.audio.tts import PiperTts
 from companion.audio.voices import VoiceSettings
 from companion.captions import Captions
+from companion.cards.show import CardShow
+from companion.cards.store import CardStore
 from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
 from companion.llm.claude import ClaudeChat
@@ -104,9 +106,17 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     costs = CostBook(cfg.resolve("state/costs.json"))  # what Claude costs, budgets (M6)
     claude.costs = costs
     runner.costs = costs
-    weather = Weather(here=lambda: (profile.here() or {}).get("city"))  # the get_weather tool (T2)
+    weather = Weather(  # the get_weather tool (T2)
+        here=lambda: (profile.here() or {}).get("city"), settings_path=cfg.resolve("state/weather.json")
+    )
     claude.weather = weather
     runner.weather = weather
+    card_store = CardStore()  # cards the Pi draws for the body (T3), fetched from /card/<token>
+    server.cards = card_store
+    cards = CardShow(server, card_store, weather)
+    runner.cards = cards
+    listen.cards = cards
+    listen.expect = cards.expect
     runner.profile = profile
     captions = Captions(server, cfg.resolve("state/display.json"))  # under the body figure
     runner.captions = captions
@@ -136,12 +146,15 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         profile=profile,
         noted=claude.noted,
         tidy=tidy_note,
+        dismiss_card=cards.dismiss,
+        show_clock=cards.clock,
     )
     radar_cal.ask = listen.ask_for_commands  # the calibration listens for start / save / again / cancel
     server.on_button = listen.on_button
     server.on_privacy = listen.on_privacy
     listen.start()
     status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
+    clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()
@@ -152,6 +165,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         log.info("shutting down")
         preload.cancel()
         status_task.cancel()
+        clock_task.cancel()
         if cli_task:
             cli_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

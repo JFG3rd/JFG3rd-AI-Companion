@@ -386,8 +386,8 @@ selectors and combined face + body looks.
 
 ### `display_show`
 Show an information card; the body returns to its animation when the card is cleared or expires. Acked.
-- `card`: kind. `text` (information) or `prompt` (a question with buttons); `weather`, `image` and `diagram`
-  are reserved. An unknown kind is refused with `ok:false, error:"unsupported_card"`.
+- `card`: kind. `text` (information), `prompt` (a question with buttons) or `image` (a card the Pi drew);
+  `weather` and `diagram` are reserved. An unknown kind is refused with `ok:false, error:"unsupported_card"`.
 - `prompt` only: `actions`, 1–3 buttons `{"id": "[a-z0-9_]{1,23}", "label": "≤ 24 bytes"}` (a missing label
   shows the id), and `id` is required. The body shows a prompt full screen with the buttons along the
   bottom; a tap sends `card_action`. `actions` on a text card is `invalid_fields`.
@@ -395,7 +395,14 @@ Show an information card; the body returns to its animation when the card is cle
 - `ttl_s`: seconds until the card expires; `0` = until cleared or replaced (maximum 3600).
 - `radar` (optional, boolean): show the body's own live radar plot (raw sensor view) on one half of the
   screen and the card on the other. The radar calibration uses it; its marks arrive as `radar_view`.
-- Images will travel as a URL the body fetches from the Pi, never inline (frame limit).
+- `image` only: `path` (required, `/card/` and an 8–40 character token of `[A-Za-z0-9_-]`) and `full`
+  (optional, boolean: full screen instead of beside the figure, or below it in portrait). The body fetches
+  `http://<pi>:<port><path>?w=W&h=H` on the device port at the size of its card area (377×532 beside the figure,
+  568×351 below it, 992×532 or 568×956 full screen) and expects exactly W×H×2 bytes of RGB565, little-endian,
+  rows top down; anything else is not shown. Until it arrives the card shows `title` and "Loading...", and
+  says so if it fails. `text` is optional; `actions` and `radar` are `invalid_fields`. Images never travel
+  inline (frame limit). The Pi answers `404` for an unknown or expired token (an hour), so nothing but its
+  own cards can be fetched.
 
 ```json
 {"v":1,"type":"display_show","seq":52,"t_ms":90500,"request_id":"pi-17","card":"text","id":"hello",
@@ -403,6 +410,8 @@ Show an information card; the body returns to its animation when the card is cle
 {"v":1,"type":"display_show","seq":71,"t_ms":98500,"card":"prompt","id":"radar-cal","radar":true,
  "title":"Radar calibration - walk 1/2","text":"Now walk slowly along the line to the other end, then stand still.",
  "actions":[{"id":"cancel","label":"Cancel"}]}
+{"v":1,"type":"display_show","seq":66,"t_ms":77000,"request_id":"pi-31","card":"image","id":"weather",
+ "path":"/card/Xk3vQ9mT2pLa","title":"Weather","ttl_s":60,"full":false}
 ```
 
 ### `radar_view`
@@ -610,7 +619,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 |---|---|---|---|
 | `emotion` extensions | Pi → all | 3 / 6 | More continuous parameters (`attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
 | `gesture` names | Pi → head, body | 7 | More than `tantrum`: nods, tilts, arm gestures on the body (small ones as offsets over the base pose) |
-| `display_show` cards | Pi → body | 6 / 11 | `weather`, `image` (by URL from the Pi), `diagram` |
+| `display_show` cards | Pi → body | 6 / 11 | `weather` (now an `image` card the Pi draws), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` visemes | Pi → SC | 5 | Mouth shapes per sound (level 2), on top of today's `mouth` level |
 | raw radar mode | SC → Pi | later | Optional per-frame radar dump for diagnostics |

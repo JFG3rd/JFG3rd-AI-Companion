@@ -19,9 +19,12 @@ import itertools
 import logging
 from collections.abc import Callable, Mapping
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from websockets.asyncio.server import Server, ServerConnection, serve
+from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Request, Response
 
 from companion import __version__
 from companion.audio.hub import AudioHub
@@ -74,6 +77,7 @@ class DeviceServer:
         self._background: set[asyncio.Task[None]] = set()
         # The body's audio link (/audio), when the companion has audio enabled.
         self.audio: AudioHub | None = None
+        self.cards: Any = None  # CardStore (cards/store.py): GET /card/<token> for the body
         # Called with (card_id, action) when the body reports a tap on a prompt card.
         self.on_card_action: Callable[[str, str], None] | None = None
         # The body's keycaps (key, action) and its privacy switch (on), for the listening service.
@@ -82,7 +86,9 @@ class DeviceServer:
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
-        self._server = await serve(self._handle, self._cfg.listen_host, self._cfg.listen_port)
+        self._server = await serve(
+            self._handle, self._cfg.listen_host, self._cfg.listen_port, process_request=self._process_request
+        )
         log.info("waiting for devices on ws://%s:%d%s", self._cfg.listen_host, self.port, self._cfg.path)
         self._ping_task = asyncio.create_task(self._ping_loop(), name="device-ping")
 
@@ -174,6 +180,31 @@ class DeviceServer:
         if session is None:
             raise NotConnectedError(f"{role_label(role)} is not connected")
         return session
+
+    # ------------------------------------------------------------------ cards (plain HTTP)
+    async def _process_request(self, connection: ServerConnection, request: Request) -> Response | None:
+        """GET /card/<token>?w=&h= : a card the Pi drew, as RGB565 for the body (cards/store.py).
+        Everything else goes on to the WebSocket handshake."""
+        url = urlsplit(request.path)
+        if not url.path.startswith("/card/"):
+            return None
+        query = parse_qs(url.query)
+        try:
+            width, height = int(query["w"][0]), int(query["h"][0])
+        except (KeyError, ValueError, IndexError):
+            width = height = 0
+        pixels = None
+        if self.cards is not None:
+            try:
+                pixels = await asyncio.to_thread(self.cards.pixels, url.path, width, height)
+            except Exception:
+                log.exception("drawing card %s failed", url.path)
+        if pixels is None:
+            return Response(404, "Not Found", Headers([("Content-Length", "0")]), b"")
+        headers = Headers(
+            [("Content-Type", "application/octet-stream"), ("Content-Length", str(len(pixels)))]
+        )
+        return Response(200, "OK", headers, pixels)
 
     # ------------------------------------------------------------------ connections
     async def _handle(self, conn: ServerConnection) -> None:

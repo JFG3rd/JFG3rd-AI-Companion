@@ -116,7 +116,9 @@ bool gestureFromString(const char* name, Gesture& out);
 // head also uses), so the body reads the card in a second pass.
 // Text: information. Prompt: a question with up to kCardMaxActions buttons; a tap
 // on one sends card_action (encodeCardAction) with the card id and the action id.
-enum class CardKind : uint8_t { Text, Prompt };
+// Image: a card the Pi drew; the body fetches <path>?w=&h= from the Pi (w*h*2 bytes of RGB565).
+enum class CardKind : uint8_t { Text, Prompt, Image };
+constexpr size_t kCardPathLen = 48;  // "/card/" + an 8..40 character token
 
 constexpr size_t kCardMaxActions    = 3;
 constexpr size_t kCardActionIdLen   = 24;  // [a-z0-9_], <= 23 characters
@@ -136,6 +138,8 @@ struct DisplayCard {
     CardAction actions[kCardMaxActions];
     uint8_t action_count     = 0;  // Prompt: 1..kCardMaxActions; Text: 0
     bool radar               = false;  // show the live radar plot beside the card (radar calibration)
+    char path[kCardPathLen]  = "";     // Image: where to fetch it on the Pi
+    bool full                = false;  // Image: full screen
 };
 
 enum class CardResult : uint8_t {

@@ -352,6 +352,7 @@ void App::initNetwork()
     }
     const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress};
     web_server_start(&cb);
+    _fetcher.start();  // image cards from the Pi
     // Other devices on the network probe the console (e.g. ONVIF camera scans, POST
     // /onvif/device_service every few seconds): each refusal logged two warnings.
     esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
@@ -653,12 +654,35 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 _radar_marks = proto::RadarViewUpdate{};  // marks belong to the card they came with
                 _marks_dirty = true;
             }
+            // The same image card again (the clock each minute): keep showing the old pixels
+            // until the new ones are here, so it never flashes "Loading...".
+            const bool refresh = _card.visible() && _card_pixels && _card_content.kind == proto::CardKind::Image &&
+                                 incoming.kind == proto::CardKind::Image && incoming.id[0] &&
+                                 std::strcmp(incoming.id, _card_content.id) == 0 && incoming.full == _card_content.full;
             _card_content = incoming;
             _pressed_button = -1;
             _card.show(_card_content.id, _card_content.ttl_s, now);
-            // A prompt takes the whole screen: big buttons, nothing else to tap by mistake.
-            _card_full = _card_content.kind == proto::CardKind::Prompt || _card_content.radar ||
-                         !body::cardFits(_layout.card, std::strlen(_card_content.title), std::strlen(_card_content.text));
+            _card_release  = !refresh;  // the last card's pixels go at the next frame
+            _card_failed   = false;
+            _card_fetch_id = 0;
+            if (_card_content.kind == proto::CardKind::Image) {
+                // A card the Pi drew: fetched at exactly the size it will have here.
+                _card_full = _card_content.full;
+                const body::Rect& r = _card_full ? _layout.card_full : _layout.card;
+                char host[64];
+                uint16_t port;
+                {
+                    std::lock_guard<std::mutex> lock(_settings_mutex);
+                    std::snprintf(host, sizeof(host), "%s", _settings.pi_host);
+                    port = _settings.pi_port;
+                }
+                _card_fetch_id = _fetcher.request(host, port, _card_content.path, r.w, r.h);
+            } else {
+                // A prompt takes the whole screen: big buttons, nothing else to tap by mistake.
+                _card_full = _card_content.kind == proto::CardKind::Prompt || _card_content.radar ||
+                             !body::cardFits(_layout.card, std::strlen(_card_content.title),
+                                             std::strlen(_card_content.text));
+            }
             _card_dirty = true;
             ESP_LOGI(TAG, "card '%s' shown%s (ttl %lu s)", _card_content.id, _card_full ? " full screen" : "",
                      static_cast<unsigned long>(_card_content.ttl_s));
@@ -784,6 +808,9 @@ void App::pollInput(uint32_t now)
                 (gesture == proto::TouchGesture::LongPress && _layout.status.contains(ev.x, ev.y))) {
                 openMenu(now);  // the Menu button, or a long press anywhere on the status bar
                 continue;
+            }
+            if (gesture == proto::TouchGesture::Tap && dismissImageCard(ev.x, ev.y, now)) {
+                continue;  // a tap on a card the Pi drew closes it
             }
             const body::Rect* card = _card.visible() ? &cardRect() : nullptr;
             const auto region      = static_cast<proto::TouchRegion>(
@@ -1020,6 +1047,25 @@ const body::Rect& App::cardRect() const
     return _card_full ? _layout.card_full : _layout.card;
 }
 
+// A card the Pi drew (the weather) stays until tapped: a tap on it, or anywhere when it fills the
+// screen, closes it and tells the Pi (card_action "dismiss").
+bool App::dismissImageCard(int32_t x, int32_t y, uint32_t now)
+{
+    if (!_card.visible() || _card_content.kind != proto::CardKind::Image) {
+        return false;
+    }
+    if (!_card_full && !cardRect().contains(x, y)) {
+        return false;
+    }
+    ESP_LOGI(TAG, "card '%s' closed by a tap", _card_content.id);
+    if (_session && _card_content.id[0]) {
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), _card_content.id, "dismiss", ++_seq, now));
+    }
+    _card.clear(_card_content.id[0] ? _card_content.id : nullptr);
+    _card_dirty = true;
+    return true;
+}
+
 bool App::handlePromptTap(int32_t x, int32_t y, uint32_t now)
 {
     if (!_card.visible() || _card_content.kind != proto::CardKind::Prompt) {
@@ -1089,6 +1135,27 @@ void App::render(uint32_t now)
         return;
     }
     _body_view.update(_model.pose());
+    if (_card_release) {  // a new card: the old one's pixels can go now (under the LVGL lock)
+        _card_release = false;
+        releaseCardPixels();
+    }
+    if (_card_fetch_id != 0) {  // an image card: its download finished?
+        uint8_t* px = nullptr;
+        int32_t w = 0, h = 0;
+        const CardFetcher::Result r = _fetcher.take(_card_fetch_id, &px, &w, &h);
+        if (r == CardFetcher::Result::Ready) {
+            releaseCardPixels();
+            _card_pixels = px;
+            _card_px_w   = w;
+            _card_px_h   = h;
+            _card_fetch_id = 0;
+            _card_dirty  = true;
+        } else if (r == CardFetcher::Result::Failed) {
+            _card_failed   = true;
+            _card_fetch_id = 0;
+            _card_dirty    = true;
+        }
+    }
     if (_card_dirty) {
         _card_dirty = false;
         // The body stays put beside a normal card; a long text takes the
@@ -1099,7 +1166,15 @@ void App::render(uint32_t now)
             _radar_marks = proto::RadarViewUpdate{};
             _marks_dirty = true;
         }
-        if (_card.visible()) {
+        if (_card.visible() && _card_content.kind == proto::CardKind::Image) {
+            if (_card_pixels) {
+                _card_view.showImage(_card_pixels, _card_px_w, _card_px_h, cardRect());
+            } else {
+                _card_view.show(_card_content.title[0] ? _card_content.title : "Card",
+                                _card_failed ? "This card could not be loaded from the Pi." : "Loading...",
+                                cardRect());
+            }
+        } else if (_card.visible()) {
             const char* labels[proto::kCardMaxActions];
             const int n = _card_content.kind == proto::CardKind::Prompt ? _card_content.action_count : 0;
             for (int i = 0; i < n; ++i) labels[i] = _card_content.actions[i].label;
@@ -1107,6 +1182,8 @@ void App::render(uint32_t now)
                             labels, n, _pressed_button);
         } else {
             _card_view.hide();
+            releaseCardPixels();
+            _card_fetch_id = 0;  // a download for a card that is gone is dropped
         }
     }
     // The live radar beside a radar card (the calibration): targets ~10 a second, the Pi's marks on change.
@@ -1233,6 +1310,16 @@ void App::sendHello(uint32_t now)
     info.caps_count = sizeof(kCaps) / sizeof(kCaps[0]);
     info.role       = "body";
     transmit(proto::encodeHello(_tx, sizeof(_tx), info, ++_seq, now));
+}
+
+// Under the LVGL lock: the image card stops pointing at the pixels before they are freed.
+void App::releaseCardPixels()
+{
+    _card_view.clearImage();
+    if (_card_pixels) {
+        heap_caps_free(_card_pixels);
+        _card_pixels = nullptr;
+    }
 }
 
 void App::setStatusLayout(uint8_t layout)

@@ -29,6 +29,11 @@ void CardView::create(lv_obj_t* screen)
     lv_obj_set_style_text_color(_text, lv_color_hex(0xDFE6EE), 0);
     lv_obj_set_style_text_line_space(_text, 4, 0);
 
+    // A card the Pi drew: shown instead of the panel.
+    _image = lv_image_create(screen);
+    lv_obj_set_clickable(_image, false);  // the screen hit-tests touches
+    lv_obj_set_hidden(_image, true);
+
     // Buttons are screen children above the panel, at the rects the app hit-tests.
     for (int i = 0; i < body::kMaxPromptButtons; ++i) {
         lv_obj_t* b = lv_obj_create(screen);
@@ -76,12 +81,45 @@ void CardView::show(const char* title, const char* text, const body::Rect& where
         lv_obj_set_hidden(_title, true);
     }
     lv_label_set_text(_text, text ? text : "");
+    lv_obj_set_hidden(_image, true);
     lv_obj_set_hidden(_panel, false);
+}
+
+void CardView::showImage(const uint8_t* pixels, int32_t w, int32_t h, const body::Rect& where)
+{
+    clearImage();
+    _dsc                 = {};
+    _dsc.header.magic    = LV_IMAGE_HEADER_MAGIC;
+    _dsc.header.cf       = LV_COLOR_FORMAT_RGB565;
+    _dsc.header.w        = static_cast<uint32_t>(w);
+    _dsc.header.h        = static_cast<uint32_t>(h);
+    _dsc.header.stride   = static_cast<uint32_t>(w) * 2;
+    _dsc.data_size       = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 2;
+    _dsc.data            = pixels;
+    lv_image_set_src(_image, &_dsc);
+    lv_obj_set_pos(_image, where.x, where.y);
+    lv_obj_set_size(_image, w, h);
+    lv_obj_set_hidden(_panel, true);
+    for (lv_obj_t* b : _buttons) {
+        if (b) lv_obj_set_hidden(b, true);
+    }
+    lv_obj_set_hidden(_image, false);
+}
+
+void CardView::clearImage()
+{
+    if (!_image) return;
+    lv_obj_set_hidden(_image, true);
+    if (_dsc.data) {
+        lv_image_set_src(_image, nullptr);  // no image cache here (LV_CACHE_DEF_SIZE 0): nothing to drop
+        _dsc = {};
+    }
 }
 
 void CardView::hide()
 {
     lv_obj_set_hidden(_panel, true);
+    if (_image) lv_obj_set_hidden(_image, true);
     for (lv_obj_t* b : _buttons) {
         if (b) lv_obj_set_hidden(b, true);
     }

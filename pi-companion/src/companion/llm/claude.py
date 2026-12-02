@@ -51,7 +51,9 @@ MAX_ROUNDS = 5  # tool calls and their results within one answer
 TOOLS_NOTE = (
     "Tools: you can look up the weather (get_weather){web}. Use them when the answer depends on current "
     "information. Do not announce that you are looking something up and do not read out web addresses; "
-    "just give the answer, in a sentence or two."
+    "just give the answer, in a sentence or two. Call get_weather for every question about the weather, even "
+    "if you looked it up earlier in this conversation: the robot shows the weather on its display from that "
+    "call, and it is cheap (the forecast is kept for a while)."
 )
 HAIKU = "claude-haiku-5-5"
 # Said once a day after an answer (CostBook.warning() keys), English and German.

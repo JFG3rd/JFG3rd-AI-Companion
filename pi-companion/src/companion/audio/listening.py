@@ -148,6 +148,9 @@ class ListenService:
         self.stop_speaking = stop_speaking  # a Talk tap while it speaks stops the speech and listens
         self.reply = "canned"  # what it says to what it heard: off | echo | canned (replies.py) | claude
         self.brain: Any = None  # ClaudeChat (llm/claude.py) for the claude mode; set by the companion
+        self.cards: Any = None  # CardShow (cards/show.py): the weather card after a weather answer
+        # Words likely now, for Whisper (e.g. "thanks" while a card waits to be closed); set by the companion.
+        self.expect: Callable[[], str | None] | None = None
         self.commands: CommandContext | None = None  # voice commands (commands.py); set by the companion
         self.captions: Any = (
             None  # Captions (captions.py): what it heard, under the body; set by the companion
@@ -512,7 +515,8 @@ class ListenService:
             return None
         self.state = "thinking"
         try:
-            t = await asyncio.to_thread(self.stt.transcribe, ep.audio)
+            hint = self.expect() if self.expect is not None else None
+            t = await asyncio.to_thread(self.stt.transcribe, ep.audio, None, None, hint)
         except SttUnavailable as exc:
             self.last_error = str(exc)
             log.warning("listen: %s", exc)
@@ -678,6 +682,8 @@ class ListenService:
         if self.history and self.history[-1]["text"] == text and self.brain.last:
             self.history[-1]["claude_s"] = self.brain.last["first_s"]
             self.history[-1]["cost"] = self.brain.last.get("cost_usd")
+        if self.cards is not None and self.brain.last and "get_weather" in self.brain.last.get("tools", []):
+            self.cards.weather_soon(lang)
         return reply or (
             "Darauf möchte ich lieber nicht antworten." if lang == "de" else "I'd rather not answer that."
         )

@@ -60,7 +60,10 @@ cost                what Claude cost (counted by the robot at list prices): cost
                     credit on the account, again after a top-up), cost budget day|month USD|off,
                     cost limit haiku|simple (at a budget), cost warn USD (credit left), cost body
                     always|low|off (the body's status bar)
-weather [PLACE]     the weather Claude would get (Open-Meteo; no place: where the robot is)
+clock [full] [en|de]  the clock card on the body: the time, the date, this month (also by voice)
+weather [PLACE]     the weather Claude would get (Open-Meteo; no place: where the robot is);
+                    weather card [en|de] [PLACE]: the weather card on the body (weather full: full screen);
+                    weather keep MIN: how long a forecast is reused (1..180, default 30)
 profile             who the robot lives with (T1): status; profile name|languages|about [TEXT];
                     profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
                     on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
@@ -344,7 +347,22 @@ def parse_command(line: str) -> Command | None:
         return _parse_profile(line, raw_args)
     if name == "cost":
         return _parse_cost(raw_args)
+    if name == "clock":
+        args = [a.lower() for a in raw_args]
+        if not set(args) <= {"full", "en", "de"}:
+            raise CommandError("clock [full] [en|de]")
+        return Command("clock", ("full" in args, "de" if "de" in args else "en"))
     if name == "weather":
+        if raw_args and raw_args[0].lower() == "keep":
+            if len(raw_args) != 2 or not raw_args[1].isdigit():
+                raise CommandError("weather keep MINUTES (1..180)")
+            return Command("weather", ("keep", int(raw_args[1])))
+        if raw_args and raw_args[0].lower() in ("card", "full"):
+            rest = raw_args[1:]
+            lang = rest[0].lower() if rest and rest[0].lower() in ("en", "de") else "en"
+            words = line.strip().split(None, 3 if rest and rest[0].lower() in ("en", "de") else 2)
+            place = words[-1] if len(words) > (3 if rest and rest[0].lower() in ("en", "de") else 2) else ""
+            return Command("weather", (raw_args[0].lower(), lang, place))
         return Command("weather", (line.strip().split(None, 1)[1],) if raw_args else ())
     if name == "listen":
         if not raw_args:
@@ -609,6 +627,7 @@ class CommandRunner:
         self.claude: ClaudeChat | None = None  # the conversation with Claude (M6); set by the assistant
         self.profile: Profile | None = None  # who it lives with, places, notes (T1); set by the assistant
         self.weather: Weather | None = None  # the get_weather tool (T2); set by the assistant
+        self.cards: Any = None  # CardShow (cards/show.py): cards the Pi draws for the body (T3)
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
@@ -686,6 +705,10 @@ class CommandRunner:
                 return self._profile(cmd.args)
             case "weather":
                 return await self._weather(cmd.args)
+            case "clock":
+                if self.cards is None:
+                    return "cards are not set up in this companion"
+                return await self.cards.clock(str(cmd.args[1]), bool(cmd.args[0]))
             case "cost":
                 return self._cost(cmd.args)
             case "listen":
@@ -931,6 +954,12 @@ class CommandRunner:
     async def _weather(self, args: tuple[Any, ...]) -> str:
         if self.weather is None:
             return "the weather is not set up in this companion"
+        if args and args[0] == "keep":
+            return self.weather.set_keep(int(args[1]))
+        if args and args[0] in ("card", "full"):
+            if self.cards is None:
+                return "cards are not set up in this companion"
+            return await self.cards.weather(str(args[1]), str(args[2]) or None, full=args[0] == "full")
         text, error = await self.weather.run({"place": str(args[0])} if args else {})
         if error:
             return text

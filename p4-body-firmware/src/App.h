@@ -29,6 +29,7 @@
 #include "BodyView.h"
 #include "CardModel.h"
 #include "CaptionView.h"
+#include "CardFetcher.h"
 #include "CardView.h"
 #include "MenuView.h"
 #include "OtaView.h"
@@ -109,7 +110,9 @@ private:
 
     bool transmit(size_t len);
     void sendHello(uint32_t now);
-    void setStatusLayout(uint8_t layout);  // saved; shown from the next status update
+    void setStatusLayout(uint8_t layout);
+    void releaseCardPixels();  // LVGL lock held
+    bool dismissImageCard(int32_t x, int32_t y, uint32_t now);  // saved; shown from the next status update
     void sendBodyState(uint32_t now);
     void sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now);
     void sendLinkPing(uint32_t now);
@@ -204,6 +207,12 @@ private:
     proto::DisplayCard _card_content;
     bool _card_dirty = false;                  // card shown or hidden since the last frame
     bool _card_full  = false;                  // the shown card needed the whole screen (prompts always do)
+    CardFetcher _fetcher;                      // image cards: the Pi's drawing, fetched in its own task
+    uint32_t _card_fetch_id = 0;               // the download the shown image card waits for (0 none)
+    uint8_t* _card_pixels   = nullptr;         // its pixels (PSRAM), freed under the LVGL lock
+    int32_t _card_px_w = 0, _card_px_h = 0;
+    bool _card_failed  = false;                // the download failed: say so on the card
+    bool _card_release = false;                // free the pixels at the next frame (a new card came)
     int _pressed_button = -1;                  // prompt button shown as tapped until the next card
     uint32_t _skin   = BodyView::kRobotSkin;   // hands and neck (face_style "face")
     bool _skin_dirty = false;
