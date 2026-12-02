@@ -27,6 +27,7 @@ from typing import Any
 
 import yaml
 
+from companion.llm.costs import usage_cost
 from companion.llm.weather import TOOL as WEATHER_TOOL
 from companion.secret_store import SecretStore, hint
 
@@ -52,7 +53,37 @@ TOOLS_NOTE = (
     "information. Do not announce that you are looking something up and do not read out web addresses; "
     "just give the answer, in a sentence or two."
 )
-TIDY_MODEL = "claude-haiku-5-5"  # tidying a spoken note: small and fast
+HAIKU = "claude-haiku-5-5"
+# Said once a day after an answer (CostBook.warning() keys), English and German.
+COST_NOTICES = {
+    "near_day": (
+        "By the way, I've used most of today's Claude budget.",
+        "Übrigens, ich habe den Großteil des heutigen Claude-Budgets verbraucht.",
+    ),
+    "near_month": (
+        "By the way, I've used most of this month's Claude budget.",
+        "Übrigens, ich habe den Großteil des Claude-Budgets für diesen Monat verbraucht.",
+    ),
+    "near_low": (
+        "By the way, the Claude credit is running low.",
+        "Übrigens, das Claude-Guthaben wird knapp.",
+    ),
+    "over_day": (
+        "Today's Claude budget is used up, so I'm answering with the smaller model now.",
+        "Das heutige Claude-Budget ist aufgebraucht, deshalb antworte ich jetzt mit dem kleineren Modell.",
+    ),
+    "over_month": (
+        "This month's Claude budget is used up, so I'm answering with the smaller model now.",
+        "Das Claude-Budget für diesen Monat ist aufgebraucht, deshalb antworte ich jetzt mit dem kleineren "
+        "Modell.",
+    ),
+    "over_credit": (
+        "The Claude credit I know of is used up. Please top it up and enter it on the control panel.",
+        "Das Claude-Guthaben ist nach meiner Rechnung aufgebraucht. Bitte lade es auf und trage es im "
+        "Kontrollfeld ein.",
+    ),
+}
+TIDY_MODEL = HAIKU  # tidying a spoken note: small and fast
 TIDY_TIMEOUT_S = 8.0
 TIDY_PROMPT = """You tidy up a note that a person asked their robot companion to remember.
 The words come from speech recognition and may contain mistakes: misheard words, wrong spellings of
@@ -92,6 +123,8 @@ SPOKEN_ERRORS = {
              "de": "Claude ist gerade beschäftigt. Versuch es gleich noch einmal."},
     "network": {"en": "I cannot reach Claude right now.", "de": "Ich kann Claude gerade nicht erreichen."},
     "other": {"en": "Something went wrong with Claude.", "de": "Mit Claude ist etwas schiefgegangen."},
+    "budget": {"en": "I've reached the Claude budget, so I'm keeping my answers simple.",
+               "de": "Das Claude-Budget ist erreicht, deshalb antworte ich jetzt einfacher."},
 }  # fmt: skip
 
 
@@ -186,11 +219,14 @@ class ClaudeChat:
         self.profile: Any = None  # Profile (profile.py), set by the companion
         self.weather: Any = None  # Weather (weather.py), the get_weather tool; set by the companion
         self.web_search = True
+        self.costs: Any = None  # CostBook (costs.py); set by the companion
+        self.notice: str | None = None  # a cost warning to say after the next answer
         with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
             self.web_search = bool(json.loads(settings_path.read_text()).get("web_search", True))
         # The system prompt and the tools of this conversation (fixed while it lasts: the cache).
         self._conv_system = self.system
         self._conv_tools: list[dict[str, Any]] = []
+        self._conv_model = self.model
         self.messages: list[dict[str, Any]] = []
         self._last_turn = 0.0
         self.last: dict[str, Any] | None = None  # timing and tokens of the last answer
@@ -271,13 +307,13 @@ class ClaudeChat:
                     loc["timezone"] = found["timezone"]
         return loc
 
-    async def _tools_now(self) -> list[dict[str, Any]]:
+    async def _tools_now(self, model: str) -> list[dict[str, Any]]:
         tools: list[dict[str, Any]] = []
         if self.weather is not None:
             tools.append(WEATHER_TOOL)
         if self.web_search:
             # Dynamic filtering (the 20260209 version) is for Opus and Sonnet; Haiku has the basic one.
-            kind = "web_search_20250305" if self.model == "claude-haiku-5-5" else "web_search_20260209"
+            kind = "web_search_20250305" if model == HAIKU else "web_search_20260209"
             search: dict[str, Any] = {"type": kind, "name": "web_search", "max_uses": WEB_SEARCH_MAX}
             if loc := await self._location():
                 search["user_location"] = loc
@@ -345,9 +381,11 @@ class ClaudeChat:
         messages: list[dict[str, Any]],
         max_tokens: int = MAX_TOKENS,
         tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
     ) -> dict[str, Any]:
+        model = model or self.model
         kwargs: dict[str, Any] = {
-            "model": self.model,
+            "model": model,
             "max_tokens": max_tokens,
             "system": self._conv_system,
             "messages": messages,
@@ -356,7 +394,7 @@ class ClaudeChat:
         }
         if tools:
             kwargs["tools"] = tools
-        if self.model in FALLBACK_MODELS:
+        if model in FALLBACK_MODELS:
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
         return kwargs
@@ -370,6 +408,7 @@ class ClaudeChat:
                 **self._request([{"role": "user", "content": "Reply with the single word: ready"}], 1000)
             ) as s:
                 final = await s.get_final_message()
+            self._charge(final, self.model)
             said = "".join(b.text for b in final.content if getattr(b, "type", "") == "text").strip()
             self.last_test = (
                 f"works: {MODELS.get(self.model, self.model)} answered in "
@@ -399,6 +438,7 @@ class ClaudeChat:
                     return await s.get_final_message()
 
             final = await asyncio.wait_for(ask(), TIDY_TIMEOUT_S)
+            self._charge(final, TIDY_MODEL)
         except Exception as exc:  # no key, no network, slow: keep the note as heard
             log.info(
                 "claude: note kept as heard (%s)",
@@ -425,9 +465,17 @@ class ClaudeChat:
             self.forget()
         if self.messages and self.messages[-1]["role"] == "user":
             self.messages.pop()  # an unanswered question (an error): never two user turns in a row
+        model = self._model_now(lang)
         if not self.messages:
             self._conv_system = self._system_now()
-            self._conv_tools = await self._tools_now()
+            self._conv_tools = await self._tools_now(model)
+            self._conv_model = model
+        elif model != self._conv_model:
+            # A budget reached (or the model changed): the conversation goes on with the other model
+            # as plain text (thinking is read only by the model that wrote it).
+            self.messages = plain_history(self.messages)
+            self._conv_tools = await self._tools_now(model)
+            self._conv_model = model
         start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text(text, lang)})
         started = time.monotonic()
@@ -435,14 +483,21 @@ class ClaudeChat:
         pieces: list[str] = []
         final: Any = None
         done = False
-        totals = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0, "searches": 0}
+        totals: dict[str, Any] = {
+            "input_tokens": 0,
+            "cached_tokens": 0,
+            "output_tokens": 0,
+            "searches": 0,
+            "cost_usd": 0.0,
+        }
         used: list[str] = []
         sources: dict[str, str] = {}
         try:
             for round_no in range(1, MAX_ROUNDS + 1):
                 final = None
                 gap = bool(pieces) and not pieces[-1].endswith((" ", "\n"))
-                async with api.stream(**self._request(self.messages, tools=self._conv_tools)) as s:
+                request = self._request(self.messages, tools=self._conv_tools, model=self._conv_model)
+                async with api.stream(**request) as s:
                     async for piece in s.text_stream:
                         if first is None:
                             first = time.monotonic() - started
@@ -454,6 +509,7 @@ class ClaudeChat:
                         yield piece
                     final = await s.get_final_message()
                 _count(final, totals, used, sources)
+                totals["cost_usd"] += self._charge(final, self._conv_model)
                 stop = getattr(final, "stop_reason", None)
                 if stop == "pause_turn" and round_no < MAX_ROUNDS:
                     self._add_assistant(final.content)  # a long search: send it back, it goes on
@@ -482,6 +538,9 @@ class ClaudeChat:
             self._close_turn(start, final if done else None, "".join(pieces))
             self._last_turn = time.monotonic()
         self.last_error = None
+        if self.costs is not None and (key := self.costs.warning()) in COST_NOTICES:
+            self.notice = COST_NOTICES[key][1 if lang == "de" else 0]
+        totals["cost_usd"] = round(totals["cost_usd"], 5)
         self.last = {
             "when": time.strftime("%H:%M:%S"),
             "model": getattr(final, "model", self.model),
@@ -524,8 +583,36 @@ class ClaudeChat:
             del self.messages[start:]  # nothing came back: as if it had not been asked
 
     async def reply(self, text: str, lang: str) -> str:
-        """The whole answer at once (slice A; slice B speaks it sentence by sentence)."""
-        return "".join([piece async for piece in self.stream(text, lang)]).strip()
+        """The whole answer at once (slice A; slice B speaks it sentence by sentence), with a cost
+        warning after it once a day."""
+        answer = "".join([piece async for piece in self.stream(text, lang)]).strip()
+        notice = self.take_notice()
+        return f"{answer} {notice}".strip() if notice else answer
+
+    def take_notice(self) -> str | None:
+        notice, self.notice = self.notice, None
+        return notice
+
+    def _model_now(self, lang: str) -> str:
+        """The chosen model, or Haiku when a budget is used up (or no answer at all: "simple")."""
+        if self.costs is None:
+            return self.model
+        level, which = self.costs.state()
+        if level != "over":
+            return self.model
+        key = self.costs.warning()
+        if self.costs.limit_action == "simple":
+            raise ClaudeError("budget", f"the Claude {which} budget is used up")
+        if key in COST_NOTICES:
+            self.notice = COST_NOTICES[key][1 if lang == "de" else 0]  # said after this answer
+        return HAIKU
+
+    def _charge(self, final: Any, model: str) -> float:
+        """Book one response's cost; returns it (USD)."""
+        cost = usage_cost(getattr(final, "model", None) or model, getattr(final, "usage", None))
+        if self.costs is not None:
+            self.costs.add(cost)
+        return cost
 
 
 def _make_client(key: str) -> Any:
@@ -548,3 +635,29 @@ def _count(final: Any, totals: dict[str, int], used: list[str], sources: dict[st
             url = getattr(c, "url", None)
             if url and url not in sources:
                 sources[url] = getattr(c, "title", None) or url
+
+
+def plain_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The conversation as plain text turns (what was asked, what was answered), for another model."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        content = m["content"]
+        if m["role"] == "user":
+            if isinstance(content, str):
+                out.append({"role": "user", "content": content})
+            continue  # tool results
+        text = (
+            content
+            if isinstance(content, str)
+            else " ".join(
+                b.text for b in content if getattr(b, "type", "") == "text" and getattr(b, "text", "")
+            )
+        )
+        if not out or out[-1]["role"] != "user":
+            if out and text:
+                out[-1]["content"] = f"{out[-1]['content']} {text}".strip()
+            continue
+        out.append({"role": "assistant", "content": text.strip() or "..."})
+    if out and out[-1]["role"] == "user":
+        out.pop()
+    return out

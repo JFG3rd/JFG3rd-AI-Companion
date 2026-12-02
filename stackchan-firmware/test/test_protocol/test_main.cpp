@@ -477,6 +477,49 @@ void test_parse_caption()
     }
 }
 
+void test_parse_cost()
+{
+    CostUpdate c;
+    const char* msg = R"({"type":"cost","text":"$18.40","level":"near"})";
+    TEST_ASSERT_TRUE(parseCost(msg, std::strlen(msg), c));
+    TEST_ASSERT_EQUAL_STRING("$18.40", c.text);
+    TEST_ASSERT_TRUE(c.level == CostLevel::Near);
+    const char* plain = R"({"type":"cost","text":""})";
+    TEST_ASSERT_TRUE(parseCost(plain, std::strlen(plain), c));
+    TEST_ASSERT_TRUE(c.level == CostLevel::Ok);
+    Inbound in;
+    parseStr(msg, in);
+    TEST_ASSERT_EQUAL(InType::Cost, in.type);
+    for (const char* bad : {R"({"type":"cost"})", R"({"type":"cost","text":"x","level":"red"})",
+                            R"({"type":"cost","text":"0123456789abcdef"})"}) {
+        TEST_ASSERT_FALSE(parseCost(bad, std::strlen(bad), c));
+    }
+}
+
+void test_parse_status_bar()
+{
+    StatusBarUpdate u;
+    const char* both = R"({"type":"status_bar","layout":"clock","tz":"CET-1CEST,M3.5.0,M10.5.0/3"})";
+    TEST_ASSERT_TRUE(parseStatusBar(both, std::strlen(both), u));
+    TEST_ASSERT_EQUAL_INT8(static_cast<int8_t>(StatusLayout::Clock), u.layout);
+    TEST_ASSERT_EQUAL_STRING("CET-1CEST,M3.5.0,M10.5.0/3", u.tz);
+    const char* layout = R"({"type":"status_bar","layout":"minimal"})";
+    TEST_ASSERT_TRUE(parseStatusBar(layout, std::strlen(layout), u));
+    TEST_ASSERT_EQUAL_STRING("", u.tz);
+    Inbound in;
+    parseStr(both, in);
+    TEST_ASSERT_EQUAL(InType::StatusBar, in.type);
+    for (const char* bad : {R"({"type":"status_bar"})", R"({"type":"status_bar","layout":"huge"})",
+                            R"({"type":"status_bar","tz":"x; rm"})", R"({"type":"status_bar","tz":""})"}) {
+        TEST_ASSERT_FALSE(parseStatusBar(bad, std::strlen(bad), u));
+    }
+    BodyStateReport r;
+    r.status_bar = static_cast<int8_t>(StatusLayout::Simple);
+    char buf[kMaxMessage];
+    TEST_ASSERT_TRUE(encodeBodyState(buf, sizeof(buf), r, 1, 0) > 0);
+    TEST_ASSERT_NOT_NULL(std::strstr(buf, "\"status_bar\":\"simple\""));
+}
+
 void test_parse_display_card_refusals()
 {
     DisplayCard card;
@@ -931,6 +974,8 @@ int main(int, char**)
     RUN_TEST(test_parse_top_touch);
     RUN_TEST(test_parse_privacy_request);
     RUN_TEST(test_parse_caption);
+    RUN_TEST(test_parse_cost);
+    RUN_TEST(test_parse_status_bar);
     RUN_TEST(test_parse_display_card_refusals);
     RUN_TEST(test_parse_display_card_length_limits);
     RUN_TEST(test_encode_hello_role);

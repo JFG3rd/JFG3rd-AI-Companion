@@ -677,6 +677,7 @@ class ListenService:
             self.state, self.asking = "idle", False
         if self.history and self.history[-1]["text"] == text and self.brain.last:
             self.history[-1]["claude_s"] = self.brain.last["first_s"]
+            self.history[-1]["cost"] = self.brain.last.get("cost_usd")
         return reply or (
             "Darauf möchte ich lieber nicht antworten." if lang == "de" else "I'd rather not answer that."
         )

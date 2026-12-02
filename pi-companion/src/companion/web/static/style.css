@@ -69,7 +69,7 @@ nav.pages a:hover { text-decoration: underline; }
 ul.heard { list-style: none; padding: 0; margin: 8px 0; max-height: 12em; overflow-y: auto; }
 ul.heard li { padding: 3px 0; border-bottom: 1px solid var(--grid); }
 
-input[type=text], input[type=password] { font: inherit; color: var(--fg); background: var(--bg);
+input[type=text], input[type=password], input[type=number] { font: inherit; color: var(--fg); background: var(--bg);
   border: 1px solid var(--grid); border-radius: 8px; padding: 7px 8px; min-width: 0; }
 .inline-inputs { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inline-inputs input[type=text] { flex: 1 1 9em; }
@@ -78,3 +78,5 @@ ul.plain-list li span { flex: 1; overflow-wrap: anywhere; }
 ul.plain-list li button { padding: 3px 8px; font-size: 0.85rem; }
 ul.plain-list li.here span { font-weight: 600; }
 ul.plain-list li.editing input[type=text] { flex: 1 1 8em; }
+.inline-inputs input[type=number] { width: 6.5em; }
+.cost-near { color: #d08a00; } .cost-over { color: var(--bad); }

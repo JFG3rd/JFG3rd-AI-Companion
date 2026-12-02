@@ -141,6 +141,14 @@
       <label>Style <select id="captionStyle">
         <option value="comic">Comic (speech bubble)</option><option value="plain">Plain (dark strip)</option>
       </select></label>
+      <label>Status bar <select id="statusBar" disabled>
+        <option value="full">Full: Wi-Fi, network, address, Claude cost, Pi, ms, fps</option>
+        <option value="standard">Standard: Wi-Fi, Claude cost, Pi, ms, fps</option>
+        <option value="simple">Simple: Wi-Fi, Claude cost, Pi</option>
+        <option value="clock">Clock: time, Wi-Fi, Claude cost, Pi</option>
+        <option value="network">Network: Wi-Fi, network, address, signal, Pi, ms</option>
+        <option value="minimal">Minimal: only the voice mode</option>
+      </select> <small>(the voice mode beside Talk is always shown; also in the body's menu)</small></label>
     </div>
     <div class="buttons">
       <button id="cardShow">Show card</button>
@@ -276,6 +284,41 @@
     </div>
     <p class="live" id="claudeLast"></p>
     <ul class="heard" id="claudeSources"></ul>
+    <h2>Costs <small id="costState"></small></h2>
+    <p class="live" id="costLine"></p>
+    <div class="row inline-inputs">
+      <label for="costCredit">Credit on the account $</label>
+      <input type="number" id="costCredit" min="0" step="0.01" placeholder="e.g. 25">
+      <button id="costCreditSet" title="Enter what the Anthropic Console shows; again after each top-up">Set credit</button>
+    </div>
+    <div class="row inline-inputs">
+      <label for="costDay">Budget per day $</label>
+      <input type="number" id="costDay" min="0" step="0.1" placeholder="none">
+      <label for="costMonth">per month $</label>
+      <input type="number" id="costMonth" min="0" step="1" placeholder="none">
+      <button id="costBudgetSave">Save budgets</button>
+    </div>
+    <div class="row inline-inputs">
+      <label for="costLimit">At a budget</label>
+      <select id="costLimit">
+        <option value="haiku">answer with Haiku (about 40&times; cheaper)</option>
+        <option value="simple">simple answers only (no Claude)</option>
+      </select>
+      <label for="costWarn">Warn below $</label>
+      <input type="number" id="costWarn" min="0" step="0.5">
+    </div>
+    <div class="row inline-inputs">
+      <label for="costBody">On the body's status bar</label>
+      <select id="costBody">
+        <option value="always">always</option>
+        <option value="low">only when low or near a budget</option>
+        <option value="off">never</option>
+      </select>
+    </div>
+    <p class="hint">The robot counts what it spends at Anthropic's list prices (tokens, web searches, note clean-ups).
+      Anthropic does not tell the robot the account's credit: enter it here (from console.anthropic.com, Billing) and
+      again after each top-up. Spending elsewhere on the same account is not seen. Near a budget (80 %) it says so
+      once a day.</p>
     <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it. Only then is what the robot
       hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>

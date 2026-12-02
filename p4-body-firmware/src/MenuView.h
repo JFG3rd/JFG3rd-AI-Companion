@@ -31,6 +31,7 @@ struct MenuInfo {
     bool privacy         = false;
     uint8_t brightness   = 100;
     bool session         = false;  // calibration needs the Pi
+    uint8_t status_layout = 0;     // proto::StatusLayout
 };
 
 // What the user changed since the last take(); -1 = unchanged.
@@ -40,6 +41,7 @@ struct MenuChanges {
     int brightness    = -1;
     int muted         = -1;
     int privacy       = -1;
+    int status_layout = -1;  // proto::StatusLayout chosen in the menu
     int calibrate_cm  = 0;   // 70 or 100: start the radar calibration with the line that far away
     bool touched      = false;  // any interaction (keeps the menu open)
 };
@@ -84,4 +86,5 @@ private:
     lv_obj_t* _privacy = nullptr;
     lv_obj_t* _cal_near = nullptr;
     lv_obj_t* _cal_far = nullptr;
+    lv_obj_t* _status_bar = nullptr;  // the status bar's layout (a drop-down)
 };

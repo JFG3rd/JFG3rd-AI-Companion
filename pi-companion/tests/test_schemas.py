@@ -15,6 +15,7 @@ from companion.stackchan.protocol import (
     MsgType,
     Role,
     body_style_fields,
+    cost_fields,
     display_text_fields,
     emotion_fields,
     face_style_fields,
@@ -87,6 +88,8 @@ def test_pi_commands_validate():
         enc.encode(MsgType.CARD_ACTION, card_id="body-menu", action="radar_cal_start"),
         enc.encode(MsgType.TRACK, request_id="pi-17", **track_fields(enabled=True, face_rise_mm=-350.4)),
         enc.encode(MsgType.TRACK, request_id="pi-18", **track_fields(enabled=False)),
+        enc.encode(MsgType.COST, **cost_fields("$18.40", "near")),
+        enc.encode(MsgType.COST, **cost_fields("")),
         enc.encode(MsgType.FACE_STYLE, request_id="pi-19", **face_style_fields(size=95)),
         enc.encode(MsgType.BODY_STYLE, request_id="pi-20", **body_style_fields(scale=95)),
         enc.encode(
@@ -171,3 +174,17 @@ async def test_body_simulator_traffic_validates(server, fake_body):
         kinds.add(msg["type"])
         validate(msg)
     assert {"body_state", "touch", "button", "privacy", "ack"} <= kinds
+
+
+def test_status_bar_fields_validate():
+    from companion.stackchan.protocol import STATUS_LAYOUTS, status_bar_fields
+
+    enc = Encoder()
+    for layout in STATUS_LAYOUTS:
+        validate(
+            json.loads(enc.encode(MsgType.STATUS_BAR, request_id="pi-40", **status_bar_fields(layout=layout)))
+        )
+    validate(json.loads(enc.encode(MsgType.STATUS_BAR, **status_bar_fields(tz="CET-1CEST,M3.5.0,M10.5.0/3"))))
+    for bad in ({"layout": "huge"}, {"tz": "x; rm -rf"}, {}):
+        with pytest.raises(ValueError):
+            status_bar_fields(**bad)

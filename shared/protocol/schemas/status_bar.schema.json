@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:status_bar",
+  "title": "status_bar (Pi -> body)",
+  "description": "What the body's status bar shows (a layout, also chosen in the body's menu; saved on the body and reported in body_state.status_bar) and/or the local time zone for its clock. The voice input mode beside the Talk button, and Privacy when on, are always shown. Acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "layout"
+      ]
+    },
+    {
+      "required": [
+        "tz"
+      ]
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "status_bar"
+    },
+    "layout": {
+      "enum": [
+        "full",
+        "standard",
+        "simple",
+        "clock",
+        "network",
+        "minimal"
+      ],
+      "description": "full: Wi-Fi, network name, address, Claude cost, Pi, round trip, fps; standard: Wi-Fi, Claude cost, Pi, round trip, fps; simple: Wi-Fi, Claude cost, Pi; clock: the time, Wi-Fi, Claude cost, Pi; network: Wi-Fi, network name, address, signal, Pi, round trip; minimal: nothing more"
+    },
+    "tz": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+\\-,./:<>]{1,47}$",
+      "description": "POSIX TZ string, e.g. CET-1CEST,M3.5.0,M10.5.0/3 (saved on the body)"
+    }
+  }
+}

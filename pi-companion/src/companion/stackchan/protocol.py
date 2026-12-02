@@ -67,6 +67,8 @@ class MsgType(StrEnum):
     LISTEN_STATE = "listen_state"  # what the listening is doing, for the body's status bar
     TOP_TOUCH = "top_touch"  # the sensitivity of the touch sensor on top of the head (1..16)
     CAPTION = "caption"  # captions under the body figure: what the robot says and what it heard
+    COST = "cost"  # what Claude has cost, for the body's status bar
+    STATUS_BAR = "status_bar"  # what the body's status bar shows, and the local time zone
     # Pi -> every embodiment device (broadcast)
     EMOTION = "emotion"
     GESTURE = "gesture"
@@ -286,6 +288,47 @@ def caption_fields(text: str, who: str = "robot", ttl_s: int = 8, style: str = "
         cut = text.encode()[: CAPTION_MAX_BYTES - 3].decode(errors="ignore")
         text = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "..."
     return {"text": text, "who": who, "ttl_s": max(1, min(CAPTION_TTL_MAX_S, int(ttl_s))), "style": style}
+
+
+COST_MAX_BYTES = 15
+COST_LEVELS = ("ok", "near", "over")
+
+
+def cost_fields(text: str, level: str = "ok") -> dict[str, Any]:
+    """The cost on the body's status bar; "" hides it."""
+    if level not in COST_LEVELS:
+        raise ValueError(f"level must be one of {', '.join(COST_LEVELS)}")
+    if len(text.encode()) > COST_MAX_BYTES:
+        raise ValueError(f"the cost text is at most {COST_MAX_BYTES} bytes")
+    return {"text": text, "level": level}
+
+
+# The body's status bar layouts (the same order as the firmware's proto::StatusLayout).
+STATUS_LAYOUTS = {
+    "full": "Wi-Fi, network, address, Claude cost, Pi, ms, fps",
+    "standard": "Wi-Fi, Claude cost, Pi, ms, fps",
+    "simple": "Wi-Fi, Claude cost, Pi",
+    "clock": "the time, Wi-Fi, Claude cost, Pi",
+    "network": "Wi-Fi, network, address, signal, Pi, ms",
+    "minimal": "only the voice mode",
+}
+_TZ_OK = re.compile(r"^[A-Za-z0-9+\-,./:<>]{1,47}$")
+
+
+def status_bar_fields(layout: str | None = None, tz: str | None = None) -> dict[str, Any]:
+    """What the body's status bar shows (a layout) and/or the local time zone (POSIX TZ)."""
+    fields: dict[str, Any] = {}
+    if layout is not None:
+        if layout not in STATUS_LAYOUTS:
+            raise ValueError(f"layout must be one of {', '.join(STATUS_LAYOUTS)}")
+        fields["layout"] = layout
+    if tz is not None:
+        if not _TZ_OK.match(tz):
+            raise ValueError("tz must be a POSIX TZ string")
+        fields["tz"] = tz
+    if not fields:
+        raise ValueError("a layout or a time zone")
+    return fields
 
 
 def display_text_fields(

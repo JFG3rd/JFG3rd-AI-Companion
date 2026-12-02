@@ -530,6 +530,22 @@ for as long as it takes to say. *Style* (`body captions style comic|plain`): **C
 it says in a white speech bubble with a tail up to the robot, and what it heard in a pale yellow box; **Plain**
 is a dark strip (white text, blue for what it heard). They hide under a full-screen card.
 
+**Status bar:** choose what the body's status bar shows with *Status bar* on the panel's *Body display* card
+or in the body's menu (Menu → *Status bar*); both show the same choice (`body statusbar LAYOUT`):
+
+| Layout | Shows |
+|---|---|
+| Full (default) | Wi-Fi, network name, address, Claude cost, Pi, ms, fps |
+| Standard | Wi-Fi, Claude cost, Pi, ms, fps |
+| Simple | Wi-Fi, Claude cost, Pi |
+| Clock | the time, Wi-Fi, Claude cost, Pi |
+| Network | Wi-Fi, network name, address, signal (dBm), Pi, ms: for Wi-Fi trouble |
+| Minimal | nothing more |
+
+The voice input mode (tap, always, or say "hey robot"; listening..., thinking...) is always shown beside the
+Talk button, and Privacy when it is on. The clock uses the Pi's time zone, which the Pi sends to the body when
+it connects. Whether the Claude cost shows at all is set on the *Claude* card (*On the body's status bar*).
+
 `listen record [S]` records S seconds into `state/recordings/` and shows the level (to check the microphone).
 
 ## Talking with Claude
@@ -569,6 +585,28 @@ answer, about 1 cent each on top of the tokens; switch it off with *Claude may s
 *Claude* card (`claude search on|off`; it starts a new conversation). The card shows which tools the last
 answer used and the sources it cited. Answers that look something up take longer (about 7–8 s for now).
 Console: `weather [PLACE]` shows what Claude would get.
+
+### What it costs, and budgets
+
+The robot counts what it spends at Anthropic's list prices: every answer, web search and note clean-up. The
+*Costs* section of the *Claude* card shows today, this month and, once you enter it, about how much credit is
+left. Anthropic does not tell the robot the account's credit, so:
+
+1. Look up the credit on console.anthropic.com (*Billing*), type it into *Credit on the account* and press
+   **Set credit**. Do it again after each top-up; "left" counts from then.
+2. Optionally set a **budget per day** and **per month** and press **Save budgets**. At 80 % it says so once a
+   day after an answer. At the limit it answers with Haiku (about 40× cheaper), or, if you choose *simple
+   answers only*, it says the budget is used up.
+3. *Warn below* gives a warning once a day when the credit left drops under that amount.
+
+Rough costs: a short answer with Opus is well under a cent; a weather answer about 1 cent; one with a web
+search 2–3 cents. Each answer's cost is shown on the card and in the *Listening* history. Spending elsewhere on
+the same account (the Console, other projects) is not seen. *On the body's status bar* (always, only when low,
+never) puts "Claude $18.40" (or "$0.42 today" with no credit entered) on the body's status bar, left of
+the Pi status: amber when credit is low or a budget is near, red when it is used up.
+
+Console: `cost`, `cost credit USD|off`, `cost budget day|month USD|off`, `cost limit haiku|simple`,
+`cost warn USD`, `cost body always|low|off`.
 
 ### Your profile: who you are, where the robot is, notes
 

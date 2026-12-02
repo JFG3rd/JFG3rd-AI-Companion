@@ -19,6 +19,12 @@ struct StatusInfo {
     bool show_bar        = true;  // settings.show_status; the setup panel shows regardless
     char listen[48]      = "";    // the Pi's listening, e.g. "tap", "listening..." ("" = not known)
     uint8_t listen_tone  = 0;     // the Talk button: 0 ready (green), 1 listening (red), 2 thinking (amber)
+    char cost[16]        = "";    // what Claude has cost or has left, e.g. "$18.40" ("" = not shown)
+    uint8_t layout       = 0;     // proto::StatusLayout: what the bar shows
+    char clock[8]        = "";    // "14:05" when the time is known
+    int32_t rssi         = 0;     // Wi-Fi signal, dBm (0 = not known)
+    bool wifi_up         = false;
+    uint8_t cost_level   = 0;     // 0 ok (plain), 1 near (amber), 2 over (red)
 };
 
 class StatusOverlay {
@@ -30,6 +36,9 @@ private:
     lv_obj_t* _bar   = nullptr;
     lv_obj_t* _left  = nullptr;
     lv_obj_t* _right = nullptr;
+    lv_obj_t* _cost  = nullptr;
+    lv_obj_t* _voice = nullptr;  // the voice input mode, always beside the Talk button
+    int _cost_level  = -1;  // last applied colour
     lv_obj_t* _setup = nullptr;
     lv_obj_t* _setup_text = nullptr;
     lv_obj_t* _talk       = nullptr;

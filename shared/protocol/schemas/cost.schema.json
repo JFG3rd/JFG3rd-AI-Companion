@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:cost",
+  "title": "cost (Pi -> body)",
+  "description": "What Claude has cost, for the body's status bar: the credit left as the robot counts it (or today's spending when no credit is entered). An empty text hides it. Sent on change and every few seconds. Not acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "text"
+  ],
+  "properties": {
+    "type": {
+      "const": "cost"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 15,
+      "description": "UTF-8, at most 15 bytes, e.g. \"$18.40\"; empty hides it"
+    },
+    "level": {
+      "enum": [
+        "ok",
+        "near",
+        "over"
+      ],
+      "description": "ok (default, plain), near (amber: credit low or near a budget), over (red: a budget or the credit used up)"
+    }
+  }
+}

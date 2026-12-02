@@ -427,6 +427,34 @@ matching card (clearing is idempotent).
 {"v":1,"type":"display_clear","seq":53,"t_ms":91000,"request_id":"pi-18"}
 ```
 
+### `status_bar`
+Pi → body, acked: what the body's status bar shows and/or the local time zone. Both are saved on the body.
+- `layout` (optional): `full` (Wi-Fi, network name, address, Claude cost, Pi, round trip,
+  fps; the default), `standard` (Wi-Fi, Claude cost, Pi, round trip, fps), `simple` (Wi-Fi, Claude cost,
+  Pi), `clock` (the time, Wi-Fi, Claude cost, Pi), `network` (Wi-Fi, network name, address, signal, Pi,
+  round trip), `minimal` (nothing more). Also chosen in the body's menu; reported in `body_state.status_bar`.
+  The voice input mode beside the Talk button, and Privacy when on, are shown in every layout.
+- `tz` (optional): the local time zone as a POSIX TZ string (≤ 47 characters: letters, digits, `+-,./:<>`),
+  for the clock. The Pi sends its own (the last line of `/etc/localtime`) whenever the body connects.
+- At least one of the two; anything else is refused with `invalid_fields`.
+
+```json
+{"v":1,"type":"status_bar","seq":65,"t_ms":76000,"request_id":"pi-30","layout":"clock","tz":"CET-1CEST,M3.5.0,M10.5.0/3"}
+```
+
+### `cost`
+Pi → body, not acked: what Claude has cost, for the body's status bar ("Claude $18.40" left of the Pi status).
+Sent on change and every 10 s; the body hides it 30 s after the last one.
+- `text`: at most 15 bytes UTF-8 (longer is refused): the credit left as the Pi counts it, or today's
+  spending ("$0.42 today") when no credit is entered; empty hides it (the panel's *never*, or *only when low*
+  while all is well).
+- `level` (optional): `ok` (default, plain), `near` (amber: credit low or 80 % of a budget), `over` (red: a
+  budget or the credit used up).
+
+```json
+{"v":1,"type":"cost","seq":64,"t_ms":75000,"text":"$18.40","level":"near"}
+```
+
 ### `caption`
 Pi → body, not acked: a caption under the body figure (switched on and off in the panel, `body captions on|off`).
 - `text` (≤ 200 bytes; longer is refused, the Pi cuts at a word with "..."): empty clears it.
@@ -473,6 +501,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `figure`, `scale` | The body's figure and figure size (`body_style`); the Pi remembers face and body sizes per figure |
 | `privacy` | Privacy mode (Key 2); also reported as an event, see `privacy` |
 | `volume`, `muted` | Speaker volume 0–100 and the body's speaker mute. The volume is shared: the last change wins, whether it came from the Pi (audio link `volume`) or the body's menu. The mute is the body's own switch; while on, speech still arrives and is dropped. Left out when the body has no speaker |
+| `status_bar` | What the status bar shows (`status_bar` layout), chosen on the panel or in the body's menu |
 | `fps`, `free_heap`, `free_psram`, `uptime_ms` | Rendering and memory health |
 | `net`, `wifi_rssi`, `ip` | `wifi`, `eth` or `ap` (own setup network) |
 | `touches` | Touch events since boot |

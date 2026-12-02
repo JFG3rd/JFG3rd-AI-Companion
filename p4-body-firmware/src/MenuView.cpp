@@ -110,7 +110,7 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     const int32_t right_x = landscape ? m + left_w + m : m;
     const int32_t right_y = landscape ? top : top + left_h + m;
     const int32_t right_w = w - right_x - m;
-    const int32_t plot_h  = landscape ? 236 : 260;
+    const int32_t plot_h  = landscape ? 190 : 260;
     _plot.create(_root, right_x, right_y, right_w, plot_h, plot_range_mm);
 
     lv_obj_t* controls = plain(_root);
@@ -125,6 +125,25 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     row(switches, 16);
     _mute = switchRow(switches, LV_SYMBOL_MUTE " Speaker mute");
     _privacy = switchRow(switches, LV_SYMBOL_EYE_CLOSE " Privacy (mic off)");
+
+    lv_obj_t* bar = plain(controls);
+    lv_obj_set_size(bar, LV_PCT(100), 48);
+    row(bar, 16);
+    lv_obj_set_width(label(bar, &lv_font_montserrat_16, kText, "Status bar"), 110);
+    _status_bar = lv_dropdown_create(bar);
+    // The same order as proto::StatusLayout.
+    lv_dropdown_set_options(_status_bar,
+                            "Full: Wi-Fi, network, address, cost, Pi, ms, fps\n"
+                            "Standard: Wi-Fi, cost, Pi, ms, fps\n"
+                            "Simple: Wi-Fi, cost, Pi\n"
+                            "Clock: time, Wi-Fi, cost, Pi\n"
+                            "Network: Wi-Fi, network, address, signal, Pi, ms\n"
+                            "Minimal: voice mode only");
+    lv_dropdown_set_dir(_status_bar, landscape ? LV_DIR_TOP : LV_DIR_BOTTOM);
+    lv_obj_set_flex_grow(_status_bar, 1);
+    lv_obj_set_height(_status_bar, 44);
+    lv_obj_set_style_text_font(_status_bar, &lv_font_montserrat_16, 0);
+    lv_obj_add_event_cb(_status_bar, onEvent, LV_EVENT_VALUE_CHANGED, this);
 
     lv_obj_t* cal = plain(controls);
     lv_obj_set_size(cal, LV_PCT(100), 56);
@@ -234,6 +253,9 @@ void MenuView::update(const MenuInfo& m)
         lv_slider_set_value(_brightness, m.brightness, LV_ANIM_OFF);
     }
     setValueText(_brightness_value, lv_slider_get_value(_brightness));
+    if (!lv_dropdown_is_open(_status_bar) && lv_dropdown_get_selected(_status_bar) != m.status_layout) {
+        lv_dropdown_set_selected(_status_bar, m.status_layout);
+    }
     if (lv_obj_has_state(_mute, LV_STATE_CHECKED) != m.muted) {
         lv_obj_set_state(_mute, LV_STATE_CHECKED, m.muted);
     }
@@ -271,6 +293,8 @@ void MenuView::onEvent(lv_event_t* e)
         c.muted = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_privacy) {
         c.privacy = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
+    } else if (t == self->_status_bar) {
+        c.status_layout = static_cast<int>(lv_dropdown_get_selected(t));
     } else if (t == self->_cal_near) {
         c.calibrate_cm = 70;
     } else if (t == self->_cal_far) {

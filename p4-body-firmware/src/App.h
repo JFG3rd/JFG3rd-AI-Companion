@@ -109,6 +109,7 @@ private:
 
     bool transmit(size_t len);
     void sendHello(uint32_t now);
+    void setStatusLayout(uint8_t layout);  // saved; shown from the next status update
     void sendBodyState(uint32_t now);
     void sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now);
     void sendLinkPing(uint32_t now);
@@ -151,6 +152,10 @@ private:
     bool _marks_dirty = false;
     proto::ListenStateUpdate _listen;  // the Pi's listening (listen_state), for the status bar
     uint32_t _listen_at = 0;           // when it last said; quiet for long = not shown
+    proto::CostUpdate _cost;           // what Claude has cost (cost), for the status bar
+    uint32_t _cost_at = 0;             // when the Pi last said; quiet for long = not shown
+    uint8_t _status_layout = 0;        // proto::StatusLayout (NVS "status_view"; the menu or the Pi)
+    char _tz[proto::kTzLen] = "";      // the local time zone from the Pi (NVS "tz"), for the clock
     lv_display_t* _disp = nullptr;
     bool _display_ok    = false;
     bool _net_ok        = false;

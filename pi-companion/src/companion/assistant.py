@@ -31,6 +31,7 @@ from companion.captions import Captions
 from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
 from companion.llm.claude import ClaudeChat
+from companion.llm.costs import CostBook
 from companion.llm.weather import Weather
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
@@ -42,6 +43,7 @@ from companion.services.logging import setup_logging
 from companion.stackchan.protocol import MsgType, Role
 from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.websocket import DeviceServer
+from companion.status_bar import announce_status
 from companion.web.server import WebPanel
 
 log = logging.getLogger("companion")
@@ -99,6 +101,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     listen.brain = claude
     profile = Profile(cfg.resolve("state/profile.json"))  # who it lives with, places, notes (T1)
     claude.profile = profile
+    costs = CostBook(cfg.resolve("state/costs.json"))  # what Claude costs, budgets (M6)
+    claude.costs = costs
+    runner.costs = costs
     weather = Weather(here=lambda: (profile.here() or {}).get("city"))  # the get_weather tool (T2)
     claude.weather = weather
     runner.weather = weather
@@ -136,6 +141,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     server.on_button = listen.on_button
     server.on_privacy = listen.on_privacy
     listen.start()
+    status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()
@@ -145,6 +151,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     finally:
         log.info("shutting down")
         preload.cancel()
+        status_task.cancel()
         if cli_task:
             cli_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

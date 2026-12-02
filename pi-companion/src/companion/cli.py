@@ -30,6 +30,8 @@ body captions on|off  captions under the body: what the robot says and what it h
 body figure NAME    neutral masculine feminine robot modern   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
+body statusbar LAYOUT  what the body's status bar shows: full standard simple clock network minimal
+                    (the voice mode beside Talk always; saved on the body, also in its menu)
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
 track on|off        the head follows the nearest person (radar); saved on the head
@@ -54,6 +56,10 @@ claude              Claude (M6): status; claude key KEY|remove (the Anthropic AP
                     claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
                     claude forget (a new conversation), claude ask [en|de] TEXT (answer as text),
                     claude search on|off (Claude may search the web)
+cost                what Claude cost (counted by the robot at list prices): cost credit USD|off (the
+                    credit on the account, again after a top-up), cost budget day|month USD|off,
+                    cost limit haiku|simple (at a budget), cost warn USD (credit left), cost body
+                    always|low|off (the body's status bar)
 weather [PLACE]     the weather Claude would get (Open-Meteo; no place: where the robot is)
 profile             who the robot lives with (T1): status; profile name|languages|about [TEXT];
                     profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
@@ -93,6 +99,7 @@ from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, V
 from companion.audio.voices import find as find_voice
 from companion.captions import Captions
 from companion.llm.claude import ClaudeChat, ClaudeError
+from companion.llm.costs import CostBook
 from companion.llm.weather import Weather
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
@@ -105,6 +112,7 @@ from companion.stackchan.protocol import (
     FACE_RISE_MAX_MM,
     FACE_RISE_PRESETS,
     GESTURES,
+    STATUS_LAYOUTS,
     MsgType,
     Role,
     body_style_fields,
@@ -114,6 +122,7 @@ from companion.stackchan.protocol import (
     gesture_fields,
     head_fields,
     look_fields,
+    status_bar_fields,
     track_fields,
 )
 from companion.stackchan.session import role_label
@@ -140,6 +149,7 @@ _BODY_SUBCOMMANDS = (
     "look",
     "scale",
     "captions",
+    "statusbar",
 )
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
@@ -216,6 +226,35 @@ def _parse_profile(line: str, raw_args: list[str]) -> Command:
             pid, _, text = tail.partition(" ")
             return Command("profile", ("note_edit", pid, text))
     raise CommandError(_PROFILE_USAGE)
+
+
+def _money(text: str) -> float | None:
+    if text.lower() in ("off", "none", "clear"):
+        return None
+    try:
+        return float(text.lstrip("$").replace(",", "."))
+    except ValueError:
+        raise CommandError(f"cost: {text!r} is not an amount in USD") from None
+
+
+def _parse_cost(raw_args: list[str]) -> Command:
+    a = [x.lower() for x in raw_args]
+    if not a or a == ["status"]:
+        return Command("cost", ("status",))
+    if a[0] == "credit" and len(a) == 2:
+        return Command("cost", ("credit", _money(a[1])))
+    if a[0] == "budget" and len(a) == 3 and a[1] in ("day", "month"):
+        return Command("cost", ("budget", a[1], _money(a[2])))
+    if a[0] == "limit" and len(a) == 2:
+        return Command("cost", ("limit", a[1]))
+    if a[0] == "warn" and len(a) == 2 and (v := _money(a[1])) is not None:
+        return Command("cost", ("warn", v))
+    if a[0] == "body" and len(a) == 2:
+        return Command("cost", ("body", a[1]))
+    raise CommandError(
+        "cost [status] | credit USD|off | budget day|month USD|off | limit haiku|simple | warn USD"
+        " | body always|low|off"
+    )
 
 
 def redact_secret(line: str) -> str:
@@ -303,6 +342,8 @@ def parse_command(line: str) -> Command | None:
         return _parse_claude(line, raw_args)
     if name == "profile":
         return _parse_profile(line, raw_args)
+    if name == "cost":
+        return _parse_cost(raw_args)
     if name == "weather":
         return Command("weather", (line.strip().split(None, 1)[1],) if raw_args else ())
     if name == "listen":
@@ -490,6 +531,10 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if len(args) == 2 and args[0] == "style" and args[1] in ("plain", "comic"):
             return Command("body", ("captions", "style", args[1]))
         raise CommandError("body captions on|off, body captions style plain|comic")
+    if sub == "statusbar":
+        if len(raw_args) != 2 or raw_args[1].lower() not in STATUS_LAYOUTS:
+            raise CommandError(f"body statusbar: one of {' '.join(STATUS_LAYOUTS)}")
+        return Command("body", ("statusbar", raw_args[1].lower()))
     if sub == "rotate":
         if len(raw_args) != 2 or raw_args[1] not in {str(r) for r in _ROTATIONS}:
             raise CommandError("body rotate: one of 0 90 180 270 (0/180 landscape, 90/270 portrait)")
@@ -564,6 +609,7 @@ class CommandRunner:
         self.claude: ClaudeChat | None = None  # the conversation with Claude (M6); set by the assistant
         self.profile: Profile | None = None  # who it lives with, places, notes (T1); set by the assistant
         self.weather: Weather | None = None  # the get_weather tool (T2); set by the assistant
+        self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -640,6 +686,8 @@ class CommandRunner:
                 return self._profile(cmd.args)
             case "weather":
                 return await self._weather(cmd.args)
+            case "cost":
+                return self._cost(cmd.args)
             case "listen":
                 match cmd.args[0]:
                     case "record":
@@ -863,6 +911,23 @@ class CommandRunner:
                     return f"no answer: {exc}"
         return c.describe()
 
+    def _cost(self, args: tuple[Any, ...]) -> str:
+        c = self.costs
+        if c is None:
+            return "costs are not counted in this companion"
+        match args[0]:
+            case "credit":
+                return c.set_credit(args[1])  # type: ignore[arg-type]
+            case "budget":
+                return c.set_budget(str(args[1]), args[2])  # type: ignore[arg-type]
+            case "limit":
+                return c.set_limit_action(str(args[1]))
+            case "warn":
+                return c.set_warn_below(float(args[1]))
+            case "body":
+                return c.set_body(str(args[1]))
+        return c.describe()
+
     async def _weather(self, args: tuple[Any, ...]) -> str:
         if self.weather is None:
             return "the weather is not set up in this companion"
@@ -1051,6 +1116,10 @@ class CommandRunner:
                 if args[1] == "style":
                     return await self.captions.set_style(str(args[2]))
                 return await self.captions.set(args[1] == "on")
+            case "statusbar":
+                fields = status_bar_fields(layout=str(args[1]))
+                reply = await server.request(MsgType.STATUS_BAR, to=Role.BODY, **fields)
+                return _ack_text(reply, f"status bar: {args[1]} ({STATUS_LAYOUTS[str(args[1])]})")
             case "rotate":
                 return await self._body_rotate(int(args[1]))
             case "figure" | "outfit" | "top" | "bottom" | "scale":

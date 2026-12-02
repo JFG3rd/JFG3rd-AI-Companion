@@ -54,6 +54,8 @@ enum class InType : uint8_t {
     TopTouch,      // head: the touch sensor on top's sensitivity; read with parseTopTouch()
     Privacy,       // body: the Pi asks for privacy on (a voice command); read with parsePrivacyRequest()
     Caption,       // body: a caption under the figure; read with parseCaption()
+    Cost,          // body: what Claude has cost, for the status bar; read with parseCost()
+    StatusBar,     // body: what the status bar shows, and the local time zone; read with parseStatusBar()
 };
 
 // Appended values only: the order is shared with the face and body enums.
@@ -264,6 +266,36 @@ struct CaptionUpdate {
 };
 bool parseCaption(const char* json, size_t len, CaptionUpdate& out);
 
+// cost (Pi -> body): what Claude has cost, for the status bar: a short text (e.g. "$18.40",
+// at most 15 bytes; longer is refused; empty hides it) and a level: ok, near (amber), over (red).
+constexpr size_t kCostLen = 16;
+enum class CostLevel : uint8_t { Ok, Near, Over };
+struct CostUpdate {
+    char text[kCostLen] = "";
+    CostLevel level     = CostLevel::Ok;
+};
+bool parseCost(const char* json, size_t len, CostUpdate& out);
+
+// status_bar (Pi -> body, acked): what the body's status bar shows (a layout, also chosen in the body's
+// menu) and the local time zone (a POSIX TZ string, for the clock). Both optional; at least one.
+// The voice input mode beside the Talk button and Privacy (when on) are always shown.
+enum class StatusLayout : uint8_t {
+    Full,      // Wi-Fi, network name, address, Claude cost, Pi, round trip, fps
+    Standard,  // Wi-Fi, Claude cost, Pi, round trip, fps
+    Simple,    // Wi-Fi, Claude cost, Pi
+    Clock,     // the time, Wi-Fi, Claude cost, Pi
+    Network,   // Wi-Fi, network name, address, signal, Pi, round trip
+    Minimal,   // nothing more
+};
+constexpr size_t kStatusLayouts = 6;
+extern const char* const kStatusLayoutNames[kStatusLayouts];  // "full", "standard", ...
+constexpr size_t kTzLen = 48;
+struct StatusBarUpdate {
+    int8_t layout = -1;   // StatusLayout, -1 = unchanged
+    char tz[kTzLen] = "";  // "" = unchanged
+};
+bool parseStatusBar(const char* json, size_t len, StatusBarUpdate& out);
+
 // "#RRGGBB" (case-insensitive) -> 0xRRGGBB.
 bool parseHexColor(const char* s, uint32_t& out);
 // Ack error string for a failed parseDisplayCard(), or nullptr for Ok.
@@ -383,6 +415,7 @@ struct BodyStateReport {
     const char* reset_reason = nullptr;  // why the board last started (nullptr leaves it out)
     int8_t volume          = -1;       // speaker volume 0..100; -1 leaves "volume"/"muted" out
     bool muted             = false;    // the body's speaker mute
+    int8_t status_bar      = -1;       // StatusLayout of the status bar, -1 leaves it out
     LinkDiagReport link;
 };
 

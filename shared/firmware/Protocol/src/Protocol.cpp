@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -22,7 +23,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"radar_cal", InType::RadarCal}, {"track", InType::Track},       {"mouth", InType::Mouth},
     {"radar_view", InType::RadarView}, {"listen_state", InType::ListenState},
     {"top_touch", InType::TopTouch}, {"privacy", InType::Privacy},
-    {"caption", InType::Caption},
+    {"caption", InType::Caption},    {"cost", InType::Cost},         {"status_bar", InType::StatusBar},
     // Reserved for later milestones: accepted and ignored by current firmware.
     {"speech", InType::Reserved},
 };
@@ -168,6 +169,10 @@ const char* toString(InType t)
             return "privacy";
         case InType::Caption:
             return "caption";
+        case InType::Cost:
+            return "cost";
+        case InType::StatusBar:
+            return "status_bar";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -756,6 +761,67 @@ bool parseCaption(const char* json, size_t len, CaptionUpdate& out)
     return true;
 }
 
+const char* const kStatusLayoutNames[kStatusLayouts] = {"full", "standard", "simple", "clock", "network", "minimal"};
+
+bool parseStatusBar(const char* json, size_t len, StatusBarUpdate& out)
+{
+    out = StatusBarUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst layout = doc["layout"];
+    if (!layout.isNull()) {
+        if (!layout.is<const char*>()) return false;
+        for (size_t i = 0; i < kStatusLayouts; ++i) {
+            if (std::strcmp(layout.as<const char*>(), kStatusLayoutNames[i]) == 0) {
+                out.layout = static_cast<int8_t>(i);
+            }
+        }
+        if (out.layout < 0) return false;
+    }
+    JsonVariantConst tz = doc["tz"];
+    if (!tz.isNull()) {
+        if (!tz.is<const char*>()) return false;
+        const char* t = tz.as<const char*>();
+        const size_t n = std::strlen(t);
+        if (n == 0 || n >= kTzLen) return false;
+        for (size_t i = 0; i < n; ++i) {  // a POSIX TZ string: letters, digits, + - , . / : < >
+            const char c = t[i];
+            if (!(std::isalnum(static_cast<unsigned char>(c)) || std::strchr("+-,./:<>", c))) return false;
+        }
+        std::strncpy(out.tz, t, kTzLen - 1);
+    }
+    return out.layout >= 0 || out.tz[0] != '\0';
+}
+
+bool parseCost(const char* json, size_t len, CostUpdate& out)
+{
+    out = CostUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst text = doc["text"];
+    if (!text.is<const char*>()) return false;
+    const char* t = text.as<const char*>();
+    if (std::strlen(t) >= kCostLen) return false;
+    JsonVariantConst level = doc["level"];
+    if (!level.isNull()) {
+        if (!level.is<const char*>()) return false;
+        const char* l = level.as<const char*>();
+        if (std::strcmp(l, "near") == 0) {
+            out.level = CostLevel::Near;
+        } else if (std::strcmp(l, "over") == 0) {
+            out.level = CostLevel::Over;
+        } else if (std::strcmp(l, "ok") != 0) {
+            return false;
+        }
+    }
+    std::strncpy(out.text, t, kCostLen - 1);
+    return true;
+}
+
 bool parseTrack(const char* json, size_t len, TrackUpdate& out)
 {
     out = TrackUpdate{};
@@ -989,6 +1055,9 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
     if (s.volume >= 0 && s.volume <= 100) {
         doc["volume"] = s.volume;
         doc["muted"]  = s.muted;
+    }
+    if (s.status_bar >= 0 && static_cast<size_t>(s.status_bar) < kStatusLayouts) {
+        doc["status_bar"] = kStatusLayoutNames[s.status_bar];
     }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];

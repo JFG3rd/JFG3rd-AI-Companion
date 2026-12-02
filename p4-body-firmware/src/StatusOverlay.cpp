@@ -53,7 +53,9 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_label_set_long_mode(_left, LV_LABEL_LONG_DOT);
     lv_obj_align(_left, LV_ALIGN_LEFT_MID, 0, 0);
     _right = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
-    lv_obj_align(_right, LV_ALIGN_RIGHT_MID, -(body::kMenuButtonW + body::kButtonGap + body::kTalkButtonW - 4), 0);
+    _cost  = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);  // left of the right text
+    _voice = makeLabel(_bar, &lv_font_montserrat_16, 0xFFFFFF);  // just left of the Talk button
+    lv_obj_align(_voice, LV_ALIGN_RIGHT_MID, -(body::kMenuButtonW + body::kButtonGap + body::kTalkButtonW - 4), 0);
 
     // The Menu button (a tap is hit-tested by the app with body::menuHit()).
     lv_obj_t* menu = lv_obj_create(screen);
@@ -136,20 +138,76 @@ void StatusOverlay::update(const StatusInfo& s)
         lv_obj_set_style_bg_color(_bar, lv_color_hex(setup ? 0x10264A : 0x181E26), 0);
     }
 
-    char text[128];
-    std::snprintf(text, sizeof(text), LV_SYMBOL_WIFI " %s", s.net_line[0] ? s.net_line : "Wi-Fi off");
+    // What each layout shows (proto::StatusLayout): full, standard, simple, clock, network, minimal.
+    const uint8_t lay = s.layout < 6 ? s.layout : 0;
+    const bool details = lay == 0 || lay == 4;           // network name, address (and saved networks)
+    const bool wifi    = lay != 5;                       // the Wi-Fi symbol
+    const bool cost    = lay <= 3;                       // Claude cost
+    const bool pi      = lay != 5;
+    const bool rtt     = lay == 0 || lay == 1 || lay == 4;
+    const bool fps     = lay == 0 || lay == 1;
+
+    char text[128] = "";
+    if (lay == 3 && s.clock[0]) {
+        std::snprintf(text, sizeof(text), "%s   ", s.clock);
+    }
+    if (wifi) {
+        const size_t n = std::strlen(text);
+        if (details) {
+            char signal[24] = "";
+            if (lay == 4 && s.wifi_up && s.rssi != 0) {
+                std::snprintf(signal, sizeof(signal), "  %ld dBm", static_cast<long>(s.rssi));
+            }
+            std::snprintf(text + n, sizeof(text) - n, LV_SYMBOL_WIFI " %s%s", s.net_line[0] ? s.net_line : "Wi-Fi off",
+                          signal);
+        } else {
+            std::snprintf(text + n, sizeof(text) - n, "%s", s.wifi_up ? LV_SYMBOL_WIFI : LV_SYMBOL_WIFI " off");
+        }
+    }
     setText(_left, text);
 
-    char rtt[16] = "";
-    if (s.link == body::LinkState::PiConnected && s.rtt_ms >= 0) {
-        std::snprintf(rtt, sizeof(rtt), " %ld ms", static_cast<long>(s.rtt_ms));
+    // The voice input mode, always, beside the Talk button.
+    char voice[56] = "";
+    if (s.privacy) {
+        std::snprintf(voice, sizeof(voice), LV_SYMBOL_EYE_CLOSE " Privacy");
+    } else if (s.listen[0]) {
+        std::snprintf(voice, sizeof(voice), LV_SYMBOL_AUDIO " %s", s.listen);
     }
-    char listen[56] = "";
-    if (s.listen[0] && !s.privacy) {
-        std::snprintf(listen, sizeof(listen), LV_SYMBOL_AUDIO " %s   ", s.listen);
+    setText(_voice, voice);
+
+    char right[96] = "";
+    if (pi) {
+        size_t n = std::snprintf(right, sizeof(right), "%s", linkText(s.link));
+        if (rtt && s.link == body::LinkState::PiConnected && s.rtt_ms >= 0) {
+            n += std::snprintf(right + n, sizeof(right) - n, " %ld ms", static_cast<long>(s.rtt_ms));
+        }
+        if (fps) {
+            std::snprintf(right + n, sizeof(right) - n, "   %d fps", static_cast<int>(s.fps + 0.5f));
+        }
     }
-    std::snprintf(text, sizeof(text), "%s%s%s%s   %d fps", listen,
-                  s.privacy ? LV_SYMBOL_EYE_CLOSE " Privacy   " : "", linkText(s.link), rtt,
-                  static_cast<int>(s.fps + 0.5f));
-    setText(_right, text);
+    setText(_right, right);
+
+    // Right to left: voice mode, Pi status, cost. Then the left text gets the room that is left.
+    lv_obj_update_layout(_bar);
+    lv_obj_align_to(_right, _voice, LV_ALIGN_OUT_LEFT_MID, voice[0] ? -24 : 0, 0);
+    lv_obj_t* leftmost = right[0] ? _right : _voice;
+    if (cost && s.cost[0]) {
+        char c[40];
+        std::snprintf(c, sizeof(c), "Claude %s", s.cost);
+        setText(_cost, c);
+        if (_cost_level != s.cost_level) {
+            _cost_level = s.cost_level;
+            static constexpr uint32_t kLevels[] = {0xC8D2DC, 0xF0A030, 0xFF5A4F};
+            lv_obj_set_style_text_color(_cost, lv_color_hex(kLevels[s.cost_level < 3 ? s.cost_level : 0]), 0);
+        }
+        lv_obj_update_layout(_cost);
+        lv_obj_align_to(_cost, leftmost, LV_ALIGN_OUT_LEFT_MID, -24, 0);
+        lv_obj_set_hidden(_cost, false);
+        leftmost = _cost;
+    } else {
+        lv_obj_set_hidden(_cost, true);
+    }
+    lv_obj_update_layout(_bar);
+    const int32_t room = lv_obj_get_x(leftmost) - lv_obj_get_x(_left) - 24;
+    lv_obj_set_width(_left, room > 40 ? room : 40);
 }

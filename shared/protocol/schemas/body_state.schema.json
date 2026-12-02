@@ -128,6 +128,17 @@
     "muted": {
       "type": "boolean",
       "description": "the body's speaker mute (its own switch); speech is dropped while on"
+    },
+    "status_bar": {
+      "enum": [
+        "full",
+        "standard",
+        "simple",
+        "clock",
+        "network",
+        "minimal"
+      ],
+      "description": "what the status bar shows (status_bar layout)"
     }
   }
 }

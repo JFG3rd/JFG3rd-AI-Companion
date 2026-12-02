@@ -58,6 +58,12 @@ M5/M6 (plan in *Up next*, step 4); the radar later.**
        Pi in `state/`, never in the repo).
      - **T2. Tools** (done 2026-12-02, Pi tests 262; weather 6.9 s and web search 8.1 s on the unit: slice B matters): Claude looks up the weather (Open-Meteo, free, no key) for the current city and searches
        the web (Anthropic's web search, ~$10 per 1000 searches); the spoken answer stays short.
+     - **Costs** (user, 2026-12-02; done 2026-12-02, Pi tests 273, works on the unit; status bar layouts too): the robot
+       counts what it spends at list prices; the credit entered on the panel (Anthropic gives no balance to an
+       ordinary key); budgets per day and month, warned at 80 %, Haiku at the limit (or simple answers); the amount
+       on the body's status bar ("Claude $18.40"), always or only when low (amber near, red over).
+       Open question (user, 2026-12-02): Haiku as the everyday model and Opus on request ("think carefully"),
+       or Haiku calling in Opus by itself; decide after a day or two with Haiku.
      - **T3. Weather card:** the Pi draws the card (icon, temperature, the next hours and days) at the size of
        the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
        URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.

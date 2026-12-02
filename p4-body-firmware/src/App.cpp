@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 #include "Config.h"
 #include "Credentials.h"
@@ -208,6 +209,14 @@ void App::initSettings()
     if (settings_mgr_load_blob("bg", &bg, sizeof(bg))) {
         _background = bg;
     }
+    uint8_t layout = 0;
+    if (settings_mgr_load_blob("status_view", &layout, sizeof(layout)) && layout < proto::kStatusLayouts) {
+        _status_layout = layout;
+    }
+    if (settings_mgr_load_blob("tz", _tz, sizeof(_tz))) {
+        _tz[sizeof(_tz) - 1] = '\0';
+        net_mgr_apply_timezone(_tz);
+    }
     if (_privacy) {
         ESP_LOGI(TAG, "privacy is ON (restored)");
     }
@@ -343,6 +352,10 @@ void App::initNetwork()
     }
     const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress};
     web_server_start(&cb);
+    // Other devices on the network probe the console (e.g. ONVIF camera scans, POST
+    // /onvif/device_service every few seconds): each refusal logged two warnings.
+    esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
+    esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
     ESP_LOGI(TAG, "device console: http://%s.local/", net_mgr_get_mdns_host());
 }
 
@@ -678,6 +691,33 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             }
             break;
 
+        case InType::StatusBar: {  // what the status bar shows, the time zone; acked
+            proto::StatusBarUpdate u;
+            if (!proto::parseStatusBar(_rx, len, u)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            if (u.layout >= 0) {
+                setStatusLayout(static_cast<uint8_t>(u.layout));
+            }
+            if (u.tz[0] && std::strcmp(u.tz, _tz) != 0) {
+                std::snprintf(_tz, sizeof(_tz), "%s", u.tz);
+                net_mgr_apply_timezone(_tz);
+                settings_mgr_save_blob("tz", _tz, sizeof(_tz));
+            }
+            sendAck(in, true, nullptr, now);
+            break;
+        }
+
+        case InType::Cost: {  // the status bar; not acked
+            proto::CostUpdate c;
+            if (proto::parseCost(_rx, len, c)) {
+                _cost    = c;
+                _cost_at = now ? now : 1;
+            }
+            break;
+        }
+
         case InType::Caption: {  // under the figure; not acked
             proto::CaptionUpdate c;
             if (proto::parseCaption(_rx, len, c)) {
@@ -839,6 +879,7 @@ void App::fillMenu(MenuInfo& m, uint32_t now)
         std::lock_guard<std::mutex> lock(_settings_mutex);
         std::snprintf(host, sizeof(host), "%s", _settings.pi_host);
         m.brightness = _settings.brightness;
+        m.status_layout = _status_layout;
     }
     if (!host[0]) {
         std::snprintf(m.pi, sizeof(m.pi), "Pi: no address set (web console)");
@@ -903,6 +944,9 @@ void App::applyMenu(const MenuChanges& c, uint32_t now)
     }
     if (c.privacy >= 0) {
         setPrivacy(c.privacy != 0, now);
+    }
+    if (c.status_layout >= 0) {
+        setStatusLayout(static_cast<uint8_t>(c.status_layout));
     }
     if (c.calibrate_cm != 0 && _session) {
         char action[24];
@@ -1108,8 +1152,27 @@ void App::render(uint32_t now)
                     break;
             }
         }
+        // The Pi repeats the cost every 10 s; quiet for 30 s = not shown.
+        if (_session && _cost_at != 0 && now - _cost_at < 30000 && _cost.text[0]) {
+            std::snprintf(s.cost, sizeof(s.cost), "%s", _cost.text);
+            s.cost_level = static_cast<uint8_t>(_cost.level);
+        }
+        s.layout  = _status_layout;
+        s.wifi_up = _net_ok && net_mgr_get_link_state(nullptr, 0) == NET_LINK_STA_UP;
+        s.rssi    = s.wifi_up ? _link.rssi() : 0;
+        if (_status_layout == static_cast<uint8_t>(proto::StatusLayout::Clock) && net_mgr_time_is_valid()) {
+            const time_t t = time(nullptr);
+            struct tm tm_local;
+            localtime_r(&t, &tm_local);
+            strftime(s.clock, sizeof(s.clock), "%H:%M", &tm_local);
+        }
         s.link = _link_state;
         std::snprintf(s.net_line, sizeof(s.net_line), "%s", _net_line);
+        if (char* saved = std::strstr(s.net_line, "  (")) {  // not the count of saved networks (user)
+            if (std::strstr(saved, "saved)")) {
+                *saved = '\0';
+            }
+        }
         s.rtt_ms   = _rtt_ms;
         s.fps      = _fps;
         s.privacy  = _privacy;
@@ -1172,6 +1235,16 @@ void App::sendHello(uint32_t now)
     transmit(proto::encodeHello(_tx, sizeof(_tx), info, ++_seq, now));
 }
 
+void App::setStatusLayout(uint8_t layout)
+{
+    if (layout >= proto::kStatusLayouts || layout == _status_layout) {
+        return;
+    }
+    _status_layout = layout;
+    settings_mgr_save_blob("status_view", &_status_layout, sizeof(_status_layout));
+    ESP_LOGI(TAG, "status bar: %s", proto::kStatusLayoutNames[layout]);
+}
+
 void App::sendBodyState(uint32_t now)
 {
     proto::BodyStateReport r;
@@ -1210,6 +1283,7 @@ void App::sendBodyState(uint32_t now)
         r.volume = static_cast<int8_t>(_audio.status().volume);  // the last change wins, the Pi's or the menu's
         r.muted  = _muted;
     }
+    r.status_bar = static_cast<int8_t>(_status_layout);
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 

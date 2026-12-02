@@ -91,6 +91,10 @@ function showState(s) {
     kv.append(dt, dd);
   }
 
+  const bar = $("statusBar"), shownBar = b.detail && b.detail.status_bar;
+  bar.disabled = !s.connected.body || !shownBar;
+  if (shownBar && document.activeElement !== bar) bar.value = shownBar;
+
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
   drawRadar(h, s.radar_cal);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
@@ -99,6 +103,7 @@ function showState(s) {
   showListening(s.listen);
   showClaude(s.claude);
   showProfile(s.profile);
+  showCosts(s.costs);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
@@ -152,7 +157,7 @@ function showListening(l) {
   list.replaceChildren(...[...l.history].reverse().map((h) => {
     const li = document.createElement("li");
     const timing = (h.speech_s ? `${h.language}, ${h.speech_s} s of speech, ${h.stt_s} s to text` : h.language)
-      + (h.claude_s != null ? `, Claude ${h.claude_s} s` : "");
+      + (h.claude_s != null ? `, Claude ${h.claude_s} s` : "") + (h.cost != null ? `, ${money(h.cost)}` : "");
     li.textContent = `${h.when} (${timing}): ${h.text}` + (h.reply ? `  → ${h.reply}` : "");
     return li;
   }));
@@ -172,6 +177,7 @@ function showClaude(c) {
   $("claudeLast").textContent = l
     ? `Last answer ${l.when}: first words after ${l.first_s} s, ${l.total_s} s in all · ${l.input_tokens ?? "–"} tokens in`
       + ` (${l.cached_tokens ?? 0} cached), ${l.output_tokens ?? "–"} out`
+      + (l.cost_usd != null ? ` · ${money(l.cost_usd)}` : "")
       + (l.tools && l.tools.length ? ` · used ${[...new Set(l.tools)].map((t) => t === "get_weather" ? "the weather" : t === "web_search" ? `web search ×${l.searches}` : t).join(", ")}` : "")
     : "";
   const src = $("claudeSources"), skey = JSON.stringify(l ? l.sources : []);
@@ -210,6 +216,43 @@ function setupClaude() {
   $("claudeKeyRemove").onclick = () => { if (confirm("Remove the saved API key from the Pi?")) send("claude key remove"); };
   $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
   $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+}
+
+// ------------------------------------------------------------------ costs (M6)
+
+function money(x) {
+  if (x == null) return "–";
+  return x !== 0 && Math.abs(x) < 0.01 ? `${(x * 100).toFixed(2)}¢` : `$${x.toFixed(2)}`;
+}
+
+function setNumberIfIdle(id, value) {
+  const el = $(id), v = value == null ? "" : String(value);
+  if (document.activeElement !== el && el.dataset.saved !== v) { el.value = v; el.dataset.saved = v; }
+}
+
+function showCosts(c) {
+  if (!c) { $("costState").textContent = "not counted"; return; }
+  const which = { day: "today's budget", month: "this month's budget", credit: "the credit", low: "credit low" }[c.which] || "";
+  $("costState").textContent = c.level === "over" ? `${which} used up` : c.level === "near" ? `near ${which}` : "";
+  $("costState").className = c.level === "ok" ? "" : `cost-${c.level}`;
+  $("costLine").textContent = `Today ${money(c.today)}` + (c.day_budget ? ` of ${money(c.day_budget)}` : "")
+    + ` · this month ${money(c.month)}` + (c.month_budget ? ` of ${money(c.month_budget)}` : "")
+    + (c.credit != null ? ` · about ${money(c.left)} left (of ${money(c.credit)} entered ${c.credit_since})` : " · credit not entered");
+  setNumberIfIdle("costCredit", c.credit);
+  setNumberIfIdle("costDay", c.day_budget);
+  setNumberIfIdle("costMonth", c.month_budget);
+  setNumberIfIdle("costWarn", c.warn_below);
+  if (document.activeElement !== $("costLimit")) $("costLimit").value = c.limit_action;
+  if (document.activeElement !== $("costBody")) $("costBody").value = c.body;
+}
+
+function setupCosts() {
+  const amount = (id) => { const v = $(id).value.trim(); return v === "" ? "off" : v; };
+  $("costCreditSet").onclick = () => send(`cost credit ${amount("costCredit")}`);
+  $("costBudgetSave").onclick = () => { send(`cost budget day ${amount("costDay")}`); send(`cost budget month ${amount("costMonth")}`); };
+  $("costLimit").onchange = (e) => { send(`cost limit ${e.target.value}`); e.target.blur(); };
+  $("costWarn").onchange = (e) => { if (e.target.value !== "") send(`cost warn ${e.target.value}`); };
+  $("costBody").onchange = (e) => { send(`cost body ${e.target.value}`); e.target.blur(); };
 }
 
 // ------------------------------------------------------------------ profile (T1)
@@ -410,6 +453,7 @@ function setupVoice() {
   $("volume").onchange = (e) => send(`volume ${e.target.value}`);
   $("captions").onchange = (e) => send(`body captions ${e.target.checked ? "on" : "off"}`);
   $("captionStyle").onchange = (e) => { send(`body captions style ${e.target.value}`); e.target.blur(); };
+  $("statusBar").onchange = (e) => { send(`body statusbar ${e.target.value}`); e.target.blur(); };
   $("topTouch").oninput = (e) => ($("topTouchOut").textContent = e.target.value);
   $("topTouch").onchange = (e) => { send(`listen touch ${e.target.value}`); e.target.blur(); };
   $("wakeUse").onclick = () => { if ($("wakeSel").value) send(`listen phrase ${$("wakeSel").value}`); };
@@ -903,6 +947,7 @@ setupTracking();
 setupVoice();
 setupClaude();
 setupProfile();
+setupCosts();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);
