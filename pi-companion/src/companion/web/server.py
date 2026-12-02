@@ -195,6 +195,7 @@ class WebPanel:
             "radar_cal": self._runner.radar_cal.status(),
             "listen": self._runner.listen.status() if self._runner.listen else None,
             "claude": self._runner.claude.status() if self._runner.claude else None,
+            "profile": self._runner.profile.status() if self._runner.profile else None,
             "captions": bool(self._runner.captions and self._runner.captions.on),
             "caption_style": self._runner.captions.style if self._runner.captions else None,
             "voice": self._voice(),

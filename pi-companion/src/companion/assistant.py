@@ -32,6 +32,7 @@ from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
 from companion.llm.claude import ClaudeChat
 from companion.looks_memory import LooksMemory
+from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
 from companion.secret_store import SecretStore
@@ -95,6 +96,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     )
     runner.claude = claude
     listen.brain = claude
+    profile = Profile(cfg.resolve("state/profile.json"))  # who it lives with, places, notes (T1)
+    claude.profile = profile
+    runner.profile = profile
     captions = Captions(server, cfg.resolve("state/display.json"))  # under the body figure
     runner.captions = captions
     listen.captions = captions
@@ -109,6 +113,10 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         v = server.body.last_body_state.get("volume")
         return v if isinstance(v, int) else None
 
+    async def tidy_note(text: str, lang: str) -> tuple[str, str] | None:
+        # Only in the claude reply mode does what was heard leave the Pi.
+        return await claude.tidy_note(text, lang) if listen.reply == "claude" else None
+
     # Voice commands (stop, privacy on, follow me, louder...; the radar calibration's answers).
     listen.commands = CommandContext(
         radar_cal=radar_cal,
@@ -116,6 +124,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         run=run_line,
         privacy_on=privacy_on,
         volume=body_volume,
+        profile=profile,
+        noted=claude.noted,
+        tidy=tidy_note,
     )
     radar_cal.ask = listen.ask_for_commands  # the calibration listens for start / save / again / cancel
     server.on_button = listen.on_button

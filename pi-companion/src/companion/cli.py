@@ -53,6 +53,10 @@ listen              hear one sentence from the body's microphone (until you paus
 claude              Claude (M6): status; claude key KEY|remove (the Anthropic API key, kept on the Pi),
                     claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
                     claude forget (a new conversation), claude ask [en|de] TEXT (answer as text)
+profile             who the robot lives with (T1): status; profile name|languages|about [TEXT];
+                    profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
+                    on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
+                    note remove ID (also by voice: "remember that ...", "forget ...")
 listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
@@ -88,6 +92,7 @@ from companion.audio.voices import find as find_voice
 from companion.captions import Captions
 from companion.llm.claude import ClaudeChat, ClaudeError
 from companion.looks_memory import LooksMemory
+from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
@@ -173,9 +178,51 @@ def _parse_claude(line: str, raw_args: list[str]) -> Command:
     raise CommandError("claude [status] | key KEY|remove | test | model ID | forget | ask [en|de] TEXT")
 
 
+_PROFILE_USAGE = (
+    "profile [status] | name|languages|about [TEXT] | place add NAME | CITY | place set ID NAME | CITY"
+    " | place here ID | place remove ID | note add TEXT | note edit ID TEXT | note remove ID"
+)
+
+
+def _parse_profile(line: str, raw_args: list[str]) -> Command:
+    sub = raw_args[0].lower() if raw_args else "status"
+    rest = line.strip().split(None, 2)[2] if len(raw_args) >= 2 else ""
+    if sub == "status" and len(raw_args) <= 1:
+        return Command("profile", ("status",))
+    if sub in ("name", "languages", "about"):
+        return Command("profile", ("field", sub, rest))
+    if sub in ("place", "note") and len(raw_args) >= 2:
+        action = raw_args[1].lower()
+        tail = line.strip().split(None, 3)[3] if len(raw_args) >= 3 else ""
+        if sub == "place" and action == "add" and "|" in tail:
+            name, city = (x.strip() for x in tail.split("|", 1))
+            return Command("profile", ("place_set", "", name, city))
+        if sub == "place" and action == "set" and len(raw_args) >= 3 and "|" in tail:
+            pid, _, rest2 = tail.partition(" ")
+            name, city = (x.strip() for x in rest2.split("|", 1))
+            return Command("profile", ("place_set", pid, name, city))
+        if action in ("here", "remove") and len(raw_args) == 3:
+            return Command("profile", (f"{sub}_{action}", raw_args[2]))
+        if sub == "note" and action == "add" and tail:
+            return Command("profile", ("note_add", tail))
+        if sub == "note" and action == "edit" and len(raw_args) >= 4:
+            pid, _, text = tail.partition(" ")
+            return Command("profile", ("note_edit", pid, text))
+    raise CommandError(_PROFILE_USAGE)
+
+
 def redact_secret(line: str) -> str:
-    """A console line as it may be logged or echoed: the API key replaced."""
+    """A console line as it may be logged or echoed: the API key replaced, and what is said
+    about the person (profile texts and notes) left out."""
     parts = line.strip().split()
+    if len(parts) >= 2 and parts[0].lower() == "profile":
+        kind = parts[1].lower()
+        action = parts[2].lower() if len(parts) >= 3 else ""
+        keep = 3 if kind in ("place", "note") else 2
+        if kind in ("place", "note") and action in ("here", "remove", "edit"):
+            keep = 4  # only an id (of "note edit", not the text)
+        hidden = len(parts) > keep
+        return " ".join(parts[:keep]) + (" ****" if hidden else "")
     if (
         len(parts) >= 3
         and parts[0].lower() == "claude"
@@ -247,6 +294,8 @@ def parse_command(line: str) -> Command | None:
         return Command("say", (lang, words[-1]))
     if name == "claude":
         return _parse_claude(line, raw_args)
+    if name == "profile":
+        return _parse_profile(line, raw_args)
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
@@ -504,6 +553,7 @@ class CommandRunner:
         self.listen: ListenService | None = None  # set by the assistant
         self.captions: Captions | None = None  # captions under the body figure; set by the assistant
         self.claude: ClaudeChat | None = None  # the conversation with Claude (M6); set by the assistant
+        self.profile: Profile | None = None  # who it lives with, places, notes (T1); set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -576,6 +626,8 @@ class CommandRunner:
                 return await self._say(str(cmd.args[0]), str(cmd.args[1]))
             case "claude":
                 return await self._claude(cmd.args)
+            case "profile":
+                return self._profile(cmd.args)
             case "listen":
                 match cmd.args[0]:
                     case "record":
@@ -796,6 +848,28 @@ class CommandRunner:
                 except ClaudeError as exc:
                     return f"no answer: {exc}"
         return c.describe()
+
+    def _profile(self, args: tuple[Any, ...]) -> str:
+        p = self.profile
+        if p is None:
+            return "the profile is not set up in this companion"
+        a = [str(x) for x in args]
+        match a[0]:
+            case "field":
+                return p.set_field(a[1], a[2])
+            case "place_set":
+                return p.set_place(a[2], a[3], a[1] or None)
+            case "place_here":
+                return p.place_here(a[1])
+            case "place_remove":
+                return p.remove_place(a[1])
+            case "note_add":
+                return p.add_note(a[1])
+            case "note_edit":
+                return p.edit_note(a[1], a[2])
+            case "note_remove":
+                return p.remove_note(a[1])
+        return p.describe()
 
     async def stop_speaking(self) -> None:
         """Stop the speech now (a Talk tap while it speaks)."""

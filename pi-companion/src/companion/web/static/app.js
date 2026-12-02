@@ -98,6 +98,7 @@ function showState(s) {
   showVoice(s.voice || {});
   showListening(s.listen);
   showClaude(s.claude);
+  showProfile(s.profile);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
@@ -196,6 +197,129 @@ function setupClaude() {
   $("claudeKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } };
   $("claudeKeyRemove").onclick = () => { if (confirm("Remove the saved API key from the Pi?")) send("claude key remove"); };
   $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
+}
+
+// ------------------------------------------------------------------ profile (T1)
+
+function setIfIdle(id, value) {
+  const el = $(id);
+  if (document.activeElement !== el && el.dataset.saved !== value) { el.value = value; el.dataset.saved = value; }
+}
+
+function smallButton(label, onclick, title) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  if (title) b.title = title;
+  b.onclick = onclick;
+  return b;
+}
+
+// A button that asks "Sure?" on the first tap and acts on the second (no browser dialogs:
+// some browsers, e.g. VS Code's, block them).
+function sureButton(label, act) {
+  const b = smallButton(label, () => {
+    if (b.dataset.armed) { act(); return; }
+    b.dataset.armed = "1";
+    b.textContent = "Sure?";
+    setTimeout(() => { delete b.dataset.armed; b.textContent = label; }, 3000);
+  });
+  return b;
+}
+
+function textInput(value, maxlength, placeholder) {
+  const i = Object.assign(document.createElement("input"), { type: "text", value, maxLength: maxlength, placeholder });
+  return i;
+}
+
+// Edit a list row in place: inputs, Save and Cancel; Enter saves, Escape cancels.
+function editRow(li, inputs, save, rerender) {
+  const ok = smallButton("Save", () => { if (save(inputs.map((i) => i.value.replace(/[|]/g, " ").replace(/\s+/g, " ").trim())) !== false) rerender(); });
+  const cancel = smallButton("Cancel", rerender);
+  li.classList.add("editing");
+  li.replaceChildren(...inputs, ok, cancel);
+  for (const i of inputs) i.onkeydown = (e) => { if (e.key === "Enter") ok.click(); if (e.key === "Escape") cancel.click(); };
+  inputs[0].focus();
+}
+
+let lastProfile = null;
+function redrawProfile() {
+  $("profPlaces").dataset.key = ""; $("profNotes").dataset.key = "";
+  showProfile(lastProfile);
+}
+
+function showProfile(p) {
+  lastProfile = p;
+  if (!p) { $("profileState").textContent = "not set up"; return; }
+  setIfIdle("profName", p.name);
+  setIfIdle("profLangs", p.languages);
+  setIfIdle("profAbout", p.about);
+  const here = p.places.find((x) => x.id === p.here);
+  $("profileState").textContent = here ? `at ${here.name}` : "";
+  $("profNet").textContent = p.network ? `this network: ${p.network}.x` : "no network";
+  $("profNoteCount").textContent = p.notes.length ? `${p.notes.length}` : "";
+  const places = $("profPlaces"), pkey = JSON.stringify([p.places, p.here, p.network]);
+  if (places.dataset.key !== pkey && !places.querySelector("li.editing")) {
+    places.dataset.key = pkey;
+    places.replaceChildren(...p.places.map((x) => {
+      const li = document.createElement("li");
+      li.classList.toggle("here", x.id === p.here);
+      const span = document.createElement("span");
+      span.textContent = `${x.name}: ${x.city}` + (x.network ? ` (network ${x.network}.x)` : " (no network)")
+        + (x.id === p.here ? " ← here" : "");
+      li.append(span,
+        smallButton("Here now", () => send(`profile place here ${x.id}`), "The robot is at this place on the network the Pi is on now"),
+        smallButton("Edit", () => editRow(li, [textInput(x.name, 40, "Place"), textInput(x.city, 80, "City")], ([name, city]) => {
+          if (!name || !city) return false;
+          send(`profile place set ${x.id} ${name} | ${city}`);
+        }, redrawProfile)),
+        sureButton("Remove", () => send(`profile place remove ${x.id}`)));
+      return li;
+    }));
+    if (!p.places.length) places.replaceChildren(Object.assign(document.createElement("li"), { textContent: "No places yet." }));
+  }
+  const notes = $("profNotes"), nkey = JSON.stringify(p.notes);
+  if (notes.dataset.key !== nkey && !notes.querySelector("li.editing")) {
+    notes.dataset.key = nkey;
+    notes.replaceChildren(...[...p.notes].reverse().map((n) => {
+      const li = document.createElement("li");
+      const span = document.createElement("span");
+      span.textContent = n.text;
+      span.title = `noted ${n.when}`;
+      li.append(span,
+        smallButton("Edit", () => editRow(li, [textInput(n.text, 300, "Note")], ([t]) => {
+          if (!t) return false;
+          send(`profile note edit ${n.id} ${t}`);
+        }, redrawProfile)),
+        sureButton("Remove", () => send(`profile note remove ${n.id}`)));
+      return li;
+    }));
+    if (!p.notes.length) notes.replaceChildren(Object.assign(document.createElement("li"), { textContent: "No notes yet." }));
+  }
+}
+
+function setupProfile() {
+  $("profSave").onclick = () => {
+    for (const [id, field] of [["profName", "name"], ["profLangs", "languages"], ["profAbout", "about"]]) {
+      const el = $(id), v = el.value.replace(/\s+/g, " ").trim();
+      if (v !== (el.dataset.saved || "")) { el.dataset.saved = v; send(`profile ${field} ${v}`.trim()); }
+    }
+  };
+  const addPlace = () => {
+    const name = $("placeName").value.replace(/\|/g, " ").trim(), city = $("placeCity").value.replace(/\|/g, " ").trim();
+    if (!name || !city) { $(name ? "placeCity" : "placeName").focus(); return; }
+    send(`profile place add ${name} | ${city}`);
+    $("placeName").value = ""; $("placeCity").value = "";
+  };
+  $("placeAdd").onclick = addPlace;
+  $("placeCity").onkeydown = (e) => { if (e.key === "Enter") addPlace(); };
+  const addNote = () => {
+    const t = $("noteText").value.trim();
+    if (!t) { $("noteText").focus(); return; }
+    send(`profile note add ${t}`);
+    $("noteText").value = "";
+  };
+  $("noteAdd").onclick = addNote;
+  $("noteText").onkeydown = (e) => { if (e.key === "Enter") addNote(); };
 }
 
 function showVoice(v) {
@@ -765,6 +889,7 @@ setupLooks();
 setupTracking();
 setupVoice();
 setupClaude();
+setupProfile();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

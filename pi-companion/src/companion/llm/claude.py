@@ -6,12 +6,15 @@ is entered on the control panel (kept in ``state/secrets.json``, see secret_stor
 (saved in ``state/claude.json``); otherwise ``llm.model`` / ``CLAUDE_MODEL``; otherwise Opus 5.5.
 
 The conversation is kept while you talk and forgotten after ten quiet minutes. The history is
-only ever appended to (the API checks that earlier turns are unchanged), and the fixed system
-prompt comes first, so the prompt cache stays warm between turns.
+only ever appended to (the API checks that earlier turns are unchanged), and the system prompt
+stays the same for a whole conversation, so the prompt cache stays warm between turns. The
+profile (profile.py: who you are, where the robot is, the notes) is read into it when a
+conversation starts; a note made by voice meanwhile is added to the conversation as a turn.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -41,6 +44,24 @@ FORGET_AFTER_S = 600.0  # a new conversation after ten quiet minutes
 MAX_MESSAGES = 60  # then a new conversation (only whole histories are dropped, never edited)
 TIMEOUT_S = 30.0
 _KEY_OK = re.compile(r"^sk-ant-[A-Za-z0-9_\-]{20,200}$")
+TIDY_MODEL = "claude-haiku-5-5"  # tidying a spoken note: small and fast
+TIDY_TIMEOUT_S = 8.0
+TIDY_PROMPT = """You tidy up a note that a person asked their robot companion to remember.
+The words come from speech recognition and may contain mistakes: misheard words, wrong spellings of
+names, places, foods or products. Reply with exactly two lines and nothing else:
+NOTE: the note as a short fact about the person in the third person, in the language it was said in,
+with obvious recognition mistakes fixed. Add nothing that was not said. If you cannot tell what was
+meant, keep the words as they are.
+SAY: a short spoken confirmation in the same language that addresses the person as "you" and repeats
+the note, so they can hear whether it was understood.
+
+Examples:
+"I like ASAN T" ->
+NOTE: Likes Assam tea.
+SAY: Okay, I'll remember that you like Assam tea.
+"ich trinke morgens Kaffee mit Hafermilch" ->
+NOTE: Trinkt morgens Kaffee mit Hafermilch.
+SAY: Okay, ich merke mir, dass du morgens Kaffee mit Hafermilch trinkst."""
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -154,6 +175,8 @@ class ClaudeChat:
         with contextlib.suppress(OSError, yaml.YAMLError):
             personality = yaml.safe_load(personality_path.read_text()) or {}
         self.system = system_prompt(personality)
+        self.profile: Any = None  # Profile (profile.py), set by the companion
+        self._conv_system = self.system  # the system prompt of this conversation (with the profile)
         self.messages: list[dict[str, Any]] = []
         self._last_turn = 0.0
         self.last: dict[str, Any] | None = None  # timing and tokens of the last answer
@@ -201,6 +224,18 @@ class ClaudeChat:
         self.messages = []
         return "conversation forgotten"
 
+    def _system_now(self) -> str:
+        extra = self.profile.prompt() if self.profile is not None else ""
+        return f"{self.system}\n\n{extra}" if extra else self.system
+
+    def noted(self, what: str, lang: str) -> None:
+        """A note was made or dropped by voice: the running conversation hears of it (a new one
+        reads the profile anyway). Appended as a turn pair, so earlier turns stay unchanged."""
+        if not self.messages or self.messages[-1]["role"] != "assistant":
+            return
+        self.messages.append({"role": "user", "content": user_text(f"({what})", lang)})
+        self.messages.append({"role": "assistant", "content": "Okay."})
+
     def status(self) -> dict[str, Any]:
         """JSON-ready, for the control panel (never the key itself)."""
         key, source = self._key()
@@ -240,7 +275,7 @@ class ClaudeChat:
         kwargs: dict[str, Any] = {
             "model": self.model,
             "max_tokens": max_tokens,
-            "system": self.system,
+            "system": self._conv_system,
             "messages": messages,
             "output_config": {"effort": EFFORT},
             "cache_control": {"type": "ephemeral"},  # the conversation so far is cached for the next turn
@@ -269,6 +304,38 @@ class ClaudeChat:
             self.last_test = f"failed: {explain(exc)}"
         return self.last_test
 
+    async def tidy_note(self, text: str, lang: str) -> tuple[str, str] | None:
+        """A spoken note with recognition mistakes fixed, and what to say back:
+        (note, confirmation); None if Claude cannot be asked (then the words are kept as heard)."""
+        try:
+            api = self._api()
+            request = {
+                "model": TIDY_MODEL,
+                "max_tokens": 400,
+                "system": TIDY_PROMPT,
+                "messages": [
+                    {"role": "user", "content": f"[{'German' if lang == 'de' else 'English'}] {text}"}
+                ],
+            }
+
+            async def ask() -> Any:
+                async with api.stream(**request) as s:
+                    return await s.get_final_message()
+
+            final = await asyncio.wait_for(ask(), TIDY_TIMEOUT_S)
+        except Exception as exc:  # no key, no network, slow: keep the note as heard
+            log.info(
+                "claude: note kept as heard (%s)",
+                explain(exc) if not isinstance(exc, TimeoutError) else "slow",
+            )
+            return None
+        said = "".join(b.text for b in final.content if getattr(b, "type", "") == "text")
+        note = re.search(r"^\s*NOTE:\s*(.+)$", said, re.MULTILINE)
+        say = re.search(r"^\s*SAY:\s*(.+)$", said, re.MULTILINE)
+        if not note or not say:
+            return None
+        return note.group(1).strip(), say.group(1).strip()
+
     async def stream(self, text: str, lang: str) -> AsyncIterator[str]:
         """Claude's answer to what was heard, as it is written (text pieces).
 
@@ -281,6 +348,8 @@ class ClaudeChat:
             self.forget()
         if self.messages and self.messages[-1]["role"] == "user":
             self.messages.pop()  # an unanswered question (an error): never two user turns in a row
+        if not self.messages:
+            self._conv_system = self._system_now()
         self.messages.append({"role": "user", "content": user_text(text, lang)})
         started = time.monotonic()
         first: float | None = None

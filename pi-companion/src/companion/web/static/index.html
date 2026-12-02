@@ -275,6 +275,37 @@
       hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>
 
+  <section class="card" id="profile">
+    <h2>Profile <small id="profileState"></small></h2>
+    <div class="row">
+      <label for="profName">Name</label>
+      <input type="text" id="profName" maxlength="600" autocomplete="off" placeholder="What the robot calls you">
+      <label for="profLangs">Languages</label>
+      <input type="text" id="profLangs" maxlength="600" autocomplete="off" placeholder="e.g. English and German">
+      <label for="profAbout">Things to know</label>
+      <textarea id="profAbout" rows="3" maxlength="600" placeholder="A few sentences the robot should always know about you"></textarea>
+      <div class="buttons"><button id="profSave">Save</button></div>
+    </div>
+    <h2>Places <small id="profNet"></small></h2>
+    <ul class="heard plain-list" id="profPlaces"></ul>
+    <div class="row inline-inputs">
+      <input type="text" id="placeName" maxlength="40" placeholder="Place, e.g. Home">
+      <input type="text" id="placeCity" maxlength="80" placeholder="City, e.g. Springfield">
+      <button id="placeAdd">Add place</button>
+    </div>
+    <p class="hint"><b>Here now</b> ties a place to the network the Pi is on, so the robot knows where it is when it
+      is back on that network. A place without a network is used when no network matches.</p>
+    <h2>Notes <small id="profNoteCount"></small></h2>
+    <ul class="heard plain-list" id="profNotes"></ul>
+    <div class="row inline-inputs">
+      <input type="text" id="noteText" maxlength="300" placeholder="Something to remember">
+      <button id="noteAdd">Add note</button>
+    </div>
+    <p class="hint">Or say <i>"remember that …"</i> / <i>"forget …"</i> (<i>"merk dir …"</i> / <i>"vergiss …"</i>). In the
+      Claude reply mode, the profile, the place and the notes are sent to Anthropic with each conversation; changes
+      count from the next conversation (or press <b>New conversation</b> on the Claude card). Kept on the Pi only.</p>
+  </section>
+
   <section class="card" id="radar">
     <h2>Radar <small id="radarStatus"></small></h2>
     <canvas id="radarPlot" width="360" height="300"></canvas>

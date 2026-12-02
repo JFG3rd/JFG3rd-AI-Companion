@@ -560,6 +560,32 @@ the sound) goes to Anthropic. The red Privacy key stops all listening as before.
 Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude model ID`, `claude forget`,
 `claude ask [en|de] TEXT` (the answer as text, nothing spoken).
 
+### Your profile: who you are, where the robot is, notes
+
+Claude knows only what the robot tells it. The panel's **Profile** card holds what it should always know:
+
+- **Name**, **Languages** and **Things to know** (a few sentences about you); press **Save**.
+- **Places**: add each place with a name and a city (e.g. *Home*, *Hospital*). On a place, **Here now** ties it
+  to the network the Pi is on at the moment; when the Pi is back on that network, the robot knows it is
+  there. Do this once at each place. A place without a network is used when no network matches. The card
+  shows the place it is at now.
+- **Notes**: things to remember. Add, edit or remove them on the card, or by voice: *"Remember that my
+  sister is called Anna"*, *"Forget that I like tea"* (*"Merk dir, dass …"*, *"Vergiss …"*). In the *Claude*
+  reply mode, Claude (Haiku) first fixes words the speech recognition misheard ("I like ASAN T" becomes
+  "Likes Assam tea") and the robot says the note back ("Okay, I'll remember that you like Assam tea"), so you
+  hear whether it understood; otherwise the note is kept as heard. *Forget* removes the note that best
+  matches what you said. On the card, **Edit** opens the note in place (Enter saves, Escape cancels) and
+  **Remove** asks "Sure?" first (tap again).
+
+The profile goes to Claude at the start of each conversation; a note made by voice counts at once, changes on
+the card from the next conversation (or press **New conversation** on the *Claude* card). It is kept on the Pi
+only (`state/profile.json`) and, in the *Claude* reply mode, sent to Anthropic with each conversation. The log
+shows only `profile note add ****`, never the text.
+
+Console: `profile` (status), `profile name|languages|about [TEXT]` (no text clears it),
+`profile place add NAME | CITY`, `profile place set ID NAME | CITY`, `profile place here ID`,
+`profile place remove ID`, `profile note add TEXT`, `profile note edit ID TEXT`, `profile note remove ID`.
+
 ## Voice Commands
 
 Short phrases that make the robot do something, in English or German, whenever it listens (a Talk tap, the
@@ -574,6 +600,8 @@ music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
 | stop following · nicht folgen | stops following |
 | louder · quieter · lauter · leiser | the speaker's volume up or down by 15 % |
 | calibrate the radar [at 70 centimeters] · Radar kalibrieren | starts the radar calibration (1 m if no distance) |
+| remember that … · merk dir, dass … | keeps a note in your profile (see *Your profile*) |
+| forget that … · vergiss … | removes the note that best matches |
 | what can you do · help · was kannst du | lists the commands |
 
 During the radar calibration it also listens by itself after each question: **start** (or ready, go, los),

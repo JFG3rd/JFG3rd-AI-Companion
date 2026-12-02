@@ -6,7 +6,9 @@ triggers one by accident. Nothing leaves the Pi.
 
 General commands work any time the robot listens: stop (talking), privacy on (it
 cannot switch privacy off: that stays the red key), follow me / stop following,
-look at me, louder / quieter, what can you do. The radar calibration's commands
+look at me, louder / quieter, what can you do; notes: "remember (that) ..." and
+"forget (that) ..." (also "merk dir ...", "vergiss ...") keep or drop a note in the profile
+(profile.py), which Claude is told about. The radar calibration's commands
 (start, save, again, cancel, and "calibrate the radar") work while it runs, and the
 calibration listens for them by itself after each question (radar/cal_routine.py).
 """
@@ -18,6 +20,8 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
+
+from companion.profile import meaningful_words
 
 log = logging.getLogger(__name__)
 
@@ -64,10 +68,28 @@ _DISTANCE = re.compile(
 )
 
 
+_NOTE = re.compile(
+    r"^(?:(?:hey|hi|okay|ok|please|bitte|robot|roboter|stackchan|so|well|and|und|now|jetzt)[\s,]+)*"
+    r"(?:(?P<remember>remember|merk(?:e)?\s+dir|notier(?:e)?(?:\s+dir)?)"
+    r"|(?P<forget>forget|vergiss))"
+    r"[\s,:]+(?:(?:that|dass|das)[\s,]+)?(?P<text>.+?)[\s.!]*$",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class Match:
     intent: str
     distance_mm: float | None = None  # "calibrate the radar at 70 cm"
+    text: str | None = None  # the note of "remember ..." / "forget ..."
+
+
+def match_note(text: str) -> Match | None:
+    """ "remember (that) X" / "forget (that) X" with at least two words of X."""
+    m = _NOTE.match(" ".join(text.split()))
+    if m is None or len(m.group("text").split()) < 2:
+        return None
+    return Match("remember" if m.group("remember") else "forget", text=m.group("text"))
 
 
 def _words(text: str) -> list[str]:
@@ -76,6 +98,9 @@ def _words(text: str) -> list[str]:
 
 def match_command(text: str) -> Match | None:
     """The command the whole utterance is, or None."""
+    note = match_note(text)
+    if note is not None:
+        return note
     distance = None
     found = _DISTANCE.search(text.lower())
     if found:
@@ -106,6 +131,11 @@ class CommandContext:
     run: Callable[[str], Awaitable[str]] | None = None  # a console command line, e.g. "track on"
     privacy_on: Callable[[], Awaitable[Any]] | None = None
     volume: Callable[[], int | None] | None = None  # the body's volume now
+    profile: Any = None  # Profile (profile.py): the notes
+    noted: Callable[[str, str], Any] | None = None  # (what was noted or forgotten, lang): tells Claude
+    # (note as heard, lang) -> (tidied note, what to say) or None: Claude fixes misheard words
+    # (only in the claude reply mode: otherwise nothing leaves the Pi).
+    tidy: Callable[[str, str], Awaitable[tuple[str, str] | None]] | None = None
 
 
 SPOKEN = {
@@ -119,10 +149,14 @@ SPOKEN = {
     "quieter": {"en": "Is this better?", "de": "Ist es so besser?"},
     "help": {
         "en": "You can say: stop, privacy on, follow me, stop following, look at me, louder, quieter, "
-        "and calibrate the radar.",
+        "calibrate the radar, remember that, and forget that.",
         "de": "Du kannst sagen: stopp, Privatsphäre an, folge mir, nicht folgen, schau mich an, lauter, "
-        "leiser, und Radar kalibrieren.",
+        "leiser, Radar kalibrieren, merk dir, und vergiss.",
     },
+    "remember": {"en": "Okay, I'll remember that.", "de": "Okay, das merke ich mir."},
+    "remembered": {"en": "I know that already.", "de": "Das weiß ich schon."},
+    "forget": {"en": "Okay, I've forgotten that.", "de": "Okay, das habe ich vergessen."},
+    "no_note": {"en": "I have no note like that.", "de": "So eine Notiz habe ich nicht."},
 }  # fmt: skip
 
 
@@ -149,6 +183,8 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
         return "" if cal.active else reply
     log.info("voice command: %s", m.intent)
     match m.intent:
+        case "remember" | "forget":
+            return await _note(m, lang, ctx)
         case "stop":
             if ctx.stop_speaking:
                 await ctx.stop_speaking()
@@ -173,3 +209,29 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
             new = max(10, min(100, now + (15 if m.intent == "louder" else -15)))
             await ctx.run(f"volume {new}")
     return SPOKEN.get(m.intent, {}).get(lang, "")
+
+
+async def _note(m: Match, lang: str, ctx: CommandContext) -> str | None:
+    if ctx.profile is None or not m.text:
+        return None
+    if m.intent == "remember":
+        text, reply = m.text, SPOKEN["remember"][lang]
+        tidied = await ctx.tidy(m.text, lang) if ctx.tidy else None
+        if tidied:
+            text, reply = tidied
+        result = ctx.profile.add_note(text)
+        if result.startswith("refused"):
+            return None  # e.g. full: let it be ordinary talk
+        if result == "already noted":
+            return SPOKEN["remembered"][lang]
+        if ctx.noted:
+            ctx.noted(f"Noted: {text}", lang)
+        return reply
+    if not meaningful_words(m.text):
+        return None  # "forget about it": ordinary talk
+    gone = ctx.profile.forget_matching(m.text)
+    if gone is None:
+        return SPOKEN["no_note"][lang]
+    if ctx.noted:
+        ctx.noted(f"Forgotten: {gone['text']}", lang)
+    return SPOKEN["forget"][lang]

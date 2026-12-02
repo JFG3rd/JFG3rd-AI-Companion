@@ -11,7 +11,9 @@ shows listening and thinking on the face, stops talking on a tap, obeys voice co
 follow me, louder/quieter, calibrate the radar, help), and shows captions of what it says and hears under the
 body (plain or a comic speech bubble, switchable on the panel). Since 2026-11-29 also: the Pi reinstalled
 (Debian 13, Pironman 5 case), the body's full-screen menu and updates over Wi-Fi, Wi-Fi for several places with
-a preferred order. **Next: M5 and M6 together, the robot talks with Claude (plan in *Up next*, step 4); the radar later.**
+a preferred order. Claude answers by voice since 2026-12-02 (slice A). **Next: Claude gets a memory and tools (T1–T5: profile and
+notes, weather and web search, a weather card on the body, an archive, a workspace page), then the rest of
+M5/M6 (plan in *Up next*, step 4); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -47,6 +49,23 @@ a preferred order. **Next: M5 and M6 together, the robot talks with Claude (plan
      (en/de). The panel's *Listening* card shows the answer and the time to the
      first sentence. Privacy: what it hears now leaves the Pi for the first time, only in `claude` mode, shown
      on the card; privacy on stops it as before.
+   - **Memory and tools** (user, 2026-12-02, after the first answers: asked for the weather, it did not know
+     where it was; chosen: notes by voice, weather service and web search, the Pi draws cards, a workspace page
+     sharing the robot's conversation):
+     - **T1. Profile and notes** (done 2026-12-02, Pi tests 254, works on the unit): a *Profile* card on the panel (name, languages, home and hospital city, the
+       city picked by the network it is on, "things to know"); "remember …" / "forget …" by voice adds or
+       removes notes, listed and editable on the panel; all of it goes into what Claude is told (kept on the
+       Pi in `state/`, never in the repo).
+     - **T2. Tools:** Claude looks up the weather (Open-Meteo, free, no key) for the current city and searches
+       the web (Anthropic's web search, ~$10 per 1000 searches); the spoken answer stays short.
+     - **T3. Weather card:** the Pi draws the card (icon, temperature, the next hours and days) at the size of
+       the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
+       URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.
+     - **T4. Archive:** every question and answer kept on the Pi in a searchable database (SQLite full-text),
+       switchable, deleted after N days.
+     - **T5. Workspace:** a `/workspace` page (same password): search and copy the archive, a chat, paste text
+       and pictures into the same conversation the robot speaks in. Use from outside home or hospital
+       needs M1.4 (logins, HTTPS) first.
    - **B. Speak while it streams** (M5/M7 basics): sentences are cut from the stream and each goes to Piper as
      soon as it is complete, so the first sentence plays while Claude still writes the rest; captions per
      sentence; a tap stops the stream, the speech and the mouth together and listens. Target: first sound
@@ -62,7 +81,8 @@ a preferred order. **Next: M5 and M6 together, the robot talks with Claude (plan
    - **F. Barge-in by voice** (M5): echo cancellation on the Pi (speexdsp), using the audio the Pi sent to the
      body and its play times as the reference, so "stop" or talking over it interrupts. Option for later
      (user): a USB microphone on the Pi as an alternative input, so the mic need not be streamed from the body.
-   Order A → B → C → D → F → E; each slice ends with a check on the unit.
+   Order A → T1 → T2 → T3 → B → T4 → T5 → C → D → F → E (B moved up, since tools make answers a little
+   slower); each slice ends with a check on the unit.
 5. **Finish M2 on the unit, by voice** (after M5/M6): the ruler offsets for the radar (the walk at 70 cm saw
    the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
