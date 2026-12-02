@@ -11,7 +11,7 @@ shows listening and thinking on the face, stops talking on a tap, obeys voice co
 follow me, louder/quieter, calibrate the radar, help), and shows captions of what it says and hears under the
 body (plain or a comic speech bubble, switchable on the panel). Since 2026-11-29 also: the Pi reinstalled
 (Debian 13, Pironman 5 case), the body's full-screen menu and updates over Wi-Fi, Wi-Fi for several places with
-a preferred order. **Next: a few days of daily use, then M2 on the unit by voice, then M6 (Claude).**
+a preferred order. **Next: M5 and M6 together, the robot talks with Claude (plan in *Up next*, step 4); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -29,11 +29,42 @@ a preferred order. **Next: a few days of daily use, then M2 on the unit by voice
    Also done 2026-12-01: **captions** under the body of what the robot says and what it heard, centred under
    the body, plain or as a comic speech bubble (switch and style on the panel's *Body Display* card).
    Daily use: check the caption size and the bubble's tail, and whether "you" captions are wanted.
-4. **Finish M2 on the unit, by voice:** the ruler offsets for the radar (the walk at 70 cm saw the line at
-   ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
-5. **M6, the conversation with Claude** (needs an Anthropic API key on the Pi): what it hears goes to Claude,
-   the answer is spoken sentence by sentence as it streams; personality from the config; the face's
-   emotion from the answer. Memory follows in M8.
+4. **M5 + M6 together, the robot talks with Claude** (user, 2026-12-02: built together, since speaking well
+   and answering well need each other; the radar calibration is perfected later). Decided: **Claude Opus 5.5**
+   (`CLAUDE_MODEL`, low effort so it starts quickly); a **follow-up window** (~6 s of listening after each
+   answer, no wake phrase needed); **echo cancellation on the Pi** for barge-in by voice. Slices:
+   - **A. Claude answers** (M6 core): `llm/claude.py`, an async streaming client (model from the config;
+     timeout, retry, cancel). **The API key is entered on the panel** (user, 2026-12-02: easy setup for other
+     users and workspaces): a *Claude* card with a key field (write-only: the page never gets the key back, it
+     shows only "set, ends in …4f2a"), *Test* (one tiny request: works / wrong key / no credit / no network),
+     *Remove*, and the model choice. The key is stored on the Pi in `state/secrets.json` (file mode 600,
+     gitignored, never logged); `ANTHROPIC_API_KEY` in the environment still works and wins. Because anyone on
+     the network can open the panel today, changing the key should come with M1.4 (the panel's password)
+     or at least ask for the panel password when one is set; the system prompt from
+     `config/personality.yaml` (short spoken sentences, no markdown, the language it heard, the time of day);
+     the conversation kept for the session and forgotten after ~10 min of quiet; prompt caching on the fixed
+     part. A new reply mode `claude` next to off/echo/simple; if there is no key or no network it says so once
+     and falls back to the simple answers. The panel's *Listening* card shows the answer and the time to the
+     first sentence. Privacy: what it hears now leaves the Pi for the first time, only in `claude` mode, shown
+     on the card; privacy on stops it as before.
+   - **B. Speak while it streams** (M5/M7 basics): sentences are cut from the stream and each goes to Piper as
+     soon as it is complete, so the first sentence plays while Claude still writes the rest; captions per
+     sentence; a tap stops the stream, the speech and the mouth together and listens. Target: first sound
+     ≤ 2 s after you stop talking (Whisper ~1.7–3 s today is the bigger part; faster STT stays on the list).
+   - **C. Emotion without delay** (M6 metadata): Claude starts a sentence with a short tag (`[happy]`,
+     `[curious]`, `[thinking]`, a gesture such as `[nod]`); a stream parser strips it before Piper and sends
+     `emotion`/`gesture` to the head and the body as that sentence starts.
+   - **D. Follow-up window:** after it finishes speaking it listens ~6 s (LEDs green, the face attentive);
+     silence returns to waiting. Voice commands still work in the window.
+   - **E. Speaking behaviour** (M5): small head movements at sentence boundaries, looking at the person (radar)
+     while speaking, blinks paced to the phrases, no constant bobbing. Lip-sync stays level 1 (loudness);
+     level 2 (visemes) only if Piper's phoneme timing turns out cheap.
+   - **F. Barge-in by voice** (M5): echo cancellation on the Pi (speexdsp), using the audio the Pi sent to the
+     body and its play times as the reference, so "stop" or talking over it interrupts. Option for later
+     (user): a USB microphone on the Pi as an alternative input, so the mic need not be streamed from the body.
+   Order A → B → C → D → F → E; each slice ends with a check on the unit.
+5. **Finish M2 on the unit, by voice** (after M5/M6): the ruler offsets for the radar (the walk at 70 cm saw
+   the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
 7. **Later:** faster speech-to-text (whisper.cpp, a shorter window: base under 1 s); M1.4 login security; the
    Pi swap and the Hailo for the camera (M9); the 3D-printed case with an upright slot for the radar.
@@ -203,12 +234,14 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - LipSync level 1 (amplitude envelope) done in M4; level 2 (visemes/phonemes, if the TTS provides timing)
 - Coordinate mouth, blinks, gaze, small head movement and expression during speech
 - Barge-in foundation: stop TTS and mouth, switch to listening, reset the pipeline cleanly
+- Planned with M6 (2026-12-02): slices B, E and F of *Up next* step 4; an optional USB microphone on the Pi (later)
 
 ## Milestone 6: Claude Conversational Brain
 
 - Anthropic API streaming client; model from configuration (`CLAUDE_MODEL`); retry, timeout, cancellation
 - Personality from `config/personality.yaml`; conversation context and token management
 - Emotion/gesture metadata that never delays speech (see ARCHITECTURE.md)
+- Planned with M5 (2026-12-02): slices A, C and D of *Up next* step 4; Claude Opus 5.5, a follow-up window
 - [x] CLI grows `emotion <name|params>` and `gesture <name>` (done early: `emotion NAME [I]`, `gesture tantrum|thinking [I]`)
 
 ## Milestone 7: Streaming, Latency Optimization and Emotional Synchronization
