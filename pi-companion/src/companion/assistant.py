@@ -67,7 +67,6 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
 
     await server.start()
     radar_cal = RadarCalRoutine(server)
-    server.on_card_action = radar_cal.on_card_action  # prompts and the menu on the body's touchscreen
     looks = LooksMemory(cfg.resolve("state/looks.json"))  # face/body sizes per body figure
     server.audio = AudioHub()  # the body's voice link (/audio)
     tts = PiperTts(cfg.resolve("state/voices"), VoiceSettings(cfg.resolve("state/voice.json")))
@@ -117,6 +116,18 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     runner.cards = cards
     listen.cards = cards
     listen.expect = cards.expect
+    listen.say_stream = runner.say_stream  # slice B: Claude's sentences spoken as they come
+
+    def on_card_action(card_id: str, action: str) -> None:
+        """Prompts and the menu on the body's touchscreen: the radar calibration, small talk."""
+        if card_id == "body-menu" and action in ("small_talk_on", "small_talk_off"):
+            log.info("%s (body menu)", claude.set_small_talk(action == "small_talk_on"))
+            return
+        radar_cal.on_card_action(card_id, action)
+
+    server.on_card_action = on_card_action
+    # The weather card as soon as Claude has the forecast (before it starts speaking).
+    claude.on_tool = lambda name, lang: cards.weather_soon(lang) if name == "get_weather" else None
     runner.profile = profile
     captions = Captions(server, cfg.resolve("state/display.json"))  # under the body figure
     runner.captions = captions

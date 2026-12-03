@@ -238,8 +238,13 @@ static void check_layout_sane(int32_t w, int32_t h)
     TEST_ASSERT_TRUE(l.leg_left.y < l.torso.bottom() && l.leg_left.right() <= l.leg_right.x);
     TEST_ASSERT_EQUAL(l.leg_left.bottom(), l.shoe_left.y);
     TEST_ASSERT_TRUE(l.heart_center.y < l.shirt.bottom() - l.heart_radius);  // on the chest
-    // A horizontal arm stays on screen; a hanging one above the status bar.
-    TEST_ASSERT_TRUE(armEnd(l.shoulder_left, 90.0f, l.arm_length, true).x - l.arm_width / 2 >= 0);
+    // A horizontal arm stays on screen (landscape: the left one may leave it, the body sits 26 mm
+    // further left under the head); a hanging one above the status bar; the torso always on screen.
+    TEST_ASSERT_TRUE(l.torso.x >= 0);
+    if (l.portrait) {
+        TEST_ASSERT_TRUE(armEnd(l.shoulder_left, 90.0f, l.arm_length, true).x - l.arm_width / 2 >= 0);
+    }
+    TEST_ASSERT_TRUE(armEnd(l.shoulder_left, 0.0f, l.arm_length, true).x - l.arm_width / 2 >= 0);
     TEST_ASSERT_TRUE(armEnd(l.shoulder_right, 90.0f, l.arm_length, false).x + l.arm_width / 2 <= w);
     TEST_ASSERT_TRUE(armEnd(l.shoulder_right, 0.0f, l.arm_length, false).y + l.arm_width / 2 <= l.status.y);
     TEST_ASSERT_TRUE(l.arm_length >= 100);
@@ -261,12 +266,13 @@ static void test_landscape_body_left_card_right_portrait_card_below()
 static void test_body_is_thinner_and_as_left_as_arms_allow()
 {
     // 2026-09-25 bring-up: body fixed (the head is mounted on it), thinner
-    // than the centred 307 px torso, as far left as a horizontal arm allows.
+    // than the centred 307 px torso, as far left as a horizontal arm allows;
+    // 2026-12-03: 26 mm (174 px) further left, under the real head.
     const BodyLayout l = makeLayout(1024, 600);
     TEST_ASSERT_TRUE(l.torso.w < 307);
     TEST_ASSERT_TRUE(l.leg_left.bottom() - l.torso.y >= 430);  // shirt + pants + legs
     const Point out = armEnd(l.shoulder_left, 90.0f, l.arm_length, true);
-    TEST_ASSERT_INT_WITHIN(4, 16, out.x - l.arm_width / 2);  // horizontal hand ends at the margin
+    TEST_ASSERT_INT_WITHIN(4, 16 - kLandscapeShiftLeft, out.x - l.arm_width / 2);  // was at the margin
 }
 
 static void test_card_fit_estimate()

@@ -581,6 +581,13 @@ bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
         out.scale_pct = static_cast<uint8_t>(sc.as<int32_t>());
         any           = true;
     }
+    JsonVariantConst sh = obj["shift"];
+    if (!sh.isNull()) {
+        if (!sh.is<int32_t>() || sh.as<int32_t>() < 0 || sh.as<int32_t>() > kBodyShiftMaxMm) return false;
+        out.has_shift = true;
+        out.shift_mm  = static_cast<uint8_t>(sh.as<int32_t>());
+        any           = true;
+    }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {
         if (!r.is<bool>()) return false;
@@ -718,6 +725,11 @@ bool parseListenState(const char* json, size_t len, ListenStateUpdate& out)
         }
     }
     if (!found_state || !found_mode) return false;
+    JsonVariantConst small_talk = obj["small_talk"];
+    if (!small_talk.isNull()) {
+        if (!small_talk.is<bool>()) return false;
+        out.small_talk = small_talk.as<bool>() ? 1 : 0;
+    }
     return copyOptionalString(obj["phrase"], out.phrase, sizeof(out.phrase));
 }
 
@@ -1080,6 +1092,9 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
     }
     if (s.status_bar >= 0 && static_cast<size_t>(s.status_bar) < kStatusLayouts) {
         doc["status_bar"] = kStatusLayoutNames[s.status_bar];
+    }
+    if (s.shift_mm >= 0) {
+        doc["shift"] = s.shift_mm;
     }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];

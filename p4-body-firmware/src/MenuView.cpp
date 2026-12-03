@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace {
 
@@ -59,6 +60,38 @@ void setValueText(lv_obj_t* value, int32_t v)
     setText(value, t);
 }
 
+// A filled (or outlined) rounded box: the pieces of the logo.
+lv_obj_t* shape(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_t h, int32_t radius, uint32_t fill,
+                int32_t border_w = 0)
+{
+    lv_obj_t* o = plain(parent);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_radius(o, radius, 0);
+    if (border_w > 0) {
+        lv_obj_set_style_border_width(o, border_w, 0);
+        lv_obj_set_style_border_color(o, lv_color_hex(fill), 0);
+    } else {
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(o, lv_color_hex(fill), 0);
+    }
+    return o;
+}
+
+// The project's logo, `size` px square (the shapes of shared/web/logo.svg, a 100-unit square):
+// a navy tile, a mint visor outline, two mint eyes with navy pupils looking up and right.
+void logo(lv_obj_t* parent, int32_t x, int32_t y, int32_t size)
+{
+    constexpr uint32_t kNavy = 0x0B1B4D, kMint = 0x7FE6B3;
+    auto u = [size](float v) { return static_cast<int32_t>(v * static_cast<float>(size) / 100.0f + 0.5f); };
+    lv_obj_t* tile = shape(parent, x, y, size, size, u(20), kNavy);
+    shape(tile, u(11.75f), u(28.75f), u(76.5f), u(44.5f), LV_RADIUS_CIRCLE, kMint, u(5.5f));  // the visor
+    for (const float cx : {36.0f, 64.0f}) {
+        shape(tile, u(cx - 10), u(41), u(20), u(20), LV_RADIUS_CIRCLE, kMint);    // an eye
+        shape(tile, u(cx + 1), u(43.5f), u(8), u(8), LV_RADIUS_CIRCLE, kNavy);  // its pupil
+    }
+}
+
 }  // namespace
 
 void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm)
@@ -76,8 +109,9 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_set_clickable(_root, true);
     lv_obj_set_scrollable(_root, false);
 
-    lv_obj_t* title = label(_root, &lv_font_montserrat_36, 0xFFFFFF, LV_SYMBOL_LIST "  Body menu");
-    lv_obj_set_pos(title, m + 4, 14);
+    logo(_root, m, 8, 56);
+    lv_obj_t* title = label(_root, &lv_font_montserrat_36, 0xFFFFFF, "Body menu");
+    lv_obj_set_pos(title, m + 56 + 16, 14);
     _close = button(_root, LV_SYMBOL_CLOSE "  Close", 170, 52);
     lv_obj_set_pos(_close, w - m - 170, 10);
 
@@ -123,8 +157,12 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_t* switches = plain(controls);
     lv_obj_set_size(switches, LV_PCT(100), 48);
     row(switches, 16);
-    _mute = switchRow(switches, LV_SYMBOL_MUTE " Speaker mute");
-    _privacy = switchRow(switches, LV_SYMBOL_EYE_CLOSE " Privacy (mic off)");
+    _mute       = switchRow(switches, LV_SYMBOL_MUTE " Mute");
+    _privacy    = switchRow(switches, LV_SYMBOL_EYE_CLOSE " Privacy");
+    _small_talk = switchRow(switches, "Small talk");
+    // Green when on, like a normal setting (mute and privacy are red).
+    lv_obj_set_style_bg_color(_small_talk, lv_color_hex(0x2E9E5E),
+                              static_cast<lv_style_selector_t>(LV_PART_INDICATOR) | LV_STATE_CHECKED);
 
     lv_obj_t* bar = plain(controls);
     lv_obj_set_size(bar, LV_PCT(100), 48);
@@ -253,6 +291,15 @@ void MenuView::update(const MenuInfo& m)
         lv_slider_set_value(_brightness, m.brightness, LV_ANIM_OFF);
     }
     setValueText(_brightness_value, lv_slider_get_value(_brightness));
+    if (m.small_talk < 0) {
+        lv_obj_add_state(_small_talk, LV_STATE_DISABLED);
+    } else {
+        lv_obj_remove_state(_small_talk, LV_STATE_DISABLED);
+        if (!lv_obj_has_state(_small_talk, LV_STATE_PRESSED) &&
+            lv_obj_has_state(_small_talk, LV_STATE_CHECKED) != (m.small_talk == 1)) {
+            lv_obj_set_state(_small_talk, LV_STATE_CHECKED, m.small_talk == 1);
+        }
+    }
     if (!lv_dropdown_is_open(_status_bar) && lv_dropdown_get_selected(_status_bar) != m.status_layout) {
         lv_dropdown_set_selected(_status_bar, m.status_layout);
     }
@@ -293,6 +340,8 @@ void MenuView::onEvent(lv_event_t* e)
         c.muted = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_privacy) {
         c.privacy = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
+    } else if (t == self->_small_talk) {
+        c.small_talk = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_status_bar) {
         c.status_layout = static_cast<int>(lv_dropdown_get_selected(t));
     } else if (t == self->_cal_near) {

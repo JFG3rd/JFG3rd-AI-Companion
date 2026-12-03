@@ -305,3 +305,56 @@ async def test_claude_replies_and_says_why_not(server, tmp_path) -> None:
     svc.brain.fail = "no_key"
     await svc._respond(Transcript("Hallo", "de", 1.0, 1.0, 0.0, 1.0, "base"))
     assert "API-Schlüssel" in said[-1][0] and "Claude" in (svc.last_error or "")
+
+
+async def test_claude_answer_is_spoken_sentence_by_sentence(server, tmp_path) -> None:
+    from companion.audio.stt import Transcript
+    from companion.llm.claude import ClaudeError
+
+    spoken: list[list[str]] = []
+    states: list[str] = []
+
+    async def say_stream(sentences, lang: str) -> bool:  # type: ignore[no-untyped-def]
+        got = []
+        async for s in sentences:
+            states.append(svc.state)
+            got.append(s)
+        spoken.append(got)
+        return True
+
+    class Brain:
+        def __init__(self) -> None:
+            self.last = {"first_s": 0.9, "cost_usd": 0.004}
+            self.fail: str | None = None
+            self.notice: str | None = None
+
+        async def stream(self, text: str, lang: str):  # type: ignore[no-untyped-def]
+            states.append(svc.state)
+            if self.fail:
+                raise ClaudeError(self.fail, "busy")
+            for piece in ("It is four ", "degrees and cloudy. Rain ", "comes later tonight."):
+                yield piece
+
+        def take_notice(self) -> str | None:
+            notice, self.notice = self.notice, None
+            return notice
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    svc.brain = Brain()
+    svc.say_stream = say_stream
+    svc.set_reply("claude")
+    svc.history.append({"when": "x", "text": "Weather?", "language": "en"})
+    svc.brain.notice = "By the way, the Claude credit is running low."
+    await svc._respond(Transcript("Weather?", "en", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert spoken[0] == [
+        "It is four degrees and cloudy.",
+        "Rain comes later tonight.",
+        "By the way, the Claude credit is running low.",
+    ]
+    assert states[0] == "thinking" and states[1] == "idle"  # thinks until the first sentence
+    h = svc.history[-1]
+    assert h["reply"].startswith("It is four degrees") and h["claude_s"] == 0.9 and h["cost"] == 0.004
+    svc.brain.fail = "busy"
+    await svc._respond(Transcript("Hallo", "de", 1.0, 1.0, 0.0, 1.0, "base"))
+    assert spoken[1] == ["Claude ist gerade beschäftigt. Versuch es gleich noch einmal."]
+    assert svc.state == "idle" and "busy" in (svc.last_error or "")

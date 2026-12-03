@@ -155,7 +155,18 @@ def explain(exc: BaseException) -> ClaudeError:
     return ClaudeError("other", type(exc).__name__)
 
 
-def system_prompt(personality: Mapping[str, Any]) -> str:
+SMALL_TALK_ON = (
+    "- Be warm and natural, and ask a question back now and then, as in a friendly chat. Do not claim to "
+    "have done things in the world that you cannot do."
+)
+SMALL_TALK_OFF = (
+    "- Be warm and natural, but just answer: do not end with a question, an offer or a suggestion of what "
+    "else you could do. Ask back only when you truly cannot answer without knowing something. Do not claim "
+    "to have done things in the world that you cannot do."
+)
+
+
+def system_prompt(personality: Mapping[str, Any], small_talk: bool = False) -> str:
     """The fixed instructions (never changed while the companion runs: the cache depends on it)."""
     name = str(personality.get("name") or "StackChan")
     summary = " ".join(str(personality.get("summary") or "").split())
@@ -178,8 +189,7 @@ def system_prompt(personality: Mapping[str, Any]) -> str:
         "note.",
         "- The words come from speech recognition and may contain mistakes. Guess the likely meaning; if it "
         "makes no sense, ask briefly.",
-        "- Be warm and natural, and ask a question back now and then. Do not claim to have done things in "
-        "the world that you cannot do.",
+        SMALL_TALK_ON if small_talk else SMALL_TALK_OFF,
         "- Commands like stop, privacy on, follow me, louder or quieter are handled by the robot itself "
         "before you see the message.",
     ]
@@ -217,12 +227,19 @@ class ClaudeChat:
         personality: dict[str, Any] = {}
         with contextlib.suppress(OSError, yaml.YAMLError):
             personality = yaml.safe_load(personality_path.read_text()) or {}
-        self.system = system_prompt(personality)
+        self._personality = personality
+        self.small_talk = False  # asks back and chats on; off: just answers (user, 2026-12-03)
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
+            self.small_talk = bool(json.loads(settings_path.read_text()).get("small_talk", False))
+        self.system = system_prompt(personality, self.small_talk)
         self.profile: Any = None  # Profile (profile.py), set by the companion
         self.weather: Any = None  # Weather (weather.py), the get_weather tool; set by the companion
         self.web_search = True
         self.costs: Any = None  # CostBook (costs.py); set by the companion
         self.notice: str | None = None  # a cost warning to say after the next answer
+        # Called after a tool ran, with (tool name, language): the weather card shows at once.
+        self.on_tool: Callable[[str, str], Any] | None = None
+        self._lang = "en"
         with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
             self.web_search = bool(json.loads(settings_path.read_text()).get("web_search", True))
         # The system prompt and the tools of this conversation (fixed while it lasts: the cache).
@@ -277,9 +294,18 @@ class ClaudeChat:
         self.forget()  # the tools are fixed for a conversation
         return f"web search {'on' if on else 'off'} (from a new conversation)"
 
+    def set_small_talk(self, on: bool) -> str:
+        """Small talk on (asks back, chats on) or off (just answers); from a new conversation."""
+        self.small_talk = on
+        self.system = system_prompt(self._personality, on)
+        self._save_settings()
+        self.forget()  # the system prompt is fixed for a conversation
+        return "small talk on: it chats and asks back" if on else "small talk off: it just answers"
+
     def _save_settings(self) -> None:
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
-        self._settings_path.write_text(json.dumps({"model": self.model, "web_search": self.web_search}))
+        data = {"model": self.model, "web_search": self.web_search, "small_talk": self.small_talk}
+        self._settings_path.write_text(json.dumps(data))
 
     def forget(self) -> str:
         self.messages = []
@@ -331,6 +357,9 @@ class ClaudeChat:
         if error:
             result["is_error"] = True
         log.info("claude: tool %s%s", block.name, " (error)" if error else "")
+        if not error and self.on_tool is not None:
+            with contextlib.suppress(Exception):
+                self.on_tool(block.name, self._lang)
         return result
 
     def noted(self, what: str, lang: str) -> None:
@@ -351,6 +380,7 @@ class ClaudeChat:
             "models": [{"id": m, "name": n} for m, n in MODELS.items()],
             "turns": sum(1 for m in self.messages if m["role"] == "user" and isinstance(m["content"], str)),
             "web_search": self.web_search,
+            "small_talk": self.small_talk,
             "weather": self.weather is not None,
             "last": self.last,
             "last_test": self.last_test,
@@ -467,6 +497,7 @@ class ClaudeChat:
             self.forget()
         if self.messages and self.messages[-1]["role"] == "user":
             self.messages.pop()  # an unanswered question (an error): never two user turns in a row
+        self._lang = lang
         model = self._model_now(lang)
         if not self.messages:
             self._conv_system = self._system_now()

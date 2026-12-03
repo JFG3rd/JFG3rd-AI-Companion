@@ -23,6 +23,7 @@ from companion.audio.lipsync import PLAYBACK_DELAY_S
 log = logging.getLogger(__name__)
 
 FRAME_S = FRAME_BYTES / 2 / SAMPLE_RATE  # 20 ms
+STALL_S = 0.1  # behind real time by more than this: the speech paused, pace afresh
 BURST_S = 0.3  # sent at once at the start; then twice real time up to the lead
 
 
@@ -116,6 +117,14 @@ class AudioHub:
                 while len(pending) >= FRAME_BYTES:
                     frame, pending = pending[:FRAME_BYTES], pending[FRAME_BYTES:]
                     ahead = sent_s - (time.monotonic() - start)
+                    if ahead < -STALL_S:
+                        # The speech paused (the next sentence was still being written): the body
+                        # played silence meanwhile. Pace afresh from here, as at the start.
+                        shift = -ahead
+                        start += shift
+                        if first_sent is not None:
+                            first_sent += shift
+                        ahead = 0.0
                     if ahead > self._lead_s:
                         await asyncio.sleep(ahead - self._lead_s)
                     elif ahead > BURST_S:

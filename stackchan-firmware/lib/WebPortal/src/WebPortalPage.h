@@ -12,6 +12,7 @@ static const char kHeadPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StackChan Head</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 <style>
   #plot { width: 100%; max-width: 520px; aspect-ratio: 13 / 8; display: block; margin: 8px auto;
@@ -175,7 +176,7 @@ document.addEventListener("DOMContentLoaded", function () {
 <body>
 <button class="button theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle dark / light mode">Dark Mode</button>
 <div class="wifi-setup-container">
-  <h1><span data-board>StackChan Head</span></h1>
+  <h1><img alt="" width="36" height="36" style="vertical-align:middle;margin-right:10px;border-radius:22%" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E"><span data-board>StackChan Head</span></h1>
   <nav class="sl-nav" id="slNav"></nav>
   <p>Head of the JFG3rd AI Companion (M5Stack CoreS3)</p>
 

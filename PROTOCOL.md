@@ -375,6 +375,9 @@ body's NVS. `reset: true` returns to the default look first. Anything malformed 
 - `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
 - `scale`: 70…110, the figure's size in % around its neck, which stays under the real head (default 95).
   Above 100 only the width grows (the legs must stay above the status bar).
+- `shift`: 0…40, landscape only: how many mm left of the place where a horizontal left arm just fits the body
+  sits, so its neck is under the real head (default 26). The body's own setting, saved apart from the look
+  (a `reset` keeps it) and reported as `body_state.shift`; the torso never leaves the screen.
 
 Console: `body figure|outfit NAME`, `body top|bottom #RRGGBB`, `body look reset`. The control panel has
 selectors and combined face + body looks.

@@ -36,6 +36,8 @@ def frame_dbfs(pcm: bytes) -> float:
 
 SHORT_S = 1.5  # utterances shorter than this get silence around them
 PAD_S = 0.4
+MAX_TOKENS_BASE = 16  # words Whisper may write: this many plus some per second of speech
+MAX_TOKENS_PER_S = 8.0
 
 
 @dataclass
@@ -170,6 +172,10 @@ class WhisperStt:
             "condition_on_previous_text": False,
             "without_timestamps": True,
             "vad_filter": False,  # the Endpointer already cut out the utterance
+            # One pass, and no more words than the clip can hold: on 1.6 s of room noise Whisper
+            # retried at five higher temperatures, up to 448 tokens each, and took 43 s (2026-12-03).
+            "temperature": 0.0,
+            "max_new_tokens": int(MAX_TOKENS_BASE + MAX_TOKENS_PER_S * len(pcm) / 2 / SAMPLE_RATE),
         }
         if hint:
             options["hotwords"] = hint

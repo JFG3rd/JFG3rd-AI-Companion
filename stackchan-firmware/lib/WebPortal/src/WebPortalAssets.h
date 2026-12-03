@@ -227,7 +227,7 @@ static const char kStyleCss[] PROGMEM =
   ".net-tag.tag-on{border-color:#2e9e5b;color:#2e9e5b}\n"
   ".net-tag.tag-off{opacity:0.6}";
 
-// ../../shared/web/wifi-setup.html (21091 bytes)
+// ../../shared/web/wifi-setup.html (22209 bytes)
 static const char kWifiSetupHtml[] PROGMEM =
   "<!DOCTYPE html>\n"
   "<!-- Shared by the head and the body display (shared/web/, baked into both\n"
@@ -238,6 +238,7 @@ static const char kWifiSetupHtml[] PROGMEM =
   "<head>\n"
   "    <title>StackChan Wi-Fi Setup</title>\n"
   "    <meta charset=\"UTF-8\">\n"
+  "    <link rel=\"icon\" type=\"image/svg+xml\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E\">\n"
   "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
   "    <link rel=\"stylesheet\" href=\"/style.css\">\n"
   "    <script src=\"/app.js\"></script>\n"
@@ -528,7 +529,7 @@ static const char kWifiSetupHtml[] PROGMEM =
   "<body>\n"
   "    <button class=\"button theme-toggle\" id=\"themeToggle\" onclick=\"toggleTheme()\" title=\"Toggle dark / light mode\">🌙 Dark Mode</button>\n"
   "    <div class=\"wifi-setup-container\">\n"
-  "        <h1>📶 Network Setup</h1>\n"
+  "        <h1><img alt=\"\" width=\"36\" height=\"36\" style=\"vertical-align:middle;margin-right:10px;border-radius:22%\" src=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E\">Network Setup</h1>\n"
   "        <nav class=\"sl-nav\" id=\"slNav\"></nav>\n"
   "        <div class=\"flash-stats\" id=\"current\">Loading...</div>\n"
   "\n"
@@ -685,4 +686,4 @@ static const char kAppJs[] PROGMEM =
   "});\n"
   "";
 
-// Total baked web assets: 49023 bytes
+// Total baked web assets: 50141 bytes

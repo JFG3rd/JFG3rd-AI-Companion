@@ -9,8 +9,8 @@ Claude answers by voice (slice A, Opus 5.5, the key entered on the panel); a pro
 and notes by voice (T1); the weather and web search as tools (T2); costs counted at list prices with a credit,
 budgets and Haiku at the limit, shown on the panel and on the body's status bar (with status bar layouts); a
 weather card and a clock card drawn by the Pi and fetched by the body, closed by a tap or "thanks" (T3); the
-time and the date as a voice command. **Next: slice B, speaking each sentence while Claude still writes; then
-T4 (archive) and T5 (workspace); the radar later.**
+time and the date as a voice command. Since 2026-12-03 the robot speaks each sentence as soon as Claude has written it (slice B). **Next: T4 (archive)
+and T5 (workspace); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -64,12 +64,12 @@ T4 (archive) and T5 (workspace); the radar later.**
      - **T3. Weather card** (done 2026-12-02, Pi tests 289, works on the unit; with the clock card; closed by a tap or "thanks"): the Pi draws the card (icon, temperature, the next hours and days) at the size of
        the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
        URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.
-     - **T4. Archive** (next after slice B): every question and answer kept on the Pi in a searchable database (SQLite full-text),
+     - **T4. Archive** (**next**): every question and answer kept on the Pi in a searchable database (SQLite full-text),
        switchable, deleted after N days.
      - **T5. Workspace:** a `/workspace` page (same password): search and copy the archive, a chat, paste text
        and pictures into the same conversation the robot speaks in. Use from outside home or hospital
        needs M1.4 (logins, HTTPS) first.
-   - **B. Speak while it streams** (M5/M7 basics; **next**, 2026-12-03 or later): sentences are cut from the stream and each goes to Piper as
+   - **B. Speak while it streams** (M5/M7 basics; built 2026-12-03, Pi tests 295; first sentence 2.4–3.0 s with Opus, 1.4–1.8 s with Haiku; with it a small talk switch, off by default; check by voice on the unit): sentences are cut from the stream and each goes to Piper as
      soon as it is complete, so the first sentence plays while Claude still writes the rest; captions per
      sentence; a tap stops the stream, the speech and the mouth together and listens. Target: first sound
      ≤ 2 s after you stop talking (Whisper ~1.7–3 s today is the bigger part; faster STT stays on the list).
@@ -261,7 +261,8 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - Coordinate mouth, blinks, gaze, small head movement and expression during speech
 - Barge-in foundation: stop TTS and mouth, switch to listening, reset the pipeline cleanly
 - Planned with M6 (2026-12-02): slices B, E and F of *Up next* step 4; an optional USB microphone on the Pi (later)
-- [ ] B. Speak while it streams (next); E. speaking behaviour; F. barge-in by voice (echo cancellation)
+- [x] B. Speak while it streams (2026-12-03): sentences spoken as Claude writes them
+- [ ] E. speaking behaviour; F. barge-in by voice (echo cancellation, or a USB speakerphone)
 
 ## Milestone 6: Claude Conversational Brain
 

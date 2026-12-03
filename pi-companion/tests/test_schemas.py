@@ -188,3 +188,15 @@ def test_status_bar_fields_validate():
     for bad in ({"layout": "huge"}, {"tz": "x; rm -rf"}, {}):
         with pytest.raises(ValueError):
             status_bar_fields(**bad)
+
+
+def test_body_shift_validates():
+    from companion.cli import parse_command
+    from companion.stackchan.protocol import body_style_fields
+
+    enc = Encoder()
+    validate(json.loads(enc.encode(MsgType.BODY_STYLE, request_id="pi-41", **body_style_fields(shift=26))))
+    with pytest.raises(ValueError):
+        body_style_fields(shift=41)
+    cmd = parse_command("body shift 30")
+    assert cmd and cmd.args == ("shift", 30.0)

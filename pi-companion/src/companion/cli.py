@@ -30,6 +30,7 @@ body captions on|off  captions under the body: what the robot says and what it h
 body figure NAME    neutral masculine feminine robot modern   body outfit NAME  pants skirt dress
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
+body shift MM       landscape: the body this far left, under the real head, 0..40 mm (default 26)
 body statusbar LAYOUT  what the body's status bar shows: full standard simple clock network minimal
                     (the voice mode beside Talk always; saved on the body, also in its menu)
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
@@ -51,11 +52,13 @@ listen              hear one sentence from the body's microphone (until you paus
                     listen log on|off (also write what is heard into the log; off by default),
                     listen phrase NAME (the wake phrase), listen touch 1..16 (the head's top sensor),
                     listen train PHRASE|stop (train a model for your own phrase, in the background),
-                    listen reply off|echo|canned|claude (what it says to what it heard)
+                    listen reply off|echo|canned|claude (what it says to what it heard);
+                    listen hear [en|de] TEXT answers typed text as if it had been heard
 claude              Claude (M6): status; claude key KEY|remove (the Anthropic API key, kept on the Pi),
                     claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
                     claude forget (a new conversation), claude ask [en|de] TEXT (answer as text),
-                    claude search on|off (Claude may search the web)
+                    claude search on|off (Claude may search the web), claude smalltalk on|off
+                    (it chats and asks back, or just answers; also in the body's menu)
 cost                what Claude cost (counted by the robot at list prices): cost credit USD|off (the
                     credit on the account, again after a top-up), cost budget day|month USD|off,
                     cost limit haiku|simple (at a budget), cost warn USD (credit left), cost body
@@ -87,6 +90,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -110,6 +114,7 @@ from companion.radar.cal_routine import RadarCalRoutine
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
     BODY_CHOICES,
+    BODY_SHIFT_MAX_MM,
     EMOTIONS,
     FACE_CHOICES,
     FACE_RISE_MAX_MM,
@@ -153,6 +158,7 @@ _BODY_SUBCOMMANDS = (
     "scale",
     "captions",
     "statusbar",
+    "shift",
 )
 _ROTATIONS = (0, 90, 180, 270)
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
@@ -189,12 +195,15 @@ def _parse_claude(line: str, raw_args: list[str]) -> Command:
         return Command("claude", ("model", raw_args[1].lower()))
     if sub == "search" and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
         return Command("claude", ("search", raw_args[1].lower()))
+    if sub == "smalltalk" and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
+        return Command("claude", ("smalltalk", raw_args[1].lower()))
     if sub == "ask" and len(raw_args) >= 2:
         has_lang = len(raw_args) > 2 and raw_args[1].lower() in ("en", "de")
         words = line.strip().split(None, 3 if has_lang else 2)
         return Command("claude", ("ask", raw_args[1].lower() if has_lang else "en", words[-1]))
     raise CommandError(
-        "claude [status] | key KEY|remove | test | model ID | forget | search on|off | ask [en|de] TEXT"
+        "claude [status] | key KEY|remove | test | model ID | forget | search on|off | smalltalk on|off"
+        " | ask [en|de] TEXT"
     )
 
 
@@ -367,6 +376,13 @@ def parse_command(line: str) -> Command | None:
     if name == "listen":
         if not raw_args:
             return Command("listen", ("once",))
+        if raw_args[0].lower() == "hear":
+            # Typed text answered as if it had been heard (testing and demos without speaking).
+            has_lang = len(raw_args) > 2 and raw_args[1].lower() in ("en", "de")
+            words = line.strip().split(None, 3 if has_lang else 2)
+            if len(words) < (4 if has_lang else 3):
+                raise CommandError("listen hear [en|de] TEXT")
+            return Command("listen", ("hear", raw_args[1].lower() if has_lang else "en", words[-1]))
         if raw_args[0].lower() == "reply":
             if len(raw_args) != 2 or raw_args[1].lower() not in ("off", "echo", "canned", "claude"):
                 raise CommandError("listen reply off|echo|canned|claude")
@@ -538,6 +554,11 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if not 70 <= pct <= 110:
             raise CommandError("body scale: 70..110 (%)")
         return Command("body", ("scale", pct))
+    if sub == "shift":
+        (mm,) = _numbers("body shift", raw_args[1:2]) if len(raw_args) == 2 else (-1.0,)
+        if not 0 <= mm <= BODY_SHIFT_MAX_MM:
+            raise CommandError(f"body shift: 0..{BODY_SHIFT_MAX_MM} (mm left, landscape; default 26)")
+        return Command("body", ("shift", mm))
     if sub == "look":
         if raw_args[1:] != ["reset"]:
             raise CommandError("body look: expected 'reset'")
@@ -713,6 +734,11 @@ class CommandRunner:
                 return self._cost(cmd.args)
             case "listen":
                 match cmd.args[0]:
+                    case "hear":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        await self.listen.hear_text(str(cmd.args[2]), str(cmd.args[1]))
+                        return "answered as if heard (see the Listening card)"
                     case "record":
                         return await self._listen_record(float(cmd.args[1]))
                     case "mode":
@@ -925,6 +951,8 @@ class CommandRunner:
                 return c.set_model(str(args[1]))
             case "search":
                 return c.set_web_search(args[1] == "on")
+            case "smalltalk":
+                return c.set_small_talk(args[1] == "on")
             case "forget":
                 return c.forget()
             case "ask":
@@ -1046,6 +1074,79 @@ class CommandRunner:
         self._speaking = asyncio.get_running_loop().create_task(run())
         return f"speaking ({lang}): {text}"
 
+    async def say_stream(self, sentences: AsyncIterator[str], lang: str = "en") -> bool:
+        """Speak sentences as they come (Claude's answer while it is still written; slice B).
+
+        Piper makes the next sentence while the current one plays; each sentence's caption shows as
+        it starts. A Talk tap (stop_speaking) cancels it all, the text stream included. Returns once
+        the speech has begun (hub.playing), so the listening waits for it; False if it cannot speak."""
+        if self.tts is None or not self.tts.available(lang):
+            return False
+        try:
+            hub = self._audio_hub()
+        except NotConnectedError:
+            return False
+        if self._speaking and not self._speaking.done():
+            self._speaking.cancel()
+        started = time.monotonic()
+        ready: asyncio.Queue[tuple[str, bytes] | None] = asyncio.Queue(maxsize=2)
+
+        async def make() -> None:
+            """Sentences -> Piper, one ahead of the playback."""
+            try:
+                async for sentence in sentences:
+                    made = time.monotonic()
+                    pcm = b"".join([chunk async for chunk in self.tts.speak(sentence, lang)])
+                    if ready.empty():  # the voice waits for this one: how long Piper took
+                        log.info(
+                            "say: Piper %.2f s for %.1f s of speech",
+                            time.monotonic() - made,
+                            len(pcm) / 32000,
+                        )
+                    await ready.put((sentence, pcm))
+            finally:
+                await ready.put(None)
+
+        async def run() -> None:
+            maker = asyncio.get_running_loop().create_task(make())
+            mouth = MouthTrack(self._send_mouth) if self._server.session(Role.HEAD) else None
+            spoken: list[str] = []
+
+            async def chunks() -> AsyncIterator[bytes]:
+                while (item := await ready.get()) is not None:
+                    sentence, pcm = item
+                    if not spoken:
+                        log.info("say: first sentence after %.0f ms", (time.monotonic() - started) * 1000)
+                    spoken.append(sentence)
+                    if self.captions is not None:
+                        with contextlib.suppress(Exception):
+                            await self.captions.robot(sentence)
+                    yield pcm
+
+            try:
+                seconds = await hub.play(chunks(), on_frame=mouth.add if mouth else None)
+                if mouth:
+                    await mouth.finish()
+                log.info("say (%s): %.1f s of speech in %d sentences", lang, seconds, len(spoken))
+            except BaseException:
+                if mouth:
+                    await mouth.stop()
+                if self.captions is not None:
+                    with contextlib.suppress(Exception):
+                        await self.captions.clear()
+                raise
+            finally:
+                maker.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await maker
+
+        self._speaking = asyncio.get_running_loop().create_task(run())
+        for _ in range(40):  # until the hub plays (at once: it waits for the first sentence inside)
+            if hub.playing or self._speaking.done():
+                break
+            await asyncio.sleep(0.025)
+        return True
+
     async def _listen_once(self) -> str:
         """One sentence: listen until a pause, then speech-to-text."""
         if self.listen is not None:  # the service: the body's card, the history, the mode loop paused
@@ -1151,6 +1252,10 @@ class CommandRunner:
                 return _ack_text(reply, f"status bar: {args[1]} ({STATUS_LAYOUTS[str(args[1])]})")
             case "rotate":
                 return await self._body_rotate(int(args[1]))
+            case "shift":
+                fields = body_style_fields(shift=args[1])
+                reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
+                return _ack_text(reply, f"body {fields['shift']} mm left (landscape)")
             case "figure" | "outfit" | "top" | "bottom" | "scale":
                 fields = body_style_fields(**{str(args[0]): args[1]})
                 reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)

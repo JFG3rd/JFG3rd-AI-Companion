@@ -139,6 +139,12 @@
         "minimal"
       ],
       "description": "what the status bar shows (status_bar layout)"
+    },
+    "shift": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 40,
+      "description": "where the body sits in landscape: mm left of the arm-fit place (body_style shift)"
     }
   }
 }

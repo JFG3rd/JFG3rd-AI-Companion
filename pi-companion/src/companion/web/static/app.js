@@ -94,6 +94,13 @@ function showState(s) {
   const bar = $("statusBar"), shownBar = b.detail && b.detail.status_bar;
   bar.disabled = !s.connected.body || !shownBar;
   if (shownBar && document.activeElement !== bar) bar.value = shownBar;
+  const shift = $("bodyShift"), shownShift = b.detail ? b.detail.shift : null;
+  shift.disabled = !s.connected.body || shownShift == null;
+  if (shownShift != null && document.activeElement !== shift && shift.dataset.saved !== String(shownShift)) {
+    shift.value = shownShift;
+    shift.dataset.saved = String(shownShift);
+    $("bodyShiftOut").textContent = shownShift;
+  }
 
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
   drawRadar(h, s.radar_cal);
@@ -192,6 +199,7 @@ function showClaude(c) {
     }));
   }
   if (document.activeElement !== $("claudeSearch")) $("claudeSearch").checked = !!c.web_search;
+  if (document.activeElement !== $("claudeSmallTalk")) $("claudeSmallTalk").checked = !!c.small_talk;
   const sel = $("claudeModel"), key = JSON.stringify(c.models);
   if (sel.dataset.key !== key) {
     sel.dataset.key = key;
@@ -217,6 +225,7 @@ function setupClaude() {
   $("claudeKeyRemove").onclick = () => { if (confirm("Remove the saved API key from the Pi?")) send("claude key remove"); };
   $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
   $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+  $("claudeSmallTalk").onchange = (e) => { send(`claude smalltalk ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
 }
 
 // ------------------------------------------------------------------ costs (M6)
@@ -900,6 +909,8 @@ function setupFace() {
   }
   $("bodyScale").oninput = (e) => ($("bodyScaleOut").textContent = e.target.value);
   $("bodyScale").onchange = (e) => send(`body scale ${e.target.value}`);
+  $("bodyShift").oninput = (e) => ($("bodyShiftOut").textContent = e.target.value);
+  $("bodyShift").onchange = (e) => send(`body shift ${e.target.value}`);
   document.querySelectorAll("button[data-preset]").forEach((b) => {
     b.onclick = () => {
       const preset = FACE_PRESETS[b.dataset.preset];

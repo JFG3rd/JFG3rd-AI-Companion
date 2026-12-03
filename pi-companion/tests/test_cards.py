@@ -181,3 +181,14 @@ def test_weather_is_kept_for_the_set_time(tmp_path) -> None:  # type: ignore[no-
     assert w.set_keep(0).startswith("refused")
     assert w.set_keep(45) == "the weather is kept for 45 minutes"
     assert Weather(settings_path=tmp_path / "weather.json").keep_min == 45
+
+
+def test_faces_a_quarter_slimmer_except_the_white_robot(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from companion.looks_memory import LooksMemory
+
+    looks = LooksMemory(tmp_path / "looks.json")
+    for figure in ("neutral", "feminine", "masculine", "robot"):
+        assert looks.sizes(figure) == {"face_width": 75}
+    assert looks.sizes("modern") == {}
+    looks.remember("feminine", "face_width", 82)  # a size set on the panel wins
+    assert LooksMemory(tmp_path / "looks.json").sizes("feminine")["face_width"] == 82

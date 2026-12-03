@@ -192,8 +192,12 @@ struct BodyStyleUpdate {
     bool has_top    = false;  uint32_t top    = 0;  // shirt / top of the dress
     bool has_bottom = false;  uint32_t bottom = 0;  // pants / skirt (a dress uses `top`)
     bool has_scale  = false;  uint8_t scale_pct = 95; // the figure's size around its neck, 70..110 %
+    // Landscape: how far left of the arm-fit place the body sits, 0..40 mm (under the real head; the
+    // body's own setting, not part of a look: a reset leaves it).
+    bool has_shift  = false;  uint8_t shift_mm = 26;
     bool reset      = false;
 };
+constexpr int kBodyShiftMaxMm = 40;
 bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out);
 
 // radar_cal: where the radar sits relative to the head, so targets can be
@@ -246,6 +250,7 @@ struct ListenStateUpdate {
     ListenActivity state = ListenActivity::Idle;
     ListenMode mode      = ListenMode::Tap;
     char phrase[kListenPhraseLen] = "";  // the wake phrase (mode wake), else empty
+    int8_t small_talk = -1;  // Claude's small talk: 1 on, 0 off, -1 not said (the body's menu switch)
 };
 bool parseListenState(const char* json, size_t len, ListenStateUpdate& out);
 
@@ -420,6 +425,7 @@ struct BodyStateReport {
     int8_t volume          = -1;       // speaker volume 0..100; -1 leaves "volume"/"muted" out
     bool muted             = false;    // the body's speaker mute
     int8_t status_bar      = -1;       // StatusLayout of the status bar, -1 leaves it out
+    int8_t shift_mm        = -1;       // the body's landscape position (body_style shift), -1 leaves it out
     LinkDiagReport link;
 };
 

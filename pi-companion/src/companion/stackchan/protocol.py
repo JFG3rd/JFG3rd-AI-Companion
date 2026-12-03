@@ -238,6 +238,9 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
     return fields
 
 
+BODY_SHIFT_MAX_MM = 40  # landscape: the body this far left of where a horizontal arm just fits (default 26)
+
+
 def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
     """The body display's figure, outfit and outfit colours ("#RRGGBB")."""
     fields: dict[str, Any] = {}
@@ -255,6 +258,11 @@ def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not 70 <= pct <= 110:
                 raise ValueError("scale must be 70..110 (%)")
             fields[key] = pct
+        elif key == "shift":
+            mm = round(float(value))
+            if not 0 <= mm <= BODY_SHIFT_MAX_MM:
+                raise ValueError(f"shift must be 0..{BODY_SHIFT_MAX_MM} (mm)")
+            fields[key] = mm
         else:
             raise ValueError(f"unknown body style field {key!r}")
     if reset:

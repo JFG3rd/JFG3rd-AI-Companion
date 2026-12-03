@@ -217,6 +217,10 @@ void App::initSettings()
         _tz[sizeof(_tz) - 1] = '\0';
         net_mgr_apply_timezone(_tz);
     }
+    uint8_t shift = 0;
+    if (settings_mgr_load_blob("shift", &shift, sizeof(shift)) && shift <= proto::kBodyShiftMaxMm) {
+        _shift_mm = shift;
+    }
     if (_privacy) {
         ESP_LOGI(TAG, "privacy is ON (restored)");
     }
@@ -262,7 +266,7 @@ void App::buildUi()
 {
     const int32_t w = lv_display_get_horizontal_resolution(_disp);
     const int32_t h = lv_display_get_vertical_resolution(_disp);
-    _layout = body::makeLayout(w, h, static_cast<float>(_look.scale_pct) / 100.0f);
+    _layout = body::makeLayout(w, h, static_cast<float>(_look.scale_pct) / 100.0f, body::shiftPx(_shift_mm));
     ESP_LOGI(TAG, "layout %ldx%ld (%s)", static_cast<long>(w), static_cast<long>(h),
              _layout.portrait ? "portrait" : "landscape");
 
@@ -620,6 +624,12 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             if (u.has_top) look.top = u.top;
             if (u.has_bottom) look.bottom = u.bottom;
             if (u.has_scale) look.scale_pct = u.scale_pct;
+            if (u.has_shift && u.shift_mm != _shift_mm) {
+                // Where the body sits (landscape): the body's own setting, kept through look resets.
+                _shift_mm = u.shift_mm;
+                settings_mgr_save_blob("shift", &_shift_mm, sizeof(_shift_mm));
+                ESP_LOGI(TAG, "body %u mm left of the arm-fit place", static_cast<unsigned>(_shift_mm));
+            }
             _look       = look;
             _look_dirty = true;
             settings_mgr_save_blob("look", &_look, sizeof(_look));
@@ -702,6 +712,9 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             if (proto::parseListenState(_rx, len, u)) {
                 _listen    = u;
                 _listen_at = now ? now : 1;
+                if (u.small_talk >= 0) {
+                    _small_talk = u.small_talk;  // the menu's switch follows the Pi
+                }
             }
             break;
         }
@@ -907,6 +920,7 @@ void App::fillMenu(MenuInfo& m, uint32_t now)
         std::snprintf(host, sizeof(host), "%s", _settings.pi_host);
         m.brightness = _settings.brightness;
         m.status_layout = _status_layout;
+        m.small_talk    = _session ? _small_talk : -1;
     }
     if (!host[0]) {
         std::snprintf(m.pi, sizeof(m.pi), "Pi: no address set (web console)");
@@ -974,6 +988,13 @@ void App::applyMenu(const MenuChanges& c, uint32_t now)
     }
     if (c.status_layout >= 0) {
         setStatusLayout(static_cast<uint8_t>(c.status_layout));
+    }
+    if (c.small_talk >= 0 && _session) {
+        // The Pi owns the setting: ask it; the switch follows its next listen_state.
+        _small_talk = static_cast<int8_t>(c.small_talk);
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), "body-menu",
+                                         c.small_talk ? "small_talk_on" : "small_talk_off", ++_seq, now));
+        ESP_LOGI(TAG, "small talk %s (menu)", c.small_talk ? "on" : "off");
     }
     if (c.calibrate_cm != 0 && _session) {
         char action[24];
@@ -1371,6 +1392,7 @@ void App::sendBodyState(uint32_t now)
         r.muted  = _muted;
     }
     r.status_bar = static_cast<int8_t>(_status_layout);
+    r.shift_mm   = static_cast<int8_t>(_shift_mm);
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 

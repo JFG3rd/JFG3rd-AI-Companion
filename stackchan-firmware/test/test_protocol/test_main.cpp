@@ -477,6 +477,19 @@ void test_parse_caption()
     }
 }
 
+void test_listen_state_small_talk()
+{
+    ListenStateUpdate u;
+    const char* on = R"({"type":"listen_state","state":"idle","mode":"tap","small_talk":true})";
+    TEST_ASSERT_TRUE(parseListenState(on, std::strlen(on), u));
+    TEST_ASSERT_EQUAL_INT8(1, u.small_talk);
+    const char* plain = R"({"type":"listen_state","state":"idle","mode":"tap"})";
+    TEST_ASSERT_TRUE(parseListenState(plain, std::strlen(plain), u));
+    TEST_ASSERT_EQUAL_INT8(-1, u.small_talk);
+    const char* bad = R"({"type":"listen_state","state":"idle","mode":"tap","small_talk":"yes"})";
+    TEST_ASSERT_FALSE(parseListenState(bad, std::strlen(bad), u));
+}
+
 void test_parse_cost()
 {
     CostUpdate c;
@@ -776,6 +789,20 @@ void test_parse_body_style_and_face_extras()
     for (const char* j : bad) {
         TEST_ASSERT_FALSE_MESSAGE(parseBodyStyle(j, std::strlen(j), u), j);
     }
+    // The body's position (landscape), alone: mm left of the arm-fit place, 0..40.
+    const char* shift = R"({"v":1,"type":"body_style","shift":31})";
+    TEST_ASSERT_TRUE(parseBodyStyle(shift, std::strlen(shift), u));
+    TEST_ASSERT_TRUE(u.has_shift && !u.has_figure);
+    TEST_ASSERT_EQUAL_UINT8(31, u.shift_mm);
+    for (const char* j : {R"({"v":1,"type":"body_style","shift":41})", R"({"v":1,"type":"body_style","shift":-1})",
+                          R"({"v":1,"type":"body_style","shift":"26"})"}) {
+        TEST_ASSERT_FALSE_MESSAGE(parseBodyStyle(j, std::strlen(j), u), j);
+    }
+    BodyStateReport report;
+    report.shift_mm = 26;
+    char out[kMaxMessage];
+    TEST_ASSERT_TRUE(encodeBodyState(out, sizeof(out), report, 1, 0) > 0);
+    TEST_ASSERT_NOT_NULL(std::strstr(out, "\"shift\":26"));
     const char* f = R"({"v":1,"type":"face_style","lashes":true,"lips":"#D0506A"})";
     FaceStyleUpdate fs;
     TEST_ASSERT_TRUE(parseFaceStyle(f, std::strlen(f), fs));
@@ -993,6 +1020,7 @@ int main(int, char**)
     RUN_TEST(test_parse_privacy_request);
     RUN_TEST(test_parse_caption);
     RUN_TEST(test_parse_cost);
+    RUN_TEST(test_listen_state_small_talk);
     RUN_TEST(test_parse_status_bar);
     RUN_TEST(test_parse_image_card);
     RUN_TEST(test_parse_display_card_refusals);

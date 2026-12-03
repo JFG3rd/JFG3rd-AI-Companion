@@ -393,7 +393,9 @@ Both devices save the look. In the console: `face shape oval`, `face hair long`,
 **Sizes, so head and body match on the real robot:** *Face width* and *Face height* (Face card, 60–100 %
 each) shrink the drawn face on the head's screen, towards the bottom edge, where the neck is; *Body size* (Body display card, 70–110 %) resizes the body figure
 around its neck, which stays under the head. All default to 95 %. Console: `face width 90`,
-`face height 80`, `face size 95` (both), `body scale 95`.
+`face height 80`, `face size 95` (both), `body scale 95`. Faces start 75 % wide under every figure except
+the white robot. *Body position* (same card, 0–40 mm, default 26, `body shift MM`) moves the body left in
+landscape so its neck sits under the real head; it is the body's own setting, kept when you choose another look.
 **Each body type remembers its own sizes:** set them once with the robot body, once with each person figure;
 switching the figure (menu, Looks, console) brings that figure's sizes back, and a face reset keeps them.
 The Pi keeps them in `pi-companion/state/looks.json` (never overwritten by a deploy).
@@ -587,8 +589,17 @@ The robot can answer with Claude (Anthropic's AI). You need an API key from your
    accepted, no credit left, no connection).
 3. Choose **Claude** under *Replies* on the *Listening* card (`listen reply claude`).
 
-Now talk to it as usual (Talk key, head tap or the wake phrase). The face thinks while Claude writes; then
-the robot speaks the answer, in the language you used. It remembers the conversation while you talk and
+Now talk to it as usual (Talk key, head tap or the wake phrase). The face thinks until Claude has written its
+first sentence; the robot speaks it at once and the next ones as they are written, in the language you used,
+each with its caption. With Opus the first words come about 2.5–3 s after the robot has understood you, with
+Haiku about 1.5 s (plus the 2–3 s speech-to-text takes). A tap on the head or the Talk key stops it at once;
+what it had said so far stays in the conversation. This works in every listening mode, *always* included;
+saying "stop" while it talks does not work yet (it does not listen while it speaks, or it would hear itself:
+that needs echo cancellation, a later step).
+
+**Small talk:** off by default: it answers what you ask and only asks back when it really cannot answer without
+knowing something. Switched on (*Small talk* on the *Claude* card, the body's menu, or `claude smalltalk on`)
+it chats like a friend and asks questions back now and then. A change starts a new conversation. It remembers the conversation while you talk and
 forgets it after 10 quiet minutes (**New conversation** starts over at once). Voice commands (stop, privacy
 on, louder...) still work and never go to Claude.
 
@@ -600,7 +611,8 @@ fastest and cheapest). The card shows how long the last answer took and the toke
 the sound) goes to Anthropic. The red Privacy key stops all listening as before.
 
 Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude model ID`, `claude forget`,
-`claude ask [en|de] TEXT` (the answer as text, nothing spoken).
+`claude ask [en|de] TEXT` (the answer as text, nothing spoken), `listen hear [en|de] TEXT` (typed text answered
+exactly as if the robot had heard it: spoken, with the cards; for trying things out without talking).
 
 ### Weather and web search
 

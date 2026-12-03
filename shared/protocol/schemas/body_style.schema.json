@@ -51,6 +51,12 @@
       "minimum": 70,
       "maximum": 110,
       "description": "the body figure's size in % around its neck, which stays under the real head (default 95)"
+    },
+    "shift": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 40,
+      "description": "landscape: how far left (mm) of where a horizontal left arm just fits the body sits, so its neck is under the real head (default 26); the body's own setting, kept through reset"
     }
   }
 }

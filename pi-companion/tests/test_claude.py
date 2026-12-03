@@ -273,3 +273,20 @@ def test_console_key_is_redacted() -> None:
     assert redact_secret("claude key remove") == "claude key remove"
     assert parse_command("claude ask de wie spät ist es").args == ("ask", "de", "wie spät ist es")
     assert parse_command("listen reply claude").args == ("reply", "claude")
+
+
+def test_small_talk_setting(tmp_path: Path) -> None:
+    from companion.llm.claude import SMALL_TALK_OFF, SMALL_TALK_ON
+
+    chat, client = make(tmp_path)
+    assert chat.small_talk is False and SMALL_TALK_OFF in chat.system  # off unless switched on
+    asyncio.run(chat.reply("hi", "en"))
+    assert "just answer" in client.beta.messages.calls[0]["system"]
+    assert "small talk on" in chat.set_small_talk(True)
+    assert chat.messages == [] and SMALL_TALK_ON in chat.system  # a new conversation with it
+    asyncio.run(chat.reply("hi", "en"))
+    assert "friendly chat" in client.beta.messages.calls[1]["system"]
+    again, _ = make(tmp_path)
+    assert again.small_talk is True and again.status()["small_talk"] is True
+    cmd = parse_command("claude smalltalk off")
+    assert cmd and cmd.args == ("smalltalk", "off")

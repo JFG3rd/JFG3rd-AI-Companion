@@ -16,6 +16,11 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 KEYS = ("face_width", "face_height", "body_scale")
+# Until a size is set for a figure: the face 75 % wide under every figure except the white robot
+# ("a quarter slimmer", user 2026-12-03; the white robot's helmet face stays as it is).
+DEFAULTS: dict[str, dict[str, int]] = {
+    figure: {"face_width": 75} for figure in ("neutral", "feminine", "masculine", "robot")
+}
 
 
 class LooksMemory:
@@ -36,8 +41,8 @@ class LooksMemory:
                 log.warning("ignoring unreadable %s: %s", path, exc)
 
     def sizes(self, figure: str) -> dict[str, int]:
-        """The sizes remembered for this figure (may be empty)."""
-        return dict(self._sizes.get(figure, {}))
+        """The sizes remembered for this figure, over its defaults (may be empty)."""
+        return {**DEFAULTS.get(figure, {}), **self._sizes.get(figure, {})}
 
     def remember(self, figure: str | None, key: str, value: float) -> None:
         if not figure or key not in KEYS:

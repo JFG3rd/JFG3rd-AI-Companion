@@ -62,11 +62,18 @@ struct BodyLayout {
     Rect caption;          // captions: the most room they may take, bottom-aligned above the status bar
 };
 
+constexpr float kPxPerMm = 6.68f;  // the 7" 1024x600 panel
+constexpr int32_t kDefaultShiftMm = 26;  // landscape: the body under the real head (user, 2026-12-03)
+constexpr int32_t kLandscapeShiftLeft = 174;  // kDefaultShiftMm in pixels
 constexpr int32_t kCaptionMaxH = 4 * 29 + 16;  // four lines of the 24 px font plus padding
 
+inline int32_t shiftPx(int32_t mm) { return static_cast<int32_t>(static_cast<float>(mm) * kPxPerMm + 0.5f); }
+
 // figure_scale (0.5..1.2) sizes the figure around its neck, which stays put
-// under the real head; the card and the status bar don't change.
-BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale = 1.0f);
+// under the real head; the card and the status bar don't change. shift_px moves the body left in
+// landscape from where a horizontal left arm just fits (never so far that the torso leaves the screen).
+BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale = 1.0f,
+                      int32_t shift_px = kLandscapeShiftLeft);
 
 // Whether a card with this much text fits `card` (in the 24 px card font), or
 // needs card_full. An estimate from average glyph size, deliberately

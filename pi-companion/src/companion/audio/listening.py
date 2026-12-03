@@ -26,7 +26,7 @@ import re
 import sys
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -37,6 +37,7 @@ from companion.audio.listen import MicRecorder
 from companion.audio.replies import REPLY_MODES, reply_for
 from companion.audio.stt import SttUnavailable, Transcript, WhisperStt
 from companion.llm.claude import SPOKEN_ERRORS, ClaudeError
+from companion.llm.sentences import sentences
 from companion.stackchan.protocol import MsgType, Role, display_text_fields
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
 
@@ -145,6 +146,8 @@ class ListenService:
         self._settings_path = settings_path
         self._wake_dir = wake_dir
         self.say = say
+        # Speak sentences as they come (Claude's answer while it is written; slice B); set by the companion.
+        self.say_stream: Callable[[AsyncIterator[str], str], Awaitable[bool]] | None = None
         self.stop_speaking = stop_speaking  # a Talk tap while it speaks stops the speech and listens
         self.reply = "canned"  # what it says to what it heard: off | echo | canned (replies.py) | claude
         self.brain: Any = None  # ClaudeChat (llm/claude.py) for the claude mode; set by the companion
@@ -656,7 +659,12 @@ class ListenService:
         lang = "de" if (lang or t.language) == "de" else "en"
         if await self._command(t.text, lang):
             return
-        if self.reply == "claude":
+        if self.reply == "claude" and self.brain is not None and self.say_stream is not None:
+            # Slice B: each sentence is spoken as soon as Claude has written it.
+            if await self.say_stream(self._claude_sentences(t.text, lang), lang):
+                return
+            reply = await self._ask_claude(t.text, lang)
+        elif self.reply == "claude":
             reply = await self._ask_claude(t.text, lang)
         else:
             reply = reply_for(t.text, lang, self.reply)
@@ -666,6 +674,45 @@ class ListenService:
             self.history[-1]["reply"] = reply
         with contextlib.suppress(Exception):
             await self.say(reply, lang)
+
+    async def _claude_sentences(self, text: str, lang: str) -> AsyncIterator[str]:
+        """Claude's answer, sentence by sentence as it is written (the face thinks until the first);
+        if it cannot answer, why. The history gets the answer when it ends (or what was said, if
+        a tap stopped it)."""
+        said: list[str] = []
+        asked = time.monotonic()
+        self.state, self.asking = "thinking", True
+        try:
+            try:
+                async for sentence in sentences(self.brain.stream(text, lang)):
+                    if not said:
+                        self.state, self.asking = "idle", False
+                        log.info("claude: first sentence written after %.1f s", time.monotonic() - asked)
+                    said.append(sentence)
+                    yield sentence
+            except ClaudeError as exc:
+                self.last_error = f"Claude: {exc}"
+                said.append(SPOKEN_ERRORS.get(exc.kind, SPOKEN_ERRORS["other"])[lang])
+                yield said[-1]
+                return
+            if not said:
+                said.append(
+                    "Darauf möchte ich lieber nicht antworten."
+                    if lang == "de"
+                    else "I'd rather not answer that."
+                )
+                yield said[-1]
+            notice = self.brain.take_notice()
+            if notice:
+                said.append(notice)
+                yield notice
+        finally:
+            self.state, self.asking = "idle", False
+            if self.history and self.history[-1]["text"] == text:
+                self.history[-1]["reply"] = " ".join(said)
+                if self.brain.last:
+                    self.history[-1]["claude_s"] = self.brain.last["first_s"]
+                    self.history[-1]["cost"] = self.brain.last.get("cost_usd")
 
     async def _ask_claude(self, text: str, lang: str) -> str | None:
         """Claude's answer (the face thinks meanwhile); if it cannot answer, why, to be spoken."""
@@ -682,8 +729,6 @@ class ListenService:
         if self.history and self.history[-1]["text"] == text and self.brain.last:
             self.history[-1]["claude_s"] = self.brain.last["first_s"]
             self.history[-1]["cost"] = self.brain.last.get("cost_usd")
-        if self.cards is not None and self.brain.last and "get_weather" in self.brain.last.get("tools", []):
-            self.cards.weather_soon(lang)
         return reply or (
             "Darauf möchte ich lieber nicht antworten." if lang == "de" else "I'd rather not answer that."
         )
@@ -718,6 +763,10 @@ class ListenService:
                 size,
             )
             return rest, t.language
+
+    async def hear_text(self, text: str, lang: str = "en") -> None:
+        """Typed text answered as if it had been heard (`listen hear`): a command, else the reply mode."""
+        await self._heard_text(text, "de" if lang == "de" else "en")
 
     async def _heard_text(self, text: str, lang: str = "en") -> None:
         """A sentence that came with the wake phrase: shown like any other."""
@@ -789,12 +838,12 @@ class ListenService:
     async def _announce(self, poll_s: float = 0.25, every_s: float = 5.0) -> None:
         """listen_state to the body and the head: on every change, and every few seconds (a device
         that just connected catches up)."""
-        last: tuple[str, str, bool] | None = None
+        last: tuple[str, str, bool, bool] | None = None
         sent_at = 0.0
         while True:
             await asyncio.sleep(poll_s)
             privacy = bool(self._server.body.privacy)
-            now = (self.state, self.mode, privacy)
+            now = (self.state, self.mode, privacy, bool(getattr(self.brain, "small_talk", False)))
             if now == last and time.monotonic() - sent_at < every_s:
                 continue
             roles = [r for r in (Role.BODY, Role.HEAD) if self._server.session(r) is not None]
@@ -802,6 +851,8 @@ class ListenService:
                 last = None
                 continue
             fields: dict[str, Any] = {"state": "idle" if privacy else self.state, "mode": self.mode}
+            if self.brain is not None:
+                fields["small_talk"] = bool(getattr(self.brain, "small_talk", False))  # the body's menu
             if self.mode == "wake":
                 fields["phrase"] = self.status()["wake_phrase"][:24]
             # The body's status bar, and the head's LEDs (green while it listens).

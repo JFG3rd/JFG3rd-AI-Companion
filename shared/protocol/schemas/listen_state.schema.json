@@ -39,6 +39,10 @@
       "type": "string",
       "maxLength": 24,
       "description": "the wake phrase (mode wake)"
+    },
+    "small_talk": {
+      "type": "boolean",
+      "description": "Claude's small talk setting, for the body's menu switch (which sends card_action body-menu small_talk_on|small_talk_off)"
     }
   }
 }

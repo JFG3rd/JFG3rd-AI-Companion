@@ -25,7 +25,7 @@ float distSq(Point p, Point a, Point b)
 
 }  // namespace
 
-BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
+BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale, int32_t shift_px)
 {
     figure_scale = figure_scale < 0.5f ? 0.5f : (figure_scale > 1.2f ? 1.2f : figure_scale);
     BodyLayout l;
@@ -50,7 +50,12 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale)
     const int32_t tw1    = l.portrait ? scale(width, 0.36f) : scale(width, 0.21f);
     const int32_t arm1   = scale(area_h, 0.36f);
     const int32_t aw1    = std::max<int32_t>(14, scale(tw1, 0.16f));
-    const int32_t neck_cx = l.portrait ? width / 2 : margin + arm1 + aw1 / 2 + (aw1 / 2 - 2) + tw1 / 2;
+    // Landscape: shift_px further left than where a horizontal left arm just fits, so the neck sits
+    // under the real head (user, 2026-12-03: 26 mm, a slider on the panel); an arm raised sideways may
+    // then leave the screen on the left. The torso (at its widest, 110 %) always stays on the screen.
+    const int32_t arm_fit = margin + arm1 + aw1 / 2 + (aw1 / 2 - 2) + tw1 / 2;
+    const int32_t neck_min = margin + scale(tw1, 1.1f) / 2;
+    const int32_t neck_cx = l.portrait ? width / 2 : std::max(neck_min, arm_fit - std::max<int32_t>(0, shift_px));
     // Taller than 100 % would push the shoes under the status bar: above 100 % only the width grows.
     const int32_t fig_h  = scale(area_h, figure_scale < 1.0f ? figure_scale : 1.0f);
     const int32_t tw     = scale(tw1, figure_scale);
