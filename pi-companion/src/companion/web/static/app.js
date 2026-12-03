@@ -118,7 +118,8 @@ function showState(s) {
   }
 
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
-  drawRadar(h, s.radar_cal);
+  if (currentPage === "radar") drawRadar(h, s.radar_cal);  // only while it is seen
+  showOverview(s);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
   showAttention(h.attention, s.connected && s.connected.head);
   showVoice(s.voice || {});
@@ -216,6 +217,7 @@ function showClaude(c) {
   }
   if (document.activeElement !== $("claudeSearch")) $("claudeSearch").checked = !!c.web_search;
   if (document.activeElement !== $("claudeSmallTalk")) $("claudeSmallTalk").checked = !!c.small_talk;
+  if (document.activeElement !== $("claudeMode") && c.mode) $("claudeMode").value = c.mode;
   const sel = $("claudeModel"), key = JSON.stringify(c.models);
   if (sel.dataset.key !== key) {
     sel.dataset.key = key;
@@ -241,7 +243,103 @@ function setupClaude() {
   $("claudeKeyRemove").onclick = () => { if (confirm("Remove the saved API key from the Pi?")) send("claude key remove"); };
   $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
   $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+  $("claudeMode").onchange = (e) => { send(`claude mode ${e.target.value}`); e.target.blur(); };
   $("claudeSmallTalk").onchange = (e) => { send(`claude smalltalk ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+}
+
+// ------------------------------------------------------------------ pages and the menu
+
+const PAGES = ["home", "talk", "robot", "radar", "settings", "console"];
+let currentPage = "home";
+
+function showPage(page) {
+  if (!PAGES.includes(page)) page = "home";
+  currentPage = page;
+  for (const el of document.querySelectorAll(".page")) el.classList.toggle("shown", el.dataset.page === page);
+  for (const a of document.querySelectorAll("#menu a")) {
+    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  const shown = document.querySelector(`.page[data-page="${page}"]`);
+  $("pageTitle").textContent = shown ? shown.dataset.title : "";
+  document.title = `${shown ? shown.dataset.title + " · " : ""}Companion Control`;
+  try { localStorage.setItem("page", page); } catch (e) { /* private window */ }
+  openMenu(false);
+}
+
+function openMenu(open) {
+  $("sidebar").classList.toggle("open", open);
+  $("scrim").classList.toggle("open", open);
+}
+
+function setupPages() {
+  let start = location.hash.slice(1);
+  if (!start) {
+    try { start = localStorage.getItem("page") || "home"; } catch (e) { start = "home"; }
+  }
+  window.addEventListener("hashchange", () => showPage(location.hash.slice(1)));
+  $("menuToggle").onclick = () => openMenu(!$("sidebar").classList.contains("open"));
+  $("scrim").onclick = () => openMenu(false);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
+  showPage(start);
+}
+
+// ------------------------------------------------------------------ colours: Auto, Light, Dark
+
+function applyTheme(choice) {
+  if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
+  else delete document.documentElement.dataset.theme;
+  for (const b of document.querySelectorAll("#themeSwitch button")) {
+    b.setAttribute("aria-pressed", String(b.dataset.themeSet === (choice || "auto")));
+  }
+}
+
+function setupTheme() {
+  let saved = "auto";
+  try { saved = localStorage.getItem("theme") || "auto"; } catch (e) { /* private window */ }
+  applyTheme(saved);
+  for (const b of document.querySelectorAll("#themeSwitch button")) {
+    b.onclick = () => {
+      try { localStorage.setItem("theme", b.dataset.themeSet); } catch (e) { /* private window */ }
+      applyTheme(b.dataset.themeSet);
+    };
+  }
+}
+
+// ------------------------------------------------------------------ home: the overview
+
+let overviewCount = null;
+
+function showOverview(s) {
+  const listen = s.listen || {}, claude = s.claude || {}, costs = s.costs, b = s.body || {};
+  const modes = { haiku: "Haiku, Opus on “think harder”", auto: "Auto (Haiku, Opus when needed)", fixed: "always one model" };
+  const rows = [
+    ["head", s.connected && s.connected.head ? "connected" : "offline"],
+    ["body", s.connected && s.connected.body ? "connected" : "offline"],
+    ["listening", listen.privacy ? "privacy on: not listening" : `${listen.mode || "–"} · replies ${listen.reply || "–"}`],
+    ["Claude", claude.key ? `${modes[claude.mode] || claude.mode || ""}${claude.small_talk ? " · small talk" : ""}` : "no API key (Settings)"],
+    ["costs", costs ? `today ${money(costs.today)}` + (costs.credit != null ? ` · about ${money(costs.left)} left` : "") : "–"],
+  ];
+  const kv = $("ovFacts"), key = JSON.stringify(rows);
+  if (kv.dataset.key !== key) {
+    kv.dataset.key = key;
+    kv.replaceChildren(...rows.flatMap(([k, v]) => [
+      Object.assign(document.createElement("dt"), { textContent: k }),
+      Object.assign(document.createElement("dd"), { textContent: v }),
+    ]));
+  }
+  $("ovState").textContent = b.privacy ? "privacy on" : "";
+  const count = s.archive ? s.archive.count : null;
+  if (count !== overviewCount) {
+    overviewCount = count;
+    ask("archive search", (msg) => {
+      let entries = [];
+      try { entries = JSON.parse(msg.text).archive || []; } catch (e) { return; }
+      const list = $("ovAnswers");
+      list.replaceChildren(...entries.slice(0, 3).map(archiveEntry));
+      if (!entries.length) list.append(Object.assign(document.createElement("li"), { textContent: "No answers kept yet." }));
+    });
+  }
 }
 
 // ------------------------------------------------------------------ archive (T4)
@@ -1067,6 +1165,8 @@ setupClaude();
 setupProfile();
 setupCosts();
 setupArchive();
+setupPages();
+setupTheme();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

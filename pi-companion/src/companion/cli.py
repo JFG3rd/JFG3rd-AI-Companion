@@ -58,7 +58,9 @@ claude              Claude (M6): status; claude key KEY|remove (the Anthropic AP
                     claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
                     claude forget (a new conversation), claude ask [en|de] TEXT (answer as text),
                     claude search on|off (Claude may search the web), claude smalltalk on|off
-                    (it chats and asks back, or just answers; also in the body's menu)
+                    (it chats and asks back, or just answers; also in the body's menu),
+                    claude mode fixed|haiku|auto (always the model; Haiku and "think harder";
+                    Haiku handing hard questions on itself)
 archive             Claude's answers kept on the Pi (T4): status; archive on|off, archive keep DAYS,
                     archive search [TEXT] (JSON, newest first), archive more ID [TEXT], archive delete ID,
                     archive clear
@@ -199,6 +201,8 @@ def _parse_claude(line: str, raw_args: list[str]) -> Command:
         return Command("claude", ("model", raw_args[1].lower()))
     if sub == "search" and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
         return Command("claude", ("search", raw_args[1].lower()))
+    if sub == "mode" and len(raw_args) == 2 and raw_args[1].lower() in ("fixed", "haiku", "auto"):
+        return Command("claude", ("mode", raw_args[1].lower()))
     if sub == "smalltalk" and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
         return Command("claude", ("smalltalk", raw_args[1].lower()))
     if sub == "ask" and len(raw_args) >= 2:
@@ -207,7 +211,7 @@ def _parse_claude(line: str, raw_args: list[str]) -> Command:
         return Command("claude", ("ask", raw_args[1].lower() if has_lang else "en", words[-1]))
     raise CommandError(
         "claude [status] | key KEY|remove | test | model ID | forget | search on|off | smalltalk on|off"
-        " | ask [en|de] TEXT"
+        " | mode fixed|haiku|auto | ask [en|de] TEXT"
     )
 
 
@@ -984,6 +988,8 @@ class CommandRunner:
                 return c.set_web_search(args[1] == "on")
             case "smalltalk":
                 return c.set_small_talk(args[1] == "on")
+            case "mode":
+                return c.set_mode(str(args[1]))
             case "forget":
                 return c.forget()
             case "ask":

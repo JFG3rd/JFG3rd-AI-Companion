@@ -89,7 +89,7 @@ class FakeClient:
 
 
 def make(
-    tmp_path: Path, env: dict[str, str] | None = None, key: str | None = KEY
+    tmp_path: Path, env: dict[str, str] | None = None, key: str | None = KEY, mode: str | None = "fixed"
 ) -> tuple[ClaudeChat, FakeClient]:
     secrets = SecretStore(tmp_path / "secrets.json")
     if key:
@@ -108,6 +108,8 @@ def make(
     chat = ClaudeChat(secrets, tmp_path / "claude.json", tmp_path / "personality.yaml", env=env or {},
                       client_factory=factory)  # fmt: skip
     chat._keys = keys  # type: ignore[attr-defined]
+    if mode is not None:
+        chat.mode = mode  # most tests: always the chosen model (the default is Haiku mode)
     return chat, client
 
 

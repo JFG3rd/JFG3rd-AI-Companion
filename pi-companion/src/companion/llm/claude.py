@@ -56,6 +56,37 @@ TOOLS_NOTE = (
     "call, and it is cheap (the forecast is kept for a while)."
 )
 HAIKU = "claude-haiku-5-5"
+# Which model answers (user, 2026-12-03): "fixed" the chosen model; "haiku" Haiku, the stronger model
+# when you say "think harder"; "auto" Haiku, which hands a question to the stronger model itself.
+MODES = ("fixed", "haiku", "auto")
+DEFAULT_MODE = "haiku"
+DEEP_EFFORT = "medium"  # "think harder": the stronger model, thinking more
+THINK_HARDER = re.compile(
+    r"\b(?:think (?:harder|carefully|it through|about it carefully|properly|again)"
+    r"|denk (?:genauer|gründlich|gruendlich|nochmal|noch mal|scharf|richtig|besser) nach"
+    r"|überleg (?:genau|gründlich|nochmal|noch mal)|ueberleg (?:genau|gruendlich))\b[\s,.:;!?-]*",
+    re.IGNORECASE,
+)
+ESCALATE_TOOL = {
+    "name": "ask_opus",
+    "description": (
+        "Hand this question to a stronger model when you cannot answer it well yourself: it needs careful "
+        "reasoning, expert knowledge, calculations, planning, nuanced personal advice or a long explanation. "
+        "Call it at once, before writing anything. Simple questions, small talk and the weather you answer "
+        "yourself."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {"reason": {"type": "string", "description": "A few words on why."}},
+        "additionalProperties": False,
+    },
+    "eager_input_streaming": True,
+}
+ESCALATE_NOTE = (
+    "If a question needs more than you can answer well (careful reasoning, expert knowledge, calculations, "
+    "planning, nuanced advice), call ask_opus at once instead of answering."
+)
+ESCALATE_SAY = {"en": "Let me think about that properly.", "de": "Moment, da denke ich genauer nach."}
 # Said once a day after an answer (CostBook.warning() keys), English and German.
 COST_NOTICES = {
     "near_day": (
@@ -229,6 +260,14 @@ class ClaudeChat:
             personality = yaml.safe_load(personality_path.read_text()) or {}
         self._personality = personality
         self.small_talk = False  # asks back and chats on; off: just answers (user, 2026-12-03)
+        self.mode = DEFAULT_MODE
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
+            saved_mode = json.loads(settings_path.read_text()).get("mode")
+            if saved_mode in MODES:
+                self.mode = saved_mode
+        self._effort = EFFORT  # this answer's effort ("think harder": DEEP_EFFORT)
+        self._escalate = False  # this answer may be handed to the stronger model (auto)
+        self._last_question = ""
         with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
             self.small_talk = bool(json.loads(settings_path.read_text()).get("small_talk", False))
         self.system = system_prompt(personality, self.small_talk)
@@ -294,6 +333,24 @@ class ClaudeChat:
         self.forget()  # the tools are fixed for a conversation
         return f"web search {'on' if on else 'off'} (from a new conversation)"
 
+    def set_mode(self, mode: str) -> str:
+        """fixed (the chosen model), haiku (Haiku; "think harder" for the stronger one) or auto."""
+        if mode not in MODES:
+            return f"refused: the mode is one of {', '.join(MODES)}"
+        self.mode = mode
+        self._save_settings()
+        self.forget()
+        strong = MODELS[self.strong()]
+        return {
+            "fixed": f"always {MODELS[self.model]}",
+            "haiku": f'Haiku answers; "think harder" asks {strong}',
+            "auto": f"Haiku answers and hands hard questions to {strong} itself",
+        }[mode]
+
+    def strong(self) -> str:
+        """The stronger model for "think harder" and auto: the chosen one, or Opus if Haiku is chosen."""
+        return self.model if self.model != HAIKU else DEFAULT_MODEL
+
     def set_small_talk(self, on: bool) -> str:
         """Small talk on (asks back, chats on) or off (just answers); from a new conversation."""
         self.small_talk = on
@@ -305,14 +362,17 @@ class ClaudeChat:
     def _save_settings(self) -> None:
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
         data = {"model": self.model, "web_search": self.web_search, "small_talk": self.small_talk}
+        data["mode"] = self.mode
         self._settings_path.write_text(json.dumps(data))
 
     def forget(self) -> str:
         self.messages = []
         return "conversation forgotten"
 
-    def _system_now(self) -> str:
+    def _system_now(self, escalate: bool = False) -> str:
         parts = [self.system]
+        if escalate:
+            parts.append(ESCALATE_NOTE)
         if self.weather is not None:
             parts.append(TOOLS_NOTE.format(web=" and search the web (web_search)" if self.web_search else ""))
         if self.profile is not None and (extra := self.profile.prompt()):
@@ -335,8 +395,8 @@ class ClaudeChat:
                     loc["timezone"] = found["timezone"]
         return loc
 
-    async def _tools_now(self, model: str) -> list[dict[str, Any]]:
-        tools: list[dict[str, Any]] = []
+    async def _tools_now(self, model: str, escalate: bool = False) -> list[dict[str, Any]]:
+        tools: list[dict[str, Any]] = [ESCALATE_TOOL] if escalate else []
         if self.weather is not None:
             tools.append(WEATHER_TOOL)
         if self.web_search:
@@ -381,6 +441,8 @@ class ClaudeChat:
             "turns": sum(1 for m in self.messages if m["role"] == "user" and isinstance(m["content"], str)),
             "web_search": self.web_search,
             "small_talk": self.small_talk,
+            "mode": self.mode,
+            "strong": self.strong(),
             "weather": self.weather is not None,
             "last": self.last,
             "last_test": self.last_test,
@@ -421,7 +483,7 @@ class ClaudeChat:
             "max_tokens": max_tokens,
             "system": self._conv_system,
             "messages": messages,
-            "output_config": {"effort": EFFORT},
+            "output_config": {"effort": self._effort},
             "cache_control": {"type": "ephemeral"},  # the conversation so far is cached for the next turn
         }
         if tools:
@@ -498,17 +560,20 @@ class ClaudeChat:
         if self.messages and self.messages[-1]["role"] == "user":
             self.messages.pop()  # an unanswered question (an error): never two user turns in a row
         self._lang = lang
-        model = self._model_now(lang)
+        deep, text = self._think_harder(text)
+        model = self._model_now(lang, deep)
         if not self.messages:
-            self._conv_system = self._system_now()
-            self._conv_tools = await self._tools_now(model)
+            self._conv_system = self._system_now(self._escalate)
+            self._conv_tools = await self._tools_now(model, self._escalate)
             self._conv_model = model
         elif model != self._conv_model:
-            # A budget reached (or the model changed): the conversation goes on with the other model
-            # as plain text (thinking is read only by the model that wrote it).
+            # Another model this time ("think harder", a budget, the mode): the conversation goes on with
+            # it as plain text (thinking is read only by the model that wrote it).
             self.messages = plain_history(self.messages)
-            self._conv_tools = await self._tools_now(model)
+            self._conv_system = self._system_now(self._escalate)
+            self._conv_tools = await self._tools_now(model, self._escalate)
             self._conv_model = model
+        self._last_question = text
         start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text(text, lang)})
         started = time.monotonic()
@@ -548,6 +613,24 @@ class ClaudeChat:
                     self._add_assistant(final.content)  # a long search: send it back, it goes on
                     continue
                 calls = [b for b in final.content if getattr(b, "type", "") == "tool_use"]
+                if any(b.name == ESCALATE_TOOL["name"] for b in calls) and self._escalate:
+                    # Auto: Haiku hands the question on. Its turn is dropped; the stronger model answers
+                    # the same question, with the conversation so far as plain text.
+                    reason = next((b.input for b in calls if b.name == ESCALATE_TOOL["name"]), {})
+                    log.info("claude: Haiku hands the question to %s (%s)", self.strong(), reason)
+                    history = plain_history(self.messages[:start])
+                    self.messages = [*history, self.messages[start]]
+                    start = len(history)
+                    self._escalate = False
+                    self._effort = EFFORT
+                    self._conv_model = self.strong()
+                    self._conv_system = self._system_now()
+                    self._conv_tools = await self._tools_now(self._conv_model)
+                    used.append(ESCALATE_TOOL["name"])
+                    say = ESCALATE_SAY["de" if lang == "de" else "en"] + " "
+                    pieces.append(say)
+                    yield say
+                    continue
                 if stop == "tool_use" and calls and round_no < MAX_ROUNDS:
                     self._add_assistant(final.content)
                     self.messages.append(
@@ -626,13 +709,29 @@ class ClaudeChat:
         notice, self.notice = self.notice, None
         return notice
 
-    def _model_now(self, lang: str) -> str:
-        """The chosen model, or Haiku when a budget is used up (or no answer at all: "simple")."""
-        if self.costs is None:
-            return self.model
-        level, which = self.costs.state()
-        if level != "over":
-            return self.model
+    def _think_harder(self, text: str) -> tuple[bool, str]:
+        """ "Think harder" anywhere in what was said: (True, the question without it). Said on its own,
+        the question is the previous one again."""
+        if not THINK_HARDER.search(text):
+            return False, text
+        rest = " ".join(THINK_HARDER.sub(" ", text).split()).lstrip(" ,.:;!?-")
+        if len(rest.split()) < 2 and self._last_question:
+            return True, self._last_question
+        return True, rest or text
+
+    def _model_now(self, lang: str, deep: bool = False) -> str:
+        """This answer's model (and its effort, and whether it may be handed on): the mode decides;
+        Haiku when a budget is used up (or no answer at all: "simple")."""
+        self._effort, self._escalate = EFFORT, False
+        if self.costs is None or self.costs.state()[0] != "over":
+            if deep:
+                self._effort = DEEP_EFFORT
+                return self.strong()
+            if self.mode == "fixed":
+                return self.model
+            self._escalate = self.mode == "auto" and self.strong() != HAIKU
+            return HAIKU
+        which = self.costs.state()[1]
         key = self.costs.warning()
         if self.costs.limit_action == "simple":
             raise ClaudeError("budget", f"the Claude {which} budget is used up")

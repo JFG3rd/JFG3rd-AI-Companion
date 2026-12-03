@@ -6,78 +6,155 @@
   <title>Companion Control</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <script>/* the saved theme before the first paint: no flash */
+    try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <script>window.SESSION_TOKEN = "__SESSION_TOKEN__";</script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-<header>
-  <h1><img class="site-logo" alt="" width="32" height="32" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E">Companion Control</h1>
-  <div class="pills">
-    <span class="pill" id="pillLink">panel …</span>
-    <span class="pill" id="pillHead">head …</span>
-    <span class="pill" id="pillBody">body …</span>
-  </div>
-  <nav class="pages" id="devicePages"></nav>
-</header>
-
-<main>
-  <section class="card" id="emotions">
-    <h2>Emotion <small>sent to every device</small></h2>
-    <div class="row">
-      <label for="intensity">Intensity <output id="intensityOut">0.7</output></label>
-      <input type="range" id="intensity" min="0" max="1" step="0.05" value="0.7">
+<div class="layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><img class="site-logo" alt="" width="32" height="32" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E"><span>Companion Control</span></div>
+    <nav class="menu" id="menu">
+      <a href="#home" data-page="home"><span class="mi">⌂</span>Home</a>
+      <a href="#talk" data-page="talk"><span class="mi">💬</span>Talk</a>
+      <a href="#robot" data-page="robot"><span class="mi">🤖</span>Robot</a>
+      <a href="#radar" data-page="radar"><span class="mi">📡</span>Radar</a>
+      <a href="#settings" data-page="settings"><span class="mi">⚙</span>Settings</a>
+      <a href="#console" data-page="console"><span class="mi">⌨</span>Console</a>
+    </nav>
+    <div class="pills">
+      <span class="pill" id="pillLink">panel …</span>
+      <span class="pill" id="pillHead">head …</span>
+      <span class="pill" id="pillBody">body …</span>
     </div>
-    <div class="buttons" id="emotionButtons"></div>
-    <p class="hint">"angry" at 0.85 or more also plays the tantrum.</p>
-    <h2>Gesture</h2>
+    <nav class="pages" id="devicePages"></nav>
+    <div class="theme" id="themeSwitch" role="group" aria-label="Colours">
+      <button data-theme-set="auto" title="Follow this computer or phone">Auto</button>
+      <button data-theme-set="light">☀ Light</button>
+      <button data-theme-set="dark">☾ Dark</button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <div class="content">
+    <header class="topbar">
+      <button id="menuToggle" aria-label="Menu" aria-controls="sidebar">☰</button>
+      <h1 id="pageTitle">Home</h1>
+    </header>
+    <main>
+    <div class="page" data-page="home" data-title="Home">
+  <section class="card wide" id="overview">
+    <h2>Overview <small id="ovState"></small></h2>
+    <dl class="kv" id="ovFacts"></dl>
     <div class="buttons">
-      <button data-cmd="gesture tantrum 1" data-confirm="Play the tantrum? The head shakes and then looks all the way up at the ceiling. Hold the StackChan.">Tantrum</button>
-      <button data-cmd="gesture tantrum 0.5">Small tantrum</button>
-      <button data-cmd="gesture thinking 1" data-needs-head disabled>Thinking</button>
+      <button data-cmd="listen">Listen now</button>
+      <button data-cmd="weather card">Weather card</button>
+      <button data-cmd="clock">Clock card</button>
+      <button data-cmd="claude forget" title="Claude starts a new conversation">New conversation</button>
+      <button data-cmd="voice stop">Stop talking</button>
     </div>
+    <h2>Last answers</h2>
+    <ul class="archive-list" id="ovAnswers"></ul>
+    <p class="hint">More on <a href="#talk">Talk</a>; every setting under <a href="#settings">Settings</a>.</p>
+  </section>
+    </div>
+    <div class="page" data-page="talk" data-title="Talk">
+  <section class="card" id="listening">
+    <h2>Listening <small id="listenState"></small></h2>
+    <div class="buttons" id="listenModes">
+      <button data-cmd="listen mode tap" data-mode="tap" title="Listen after a tap on the body's Talk key (or Listen now)">Tap to talk</button>
+      <button data-cmd="listen mode wake" data-mode="wake" title="Listen after the wake phrase">Wake phrase</button>
+      <button data-cmd="listen mode always" data-mode="always" title="Take every sentence it hears as meant for it">Always</button>
+    </div>
+    <div class="buttons" id="listenReplies">
+      <span>Replies:</span>
+      <button data-cmd="listen reply off" data-reply="off" title="Only show what it heard">Off</button>
+      <button data-cmd="listen reply echo" data-reply="echo" title="Say back what it heard">Echo</button>
+      <button data-cmd="listen reply canned" data-reply="canned" title="Answer greetings, the time, the date, thanks...; otherwise say it back">Simple answers</button>
+      <button data-cmd="listen reply claude" data-reply="claude" title="Claude answers (set it up on the Claude card); what it hears is sent to Anthropic">Claude</button>
+    </div>
+    <div class="buttons">
+      <button data-cmd="listen">Listen now</button>
+      <button data-cmd="listen model base" title="~3 s per sentence">Model: base</button>
+      <button data-cmd="listen model small" title="better German, ~10 s per sentence">Model: small</button>
+    </div>
+    <div class="row">
+      <label for="wakeSel">Wake phrase: <b id="wakeNow">–</b></label>
+      <select id="wakeSel"></select>
+      <button id="wakeUse">Change wake phrase</button>
+    </div>
+    <div class="row">
+      <label for="wakeText">Your own phrase <small>(1–5 words, e.g. hey robot; works at once)</small></label>
+      <input type="text" id="wakeText" maxlength="40" placeholder="hey robot">
+      <button id="wakeTextUse">Use this phrase</button>
+      <button id="wakeTrain" title="Build a real wake-phrase model for this phrase on the Pi (an hour or more, in the background); it then replaces the Whisper spotting">Train a model</button>
+      <button id="wakeTrainStop" hidden>Stop training</button>
+    </div>
+    <p class="live" id="wakeTrainState"></p>
+    <p class="live" id="wakeLast"></p>
+    <div class="row">
+      <label for="topTouch">Head-tap sensitivity <output id="topTouchOut">–</output> of 16
+        <small>(higher reacts to lighter taps; saved on the head)</small></label>
+      <input type="range" id="topTouch" min="1" max="16" step="1" value="13" disabled>
+    </div>
+    <ul class="heard" id="listenHistory"></ul>
+    <p class="hint">Tap the top of the head (or the body's Talk key) to talk. The red Privacy key on the body stops all listening: it sends no sound then. While the robot
+      speaks it does not listen.</p>
   </section>
 
-  <section class="card" id="head">
-    <h2>Head <small id="headOwner"></small></h2>
-    <label class="interlock">
-      <input type="checkbox" id="headEnable">
-      Head control enabled <small>(the servos move: hold the StackChan, keep fingers clear)</small>
-    </label>
+  <section class="card" id="claude">
+    <h2>Claude <small id="claudeState"></small></h2>
     <div class="row">
-      <label for="yaw">Yaw <output id="yawOut">0</output>° <small>+ = robot's right</small></label>
-      <input type="range" id="yaw" min="-60" max="60" step="1" value="0" disabled>
+      <label for="claudeModel">Model</label>
+      <select id="claudeModel"></select>
+      <label for="claudeMode">Which model answers</label>
+      <select id="claudeMode">
+        <option value="haiku">Haiku; the model above when I say "think harder"</option>
+        <option value="auto">Auto: Haiku, handing hard questions to the model above</option>
+        <option value="fixed">Always the model above</option>
+      </select>
+      <button data-cmd="claude forget" title="Start a new conversation (it forgets by itself after 10 quiet minutes)">New conversation</button>
     </div>
     <div class="row">
-      <label for="pitch">Pitch <output id="pitchOut">0</output>° <small>+ = up</small></label>
-      <input type="range" id="pitch" min="0" max="25" step="1" value="0" disabled>
+      <label><input type="checkbox" id="claudeSearch"> Claude may search the web
+        <small>(up to 3 searches an answer, about 1 cent each; the weather comes from Open-Meteo, free)</small></label>
     </div>
     <div class="row">
-      <label for="speed">Speed <output id="speedOut">0.3</output></label>
-      <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.3" disabled>
+      <label><input type="checkbox" id="claudeSmallTalk"> Small talk
+        <small>(it chats and asks back; off: it just answers and asks only when it must; also in the body's menu)</small></label>
     </div>
-    <div class="buttons">
-      <button data-head="neutral" disabled>Neutral</button>
-      <button data-cmd="auto" data-needs-head disabled>Auto (release)</button>
-      <button data-cmd="selftest" data-needs-head data-confirm="Run the servo self-test? The head moves left, right and up." disabled>Self-test</button>
-      <button data-cmd="diag">Diagnostics</button>
+    <div class="row inline-inputs">
+      <label for="weatherKeep">Keep the weather for</label>
+      <input type="number" id="weatherKeep" min="1" max="180" step="1"> <span>minutes</span>
+      <small>(a new forecast only after that; asking again within it costs nothing)</small>
     </div>
-    <label class="interlock">
-      <input type="checkbox" id="trackEnable" disabled>
-      Follow people <small>(the head turns to the nearest person by itself; saved on the head)</small>
-    </label>
-    <div class="row cal-inputs">
-      <label>People's faces are <select id="trackFaces" disabled>
-        <option value="above">above the robot's eyes</option>
-        <option value="level">level with them</option>
-        <option value="below">below them</option>
-        <option value="custom" hidden>custom</option></select></label>
-    </div>
-    <p class="live" id="trackLive"></p>
-    <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>).</p>
-    <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
-    <p class="live" id="headLive"></p>
+    <p class="live" id="claudeLast"></p>
+    <ul class="heard" id="claudeSources"></ul>
+    <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it; the API key and the costs are under <a href="#settings">Settings</a>. Only then is what the robot
+      hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>
 
+  <section class="card wide" id="archive">
+    <h2>Archive <small id="archiveState"></small></h2>
+    <div class="row inline-inputs">
+      <input type="text" id="archiveSearch" placeholder="Search questions and answers (all words must match)">
+      <button id="archiveFind">Search</button>
+      <button id="archiveAll" title="The newest answers, no search">Newest</button>
+    </div>
+    <ul class="archive-list" id="archiveList"></ul>
+    <div class="buttons"><button id="archiveMore" hidden>Older answers</button></div>
+    <div class="row inline-inputs">
+      <label><input type="checkbox" id="archiveOn"> Keep Claude's answers</label>
+      <label for="archiveKeep">for</label>
+      <input type="number" id="archiveKeep" min="1" max="3650" step="1"> <span>days</span>
+      <button id="archiveClear">Delete all</button>
+    </div>
+    <p class="hint">Every question Claude answered and its answer, kept on the Pi only (<code>state/archive.db</code>), and
+      deleted after the days set here. <b>Copy</b> puts the question and the answer on the clipboard.</p>
+  </section>
+    </div>
+    <div class="page" data-page="robot" data-title="Robot">
   <section class="card" id="looks">
     <h2>Looks <small>face and body together, one click</small></h2>
     <div class="buttons" id="lookButtons"></div>
@@ -142,14 +219,6 @@
       <label>Style <select id="captionStyle">
         <option value="comic">Comic (speech bubble)</option><option value="plain">Plain (dark strip)</option>
       </select></label>
-      <label>Status bar <select id="statusBar" disabled>
-        <option value="full">Full: Wi-Fi, network, address, Claude cost, Pi, ms, fps</option>
-        <option value="standard">Standard: Wi-Fi, Claude cost, Pi, ms, fps</option>
-        <option value="simple">Simple: Wi-Fi, Claude cost, Pi</option>
-        <option value="clock">Clock: time, Wi-Fi, Claude cost, Pi</option>
-        <option value="network">Network: Wi-Fi, network, address, signal, Pi, ms</option>
-        <option value="minimal">Minimal: only the voice mode</option>
-      </select> <small>(the voice mode beside Talk is always shown; also in the body's menu)</small></label>
     </div>
     <div class="buttons">
       <button id="cardShow">Show card</button>
@@ -227,51 +296,88 @@
       <code>voice pitch en -10</code>, <code>volume 60</code>, <code>voice stop</code>.</p>
   </section>
 
-  <section class="card" id="listening">
-    <h2>Listening <small id="listenState"></small></h2>
-    <div class="buttons" id="listenModes">
-      <button data-cmd="listen mode tap" data-mode="tap" title="Listen after a tap on the body's Talk key (or Listen now)">Tap to talk</button>
-      <button data-cmd="listen mode wake" data-mode="wake" title="Listen after the wake phrase">Wake phrase</button>
-      <button data-cmd="listen mode always" data-mode="always" title="Take every sentence it hears as meant for it">Always</button>
+  <section class="card" id="emotions">
+    <h2>Emotion <small>sent to every device</small></h2>
+    <div class="row">
+      <label for="intensity">Intensity <output id="intensityOut">0.7</output></label>
+      <input type="range" id="intensity" min="0" max="1" step="0.05" value="0.7">
     </div>
-    <div class="buttons" id="listenReplies">
-      <span>Replies:</span>
-      <button data-cmd="listen reply off" data-reply="off" title="Only show what it heard">Off</button>
-      <button data-cmd="listen reply echo" data-reply="echo" title="Say back what it heard">Echo</button>
-      <button data-cmd="listen reply canned" data-reply="canned" title="Answer greetings, the time, the date, thanks...; otherwise say it back">Simple answers</button>
-      <button data-cmd="listen reply claude" data-reply="claude" title="Claude answers (set it up on the Claude card); what it hears is sent to Anthropic">Claude</button>
-    </div>
+    <div class="buttons" id="emotionButtons"></div>
+    <p class="hint">"angry" at 0.85 or more also plays the tantrum.</p>
+    <h2>Gesture</h2>
     <div class="buttons">
-      <button data-cmd="listen">Listen now</button>
-      <button data-cmd="listen model base" title="~3 s per sentence">Model: base</button>
-      <button data-cmd="listen model small" title="better German, ~10 s per sentence">Model: small</button>
+      <button data-cmd="gesture tantrum 1" data-confirm="Play the tantrum? The head shakes and then looks all the way up at the ceiling. Hold the StackChan.">Tantrum</button>
+      <button data-cmd="gesture tantrum 0.5">Small tantrum</button>
+      <button data-cmd="gesture thinking 1" data-needs-head disabled>Thinking</button>
     </div>
-    <div class="row">
-      <label for="wakeSel">Wake phrase: <b id="wakeNow">–</b></label>
-      <select id="wakeSel"></select>
-      <button id="wakeUse">Change wake phrase</button>
-    </div>
-    <div class="row">
-      <label for="wakeText">Your own phrase <small>(1–5 words, e.g. hey robot; works at once)</small></label>
-      <input type="text" id="wakeText" maxlength="40" placeholder="hey robot">
-      <button id="wakeTextUse">Use this phrase</button>
-      <button id="wakeTrain" title="Build a real wake-phrase model for this phrase on the Pi (an hour or more, in the background); it then replaces the Whisper spotting">Train a model</button>
-      <button id="wakeTrainStop" hidden>Stop training</button>
-    </div>
-    <p class="live" id="wakeTrainState"></p>
-    <p class="live" id="wakeLast"></p>
-    <div class="row">
-      <label for="topTouch">Head-tap sensitivity <output id="topTouchOut">–</output> of 16
-        <small>(higher reacts to lighter taps; saved on the head)</small></label>
-      <input type="range" id="topTouch" min="1" max="16" step="1" value="13" disabled>
-    </div>
-    <ul class="heard" id="listenHistory"></ul>
-    <p class="hint">Tap the top of the head (or the body's Talk key) to talk. The red Privacy key on the body stops all listening: it sends no sound then. While the robot
-      speaks it does not listen.</p>
   </section>
 
-  <section class="card" id="claude">
-    <h2>Claude <small id="claudeState"></small></h2>
+  <section class="card" id="head">
+    <h2>Head <small id="headOwner"></small></h2>
+    <label class="interlock">
+      <input type="checkbox" id="headEnable">
+      Head control enabled <small>(the servos move: hold the StackChan, keep fingers clear)</small>
+    </label>
+    <div class="row">
+      <label for="yaw">Yaw <output id="yawOut">0</output>° <small>+ = robot's right</small></label>
+      <input type="range" id="yaw" min="-60" max="60" step="1" value="0" disabled>
+    </div>
+    <div class="row">
+      <label for="pitch">Pitch <output id="pitchOut">0</output>° <small>+ = up</small></label>
+      <input type="range" id="pitch" min="0" max="25" step="1" value="0" disabled>
+    </div>
+    <div class="row">
+      <label for="speed">Speed <output id="speedOut">0.3</output></label>
+      <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.3" disabled>
+    </div>
+    <div class="buttons">
+      <button data-head="neutral" disabled>Neutral</button>
+      <button data-cmd="auto" data-needs-head disabled>Auto (release)</button>
+      <button data-cmd="selftest" data-needs-head data-confirm="Run the servo self-test? The head moves left, right and up." disabled>Self-test</button>
+      <button data-cmd="diag">Diagnostics</button>
+    </div>
+    <label class="interlock">
+      <input type="checkbox" id="trackEnable" disabled>
+      Follow people <small>(the head turns to the nearest person by itself; saved on the head)</small>
+    </label>
+    <div class="row cal-inputs">
+      <label>People's faces are <select id="trackFaces" disabled>
+        <option value="above">above the robot's eyes</option>
+        <option value="level">level with them</option>
+        <option value="below">below them</option>
+        <option value="custom" hidden>custom</option></select></label>
+    </div>
+    <p class="live" id="trackLive"></p>
+    <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>).</p>
+    <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
+    <p class="live" id="headLive"></p>
+  </section>
+    </div>
+    <div class="page" data-page="radar" data-title="Radar">
+  <section class="card" id="radar">
+    <h2>Radar <small id="radarStatus"></small></h2>
+    <canvas id="radarPlot" width="360" height="300"></canvas>
+    <p class="hint" id="radarHint">Top view, radar at the bottom centre; rings every metre.</p>
+    <h2>Calibration <small id="calState"></small></h2>
+    <p class="live" id="calCurrent"></p>
+    <div class="row cal-inputs">
+      <label>Line in front of the face <input type="number" id="calDistance" min="50" max="300" step="5" value="100"> cm</label>
+      <label>Radar below the eyes <input type="number" id="calHeight" min="-200" max="200" step="1" value="0"> cm</label>
+      <label>Radar right of the head's axis <input type="number" id="calOffsetX" min="-50" max="50" step="0.5" value="0"> cm</label>
+      <label>Radar in front of the head's axis <input type="number" id="calOffsetY" min="-50" max="50" step="0.5" value="0"> cm</label>
+    </div>
+    <p class="cal-text" id="calText">Put a straight line on the floor in front of the robot's face, parallel to it (1 m, or 1.5 m
+      if there is room), about 1 m to each side. You walk along it twice; the robot finds how the radar is turned.
+      Measure the radar's position from the head's turning axis with a ruler (negative = left / behind). One person only.</p>
+    <div class="buttons" id="calButtons"></div>
+    <p class="hint">The same prompts appear on the body's screen (tap ≡ Menu there to start).
+      While it runs, the plot shows the radar's raw view: your path (violet), where it thinks you are (ring) and the fitted line (yellow).
+      Console: <code>radar cal start 100</code>, <code>radar cal set x 4</code>.</p>
+  </section>
+    </div>
+    <div class="page" data-page="settings" data-title="Settings">
+  <section class="card" id="claudekey">
+    <h2>Claude API key</h2>
     <div class="row">
       <label for="claudeKey">API key <b id="claudeKeyNow">–</b>
         <small>(from console.anthropic.com; kept on the Pi only, never shown again)</small></label>
@@ -281,27 +387,12 @@
       <button id="claudeKeyRemove">Remove key</button>
     </div>
     <p class="live" id="claudeTest"></p>
-    <div class="row">
-      <label for="claudeModel">Model</label>
-      <select id="claudeModel"></select>
-      <button data-cmd="claude forget" title="Start a new conversation (it forgets by itself after 10 quiet minutes)">New conversation</button>
-    </div>
-    <div class="row">
-      <label><input type="checkbox" id="claudeSearch"> Claude may search the web
-        <small>(up to 3 searches an answer, about 1 cent each; the weather comes from Open-Meteo, free)</small></label>
-    </div>
-    <div class="row">
-      <label><input type="checkbox" id="claudeSmallTalk"> Small talk
-        <small>(it chats and asks back; off: it just answers and asks only when it must; also in the body's menu)</small></label>
-    </div>
-    <div class="row inline-inputs">
-      <label for="weatherKeep">Keep the weather for</label>
-      <input type="number" id="weatherKeep" min="1" max="180" step="1"> <span>minutes</span>
-      <small>(a new forecast only after that; asking again within it costs nothing)</small>
-    </div>
-    <p class="live" id="claudeLast"></p>
-    <ul class="heard" id="claudeSources"></ul>
-    <h2>Costs <small id="costState"></small></h2>
+    <p class="hint">Without a key the robot cannot answer with Claude. The key never leaves the Pi again: the page
+      only shows its last four characters.</p>
+  </section>
+
+  <section class="card" id="costs">
+    <h2>Costs &amp; budgets <small id="costState"></small></h2>
     <p class="live" id="costLine"></p>
     <div class="row inline-inputs">
       <label for="costCredit">Credit on the account $</label>
@@ -336,27 +427,6 @@
       Anthropic does not tell the robot the account's credit: enter it here (from console.anthropic.com, Billing) and
       again after each top-up. Spending elsewhere on the same account is not seen. Near a budget (80 %) it says so
       once a day.</p>
-    <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it. Only then is what the robot
-      hears sent to Anthropic; the red Privacy key still stops all listening.</p>
-  </section>
-
-  <section class="card wide" id="archive">
-    <h2>Archive <small id="archiveState"></small></h2>
-    <div class="row inline-inputs">
-      <input type="text" id="archiveSearch" placeholder="Search questions and answers (all words must match)">
-      <button id="archiveFind">Search</button>
-      <button id="archiveAll" title="The newest answers, no search">Newest</button>
-    </div>
-    <ul class="archive-list" id="archiveList"></ul>
-    <div class="buttons"><button id="archiveMore" hidden>Older answers</button></div>
-    <div class="row inline-inputs">
-      <label><input type="checkbox" id="archiveOn"> Keep Claude's answers</label>
-      <label for="archiveKeep">for</label>
-      <input type="number" id="archiveKeep" min="1" max="3650" step="1"> <span>days</span>
-      <button id="archiveClear">Delete all</button>
-    </div>
-    <p class="hint">Every question Claude answered and its answer, kept on the Pi only (<code>state/archive.db</code>), and
-      deleted after the days set here. <b>Copy</b> puts the question and the answer on the clipboard.</p>
   </section>
 
   <section class="card" id="profile">
@@ -390,27 +460,21 @@
       count from the next conversation (or press <b>New conversation</b> on the Claude card). Kept on the Pi only.</p>
   </section>
 
-  <section class="card" id="radar">
-    <h2>Radar <small id="radarStatus"></small></h2>
-    <canvas id="radarPlot" width="360" height="300"></canvas>
-    <p class="hint" id="radarHint">Top view, radar at the bottom centre; rings every metre.</p>
-    <h2>Calibration <small id="calState"></small></h2>
-    <p class="live" id="calCurrent"></p>
-    <div class="row cal-inputs">
-      <label>Line in front of the face <input type="number" id="calDistance" min="50" max="300" step="5" value="100"> cm</label>
-      <label>Radar below the eyes <input type="number" id="calHeight" min="-200" max="200" step="1" value="0"> cm</label>
-      <label>Radar right of the head's axis <input type="number" id="calOffsetX" min="-50" max="50" step="0.5" value="0"> cm</label>
-      <label>Radar in front of the head's axis <input type="number" id="calOffsetY" min="-50" max="50" step="0.5" value="0"> cm</label>
+  <section class="card" id="statusbar">
+    <h2>Body status bar</h2>
+    <div class="row">
+      <label>What it shows <select id="statusBar" disabled>
+        <option value="full">Full: Wi-Fi, network, address, Claude cost, Pi, ms, fps</option>
+        <option value="standard">Standard: Wi-Fi, Claude cost, Pi, ms, fps</option>
+        <option value="simple">Simple: Wi-Fi, Claude cost, Pi</option>
+        <option value="clock">Clock: time, Wi-Fi, Claude cost, Pi</option>
+        <option value="network">Network: Wi-Fi, network, address, signal, Pi, ms</option>
+        <option value="minimal">Minimal: only the voice mode</option>
+      </select> <small>(the voice mode beside Talk is always shown; also in the body's menu)</small></label>
     </div>
-    <p class="cal-text" id="calText">Put a straight line on the floor in front of the robot's face, parallel to it (1 m, or 1.5 m
-      if there is room), about 1 m to each side. You walk along it twice; the robot finds how the radar is turned.
-      Measure the radar's position from the head's turning axis with a ruler (negative = left / behind). One person only.</p>
-    <div class="buttons" id="calButtons"></div>
-    <p class="hint">The same prompts appear on the body's screen (tap ≡ Menu there to start).
-      While it runs, the plot shows the radar's raw view: your path (violet), where it thinks you are (ring) and the fitted line (yellow).
-      Console: <code>radar cal start 100</code>, <code>radar cal set x 4</code>.</p>
   </section>
-
+    </div>
+    <div class="page" data-page="console" data-title="Console">
   <section class="card wide" id="console">
     <h2>Console <small>any terminal command, e.g. <code>head 15 5 0.3</code>, <code>latency</code></small></h2>
     <form id="cmdForm" autocomplete="off">
@@ -419,6 +483,9 @@
     </form>
     <pre id="log"></pre>
   </section>
-</main>
+    </div>
+    </main>
+  </div>
+</div>
 </body>
 </html>

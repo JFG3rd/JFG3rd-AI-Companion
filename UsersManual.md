@@ -290,7 +290,24 @@ Log in with any user name and the panel password: `web.password` in `pi-companio
 the `COMPANION_WEB__PASSWORD` environment variable. If neither is set, a new random password is printed in
 the companion log at every start (`control panel on … (password for this run: …)`).
 
-What it offers:
+The menu on the left (on a phone: ☰ at the top) has six pages; each has its own link (`…:8080/#talk`), and
+the panel opens on the page you used last:
+
+- **Home:** the overview (head and body connected, the listening mode and replies, the Claude mode, today's
+  cost and the credit left), quick buttons (*Listen now*, *Weather card*, *Clock card*, *New conversation*,
+  *Stop talking*) and the last three answers.
+- **Talk:** *Listening*, *Claude* (model, which model answers, small talk, web search, how long the weather
+  is kept, the last answer) and the *Archive*.
+- **Robot:** *Looks*, *Face*, *Body display*, *Voice*, *Emotion* and *Head*.
+- **Radar:** the radar view and its calibration.
+- **Settings:** the *Claude API key*, *Costs & budgets*, the *Profile* and the body's *status bar*.
+- **Console:** any terminal command, with a log of results.
+
+At the bottom of the menu, **Auto · Light · Dark** chooses the colours: Auto follows the computer or phone,
+Light and Dark stay as chosen (remembered in this browser). The head's and the body's own pages have the same
+choice on their button (it cycles Auto, Light, Dark).
+
+The cards:
 
 - **Emotion:** nine buttons and an intensity slider (sent to the head and the body). *angry* at 0.85 or
   more also plays the tantrum.
@@ -603,15 +620,26 @@ it chats like a friend and asks questions back now and then. A change starts a n
 forgets it after 10 quiet minutes (**New conversation** starts over at once). Voice commands (stop, privacy
 on, louder...) still work and never go to Claude.
 
-*Model* chooses Claude's model: **Opus 5.5** (the default, the smartest), **Sonnet 5.5** or **Haiku 5.5** (the
-fastest and cheapest). The card shows how long the last answer took and the tokens used. An exchange with Opus
-5.5 costs about half a cent to a cent.
+*Model* chooses Claude's stronger model: **Opus 5.5** (the default, the smartest) or **Sonnet 5.5**; **Haiku 5.5**
+is the fast and cheap one (about 1/40 of Opus). *Which model answers*:
+
+- **Haiku** (the default): Haiku answers everything. Say **"think harder"** (also "think carefully", "denk
+  genauer nach", "denk gründlich nach") in your question and that question goes to the stronger model, with more
+  thinking; said on its own ("Think harder!"), it asks your previous question again that way.
+- **Auto**: Haiku answers, and hands a question to the stronger model by itself when it cannot answer it well
+  (careful reasoning, expert knowledge, calculations, planning); the robot says "Let me think about that
+  properly" meanwhile. "Think harder" works here too.
+- **Always the model above**: every answer from the chosen model.
+
+A used-up budget answers with Haiku in every mode. The card shows how long the last answer took and the tokens
+used. The first answer of a conversation costs a little more (Claude's instructions are stored in Anthropic's
+cache first: about 3–4 cents with Opus, a tenth of a cent with Haiku); later answers in it cost less.
 
 **Privacy:** only in the *Claude* mode does what the robot hears leave the Pi: the text of each sentence (not
 the sound) goes to Anthropic. The red Privacy key stops all listening as before.
 
 Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude model ID`, `claude forget`,
-`claude ask [en|de] TEXT` (the answer as text, nothing spoken), `listen hear [en|de] TEXT` (typed text answered
+`claude mode haiku|auto|fixed`, `claude ask [en|de] TEXT` (the answer as text, nothing spoken), `listen hear [en|de] TEXT` (typed text answered
 exactly as if the robot had heard it: spoken, with the cards; for trying things out without talking).
 
 ### The archive: every answer, to search and copy

@@ -1,13 +1,20 @@
 /* Companion Control. No external fonts or scripts: the Pi may have no internet. */
+/* Colours: Auto follows the system; data-theme="light" or "dark" on <html> fixes them (the switch in the menu). */
 :root {
   --bg: #f4f5f7; --card: #ffffff; --fg: #1d2330; --muted: #6b7385; --grid: #d9dde5;
   --accent: #d6405a; --ok: #1f8a4c; --bad: #b3261e; --btn: #eef0f4; --btn-fg: #1d2330;
-  color-scheme: light dark;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #11151b; --card: #1b212b; --fg: #e6e9ef; --muted: #8b93a5; --grid: #2e3644;
+  --accent: #f06b82; --ok: #5ccf8b; --bad: #ff7a70; --btn: #262e3a; --btn-fg: #e6e9ef;
+  color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #11151b; --card: #1b212b; --fg: #e6e9ef; --muted: #8b93a5; --grid: #2e3644;
     --accent: #f06b82; --ok: #5ccf8b; --bad: #ff7a70; --btn: #262e3a; --btn-fg: #e6e9ef;
+    color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
@@ -22,7 +29,40 @@ h2 small, label small, .hint { color: var(--muted); font-weight: normal; }
 .pill { padding: 3px 10px; border-radius: 999px; background: var(--btn); font-size: 0.85rem; }
 .pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); }
 .site-logo { width: 1.6em; height: 1.6em; vertical-align: middle; margin-right: 0.45em; border-radius: 22%; }
-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; padding: 12px 16px; }
+/* The side menu and the pages (one page shown at a time; #home, #talk, ...). */
+.layout { display: flex; min-height: 100vh; }
+.sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; width: 232px; flex: none; overflow-y: auto; z-index: 20;
+           -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+           background: var(--card); border-right: 1px solid var(--grid);
+           padding: 14px 12px calc(14px + env(safe-area-inset-bottom)) 12px;
+           display: flex; flex-direction: column; gap: 14px; }
+.brand { display: flex; align-items: center; font-weight: 700; font-size: 1.05rem; }
+.menu { display: flex; flex-direction: column; gap: 2px; }
+.menu a { display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px;
+          color: var(--fg); text-decoration: none; }
+.menu a:hover { background: var(--btn); }
+.menu a[aria-current="page"] { background: var(--accent); color: #fff; }
+.mi { width: 1.4em; text-align: center; }
+.sidebar nav.pages { flex-direction: column; gap: 4px; }
+.theme { display: flex; margin-top: auto; border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
+.theme button { flex: 1; border: 0; border-radius: 0; padding: 6px 4px; font-size: 0.85rem; }
+.theme button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.content { flex: 1; min-width: 0; }
+header.topbar { position: sticky; top: 0; z-index: 5; justify-content: flex-start; gap: 10px; padding: 10px 16px; }
+#menuToggle { display: none; font-size: 1.2rem; padding: 4px 10px; }
+main { padding: 12px 16px; }
+.page { display: none; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.page.shown { display: grid; }
+.scrim { display: none; }
+@media (max-width: 899px) {
+  .sidebar { position: fixed; left: 0; top: 0; transform: translateX(-100%); transition: transform 0.2s;
+             box-shadow: 0 0 24px rgba(0, 0, 0, 0.3); }
+  .sidebar.open { transform: none; }
+  .scrim.open { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 10; }
+  #menuToggle { display: inline-block; }
+  main { padding: 10px; }
+  .page { grid-template-columns: minmax(0, 1fr); }
+}
 .card { background: var(--card); border: 1px solid var(--grid); border-radius: 10px; padding: 14px; min-width: 0; }
 .card.wide { grid-column: 1 / -1; }
 .row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }

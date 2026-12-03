@@ -86,8 +86,8 @@ time and the date as a voice command. Since 2026-12-03 the robot speaks each sen
      (user): a USB microphone on the Pi as an alternative input, so the mic need not be streamed from the body.
    Order A → T1 → T2 → T3 → B → T4 → T5 → C → D → F → E (B moved up, since tools make answers a little
    slower); each slice ends with a check on the unit. Done 2026-12-02: A, T1, T2, costs, T3 (with the clock
-   card). Open questions: Haiku as the everyday model with Opus on request ("think carefully"), or Haiku calling
-   Opus by itself (decide after a day or two with Haiku); weather questions answered by the robot itself within
+   card). Decided 2026-12-03: both, as modes (Haiku with "think harder", the default; auto, where Haiku hands
+   hard questions to Opus itself; fixed). Open: weather questions answered by the robot itself within
    the 30 minutes it keeps a forecast (no Claude cost), if wanted.
 5. **Finish M2 on the unit, by voice** (after M5/M6): the ruler offsets for the radar (the walk at 70 cm saw
    the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
@@ -125,6 +125,7 @@ on real hardware.
 - [x] Browser page on the Pi (`:8080`): emotions, head sliders + gaze pad, auto/self-test/diag, body cards, live state, radar plot, console
 - [x] Face looks (shape, hair, nose, colours, brows, lashes, lips), body looks (figure, outfit, colours) and combined Looks, emotion and gesture buttons, body orientation (2026-09-30)
 - [x] Radar calibration in the panel: Start, ruler values (offsets, height), the raw radar view with your path and the fitted line (2026-11-30)
+- [x] A side menu with pages (Home overview, Talk, Robot, Radar, Settings, Console), links per page, ☰ on phones; colours Auto / Light / Dark, also on the head's and the body's pages (2026-12-03)
 - [ ] Arm control on its own (needs the `gesture` message), neutral-pitch fine-tuning
 - [ ] Later parts of the Pi website: transcripts, settings, logs and latency dashboards (see ARCHITECTURE.md)
 

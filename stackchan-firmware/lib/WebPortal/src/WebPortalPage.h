@@ -25,23 +25,38 @@ static const char kHeadPage[] PROGMEM = R"HTML(<!DOCTYPE html>
 </style>
 <script>
 /* theme (as on the body's console) */
-function applyTheme(dark) {
-  document.body.classList.toggle("dark-mode", dark);
-  document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  var b = document.getElementById("themeToggle");
-  if (b) b.textContent = dark ? "☀️ Light Mode" : "🌙 Dark Mode";
+/* Colours: Auto (follows the system), Light or Dark. The button cycles through them; the choice is
+   remembered in this browser ("theme"; an older "light" or "dark" still counts). */
+var THEMES = ["auto", "light", "dark"];
+var THEME_LABELS = { auto: "\u25D0 Auto", light: "\u2600\uFE0F Light", dark: "\uD83C\uDF19 Dark" };
+
+function themeChoice() {
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    return THEMES.indexOf(t) >= 0 ? t : "auto";
 }
+
+function applyTheme() {
+    var choice = themeChoice();
+    var dark = choice === "dark" || (choice === "auto" && window.matchMedia &&
+               window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.body.classList.toggle("dark-mode", dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    var b = document.getElementById("themeToggle");
+    if (b) { b.textContent = THEME_LABELS[choice]; b.title = "Colours: " + choice + " (tap to change)"; }
+}
+
 function toggleTheme() {
-  var dark = !document.body.classList.contains("dark-mode");
-  try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) {}
-  applyTheme(dark);
+    var next = THEMES[(THEMES.indexOf(themeChoice()) + 1) % THEMES.length];
+    try { localStorage.setItem("theme", next); } catch (e) {}
+    applyTheme();
 }
-(function () {
-  var saved = null;
-  try { saved = localStorage.getItem("theme"); } catch (e) {}
-  var dark = saved ? saved === "dark" : (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.addEventListener("DOMContentLoaded", function () { applyTheme(dark); });
-})();
+
+document.addEventListener("DOMContentLoaded", applyTheme);
+if (window.matchMedia) {  // Auto follows the system as it changes
+    var themeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    if (themeQuery.addEventListener) themeQuery.addEventListener("change", applyTheme);
+}
 
 function $(id) { return document.getElementById(id); }
 function row(label, value) { return label + ": " + (value === undefined || value === "" || value === null ? "—" : value); }
