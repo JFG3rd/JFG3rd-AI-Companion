@@ -59,6 +59,9 @@ claude              Claude (M6): status; claude key KEY|remove (the Anthropic AP
                     claude forget (a new conversation), claude ask [en|de] TEXT (answer as text),
                     claude search on|off (Claude may search the web), claude smalltalk on|off
                     (it chats and asks back, or just answers; also in the body's menu)
+archive             Claude's answers kept on the Pi (T4): status; archive on|off, archive keep DAYS,
+                    archive search [TEXT] (JSON, newest first), archive more ID [TEXT], archive delete ID,
+                    archive clear
 cost                what Claude cost (counted by the robot at list prices): cost credit USD|off (the
                     credit on the account, again after a top-up), cost budget day|month USD|off,
                     cost limit haiku|simple (at a budget), cost warn USD (credit left), cost body
@@ -95,6 +98,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
+from companion.archive import Archive
 from companion.audio.hub import AudioHub
 from companion.audio.lipsync import MouthTrack
 from companion.audio.listen import MicRecorder, describe_recording, save_recording
@@ -269,10 +273,32 @@ def _parse_cost(raw_args: list[str]) -> Command:
     )
 
 
+def _parse_archive(line: str, raw_args: list[str]) -> Command:
+    a = [x.lower() for x in raw_args]
+    if not a or a == ["status"]:
+        return Command("archive", ("status",))
+    if a in (["on"], ["off"], ["clear"]):
+        return Command("archive", (a[0],))
+    if a[0] == "keep" and len(a) == 2 and a[1].isdigit():
+        return Command("archive", ("keep", int(a[1])))
+    if a[0] == "delete" and len(a) == 2 and a[1].isdigit():
+        return Command("archive", ("delete", int(a[1])))
+    if a[0] == "search":
+        return Command("archive", ("search", line.strip().split(None, 2)[2] if len(a) > 1 else "", 0))
+    if a[0] == "more" and len(a) >= 2 and a[1].isdigit():  # older than entry ID (the next page)
+        return Command("archive", ("search", line.strip().split(None, 3)[3] if len(a) > 2 else "", int(a[1])))
+    raise CommandError(
+        "archive [status] | on|off | keep DAYS | search [TEXT] | more ID [TEXT] | delete ID | clear"
+    )
+
+
 def redact_secret(line: str) -> str:
     """A console line as it may be logged or echoed: the API key replaced, and what is said
     about the person (profile texts and notes) left out."""
     parts = line.strip().split()
+    if len(parts) >= 3 and parts[0].lower() == "archive" and parts[1].lower() in ("search", "more"):
+        keep = 2 if parts[1].lower() == "search" else 3  # never the words searched for
+        return " ".join(parts[:keep]) + (" ****" if len(parts) > keep else "")
     if len(parts) >= 2 and parts[0].lower() == "profile":
         kind = parts[1].lower()
         action = parts[2].lower() if len(parts) >= 3 else ""
@@ -356,6 +382,8 @@ def parse_command(line: str) -> Command | None:
         return _parse_profile(line, raw_args)
     if name == "cost":
         return _parse_cost(raw_args)
+    if name == "archive":
+        return _parse_archive(line, raw_args)
     if name == "clock":
         args = [a.lower() for a in raw_args]
         if not set(args) <= {"full", "en", "de"}:
@@ -650,6 +678,7 @@ class CommandRunner:
         self.weather: Weather | None = None  # the get_weather tool (T2); set by the assistant
         self.cards: Any = None  # CardShow (cards/show.py): cards the Pi draws for the body (T3)
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
+        self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -732,6 +761,8 @@ class CommandRunner:
                 return await self.cards.clock(str(cmd.args[1]), bool(cmd.args[0]))
             case "cost":
                 return self._cost(cmd.args)
+            case "archive":
+                return self._archive(cmd.args)
             case "listen":
                 match cmd.args[0]:
                     case "hear":
@@ -957,10 +988,32 @@ class CommandRunner:
                 return c.forget()
             case "ask":
                 try:
-                    return await c.reply(str(args[2]), str(args[1]))
+                    answer = await c.reply(str(args[2]), str(args[1]))
                 except ClaudeError as exc:
                     return f"no answer: {exc}"
+                if self.archive is not None:
+                    self.archive.add(str(args[2]), answer, str(args[1]), "console", c.last)
+                return answer
         return c.describe()
+
+    def _archive(self, args: tuple[Any, ...]) -> str:
+        a = self.archive
+        if a is None:
+            return "the archive is not set up in this companion"
+        match args[0]:
+            case "on" | "off":
+                return a.set_on(args[0] == "on")
+            case "keep":
+                return a.set_keep(int(args[1]))
+            case "delete":
+                return "entry deleted" if a.delete(int(args[1])) else "no such entry"
+            case "clear":
+                return f"archive cleared ({a.clear()} answers deleted)"
+            case "search":
+                # JSON for the panel's Archive card (newest first; "more" pages back from an id).
+                before = int(args[2]) or None
+                return json.dumps({"archive": a.search(str(args[1]), before_id=before)}, ensure_ascii=False)
+        return a.describe()
 
     def _cost(self, args: tuple[Any, ...]) -> str:
         c = self.costs

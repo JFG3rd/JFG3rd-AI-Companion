@@ -614,6 +614,21 @@ Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude mode
 `claude ask [en|de] TEXT` (the answer as text, nothing spoken), `listen hear [en|de] TEXT` (typed text answered
 exactly as if the robot had heard it: spoken, with the cards; for trying things out without talking).
 
+### The archive: every answer, to search and copy
+
+Every question Claude answers (by voice, typed with `listen hear`, or `claude ask`) is kept with its answer on
+the Pi, in `state/archive.db` (readable only by the companion's user). The panel's **Archive** card lists them
+newest first with the time, the language, the model, the cost, the tools used and the sources; type words into
+the search box (every word must match, in the question or the answer, also as the start of a longer word) and
+press **Search**; **Older answers** pages back. Each entry has **Copy** (question and answer), **Copy answer**
+and **Delete** (tap twice). *Keep Claude's answers* switches it off; *for N days* (default 90) sets how long
+they stay (older ones are deleted at once and then daily); **Delete all** empties it. An answer stopped by a tap
+is kept with what was said, marked "interrupted". Nothing in the archive leaves the Pi, and the words you search
+for never go into the log.
+
+Console: `archive`, `archive on|off`, `archive keep DAYS`, `archive search [TEXT]`, `archive delete ID`,
+`archive clear`.
+
 ### Weather and web search
 
 Claude can look up the weather and search the web. Ask "What's the weather like?" (where the robot is now,

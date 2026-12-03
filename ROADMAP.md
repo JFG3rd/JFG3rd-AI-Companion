@@ -9,8 +9,8 @@ Claude answers by voice (slice A, Opus 5.5, the key entered on the panel); a pro
 and notes by voice (T1); the weather and web search as tools (T2); costs counted at list prices with a credit,
 budgets and Haiku at the limit, shown on the panel and on the body's status bar (with status bar layouts); a
 weather card and a clock card drawn by the Pi and fetched by the body, closed by a tap or "thanks" (T3); the
-time and the date as a voice command. Since 2026-12-03 the robot speaks each sentence as soon as Claude has written it (slice B). **Next: T4 (archive)
-and T5 (workspace); the radar later.**
+time and the date as a voice command. Since 2026-12-03 the robot speaks each sentence as soon as Claude has written it (slice B). The archive (T4) since 2026-12-03.
+**Next: T5 (workspace); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -64,7 +64,7 @@ and T5 (workspace); the radar later.**
      - **T3. Weather card** (done 2026-12-02, Pi tests 289, works on the unit; with the clock card; closed by a tap or "thanks"): the Pi draws the card (icon, temperature, the next hours and days) at the size of
        the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
        URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.
-     - **T4. Archive** (**next**): every question and answer kept on the Pi in a searchable database (SQLite full-text),
+     - **T4. Archive** (done 2026-12-03, Pi tests 302, works on the unit; **T5 next**): every question and answer kept on the Pi in a searchable database (SQLite full-text),
        switchable, deleted after N days.
      - **T5. Workspace:** a `/workspace` page (same password): search and copy the archive, a chat, paste text
        and pictures into the same conversation the robot speaks in. Use from outside home or hospital

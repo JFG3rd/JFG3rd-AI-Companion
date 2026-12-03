@@ -152,6 +152,8 @@ class ListenService:
         self.reply = "canned"  # what it says to what it heard: off | echo | canned (replies.py) | claude
         self.brain: Any = None  # ClaudeChat (llm/claude.py) for the claude mode; set by the companion
         self.cards: Any = None  # CardShow (cards/show.py): the weather card after a weather answer
+        self.archive: Any = None  # Archive (archive.py): Claude's answers kept on the Pi (T4)
+        self._source = "voice"  # where the next question comes from (voice, or typed: listen hear)
         # Words likely now, for Whisper (e.g. "thanks" while a card waits to be closed); set by the companion.
         self.expect: Callable[[], str | None] | None = None
         self.commands: CommandContext | None = None  # voice commands (commands.py); set by the companion
@@ -657,11 +659,12 @@ class ListenService:
         if t is None or not t.text:
             return
         lang = "de" if (lang or t.language) == "de" else "en"
+        source, self._source = self._source, "voice"  # typed (listen hear) once, then voice again
         if await self._command(t.text, lang):
             return
         if self.reply == "claude" and self.brain is not None and self.say_stream is not None:
             # Slice B: each sentence is spoken as soon as Claude has written it.
-            if await self.say_stream(self._claude_sentences(t.text, lang), lang):
+            if await self.say_stream(self._claude_sentences(t.text, lang, source), lang):
                 return
             reply = await self._ask_claude(t.text, lang)
         elif self.reply == "claude":
@@ -675,11 +678,13 @@ class ListenService:
         with contextlib.suppress(Exception):
             await self.say(reply, lang)
 
-    async def _claude_sentences(self, text: str, lang: str) -> AsyncIterator[str]:
+    async def _claude_sentences(self, text: str, lang: str, source: str = "voice") -> AsyncIterator[str]:
         """Claude's answer, sentence by sentence as it is written (the face thinks until the first);
         if it cannot answer, why. The history gets the answer when it ends (or what was said, if
         a tap stopped it)."""
         said: list[str] = []
+        answer: list[str] = []  # what Claude wrote (for the archive: no error texts, no cost notice)
+        finished = False
         asked = time.monotonic()
         self.state, self.asking = "thinking", True
         try:
@@ -689,6 +694,7 @@ class ListenService:
                         self.state, self.asking = "idle", False
                         log.info("claude: first sentence written after %.1f s", time.monotonic() - asked)
                     said.append(sentence)
+                    answer.append(sentence)
                     yield sentence
             except ClaudeError as exc:
                 self.last_error = f"Claude: {exc}"
@@ -702,6 +708,7 @@ class ListenService:
                     else "I'd rather not answer that."
                 )
                 yield said[-1]
+            finished = True
             notice = self.brain.take_notice()
             if notice:
                 said.append(notice)
@@ -713,6 +720,12 @@ class ListenService:
                 if self.brain.last:
                     self.history[-1]["claude_s"] = self.brain.last["first_s"]
                     self.history[-1]["cost"] = self.brain.last.get("cost_usd")
+            if self.archive is not None and answer:
+                with contextlib.suppress(Exception):
+                    self.archive.add(
+                        text, " ".join(answer), lang, source, self.brain.last if finished else None,
+                        interrupted=not finished,
+                    )  # fmt: skip
 
     async def _ask_claude(self, text: str, lang: str) -> str | None:
         """Claude's answer (the face thinks meanwhile); if it cannot answer, why, to be spoken."""
@@ -766,6 +779,7 @@ class ListenService:
 
     async def hear_text(self, text: str, lang: str = "en") -> None:
         """Typed text answered as if it had been heard (`listen hear`): a command, else the reply mode."""
+        self._source = "typed"
         await self._heard_text(text, "de" if lang == "de" else "en")
 
     async def _heard_text(self, text: str, lang: str = "en") -> None:

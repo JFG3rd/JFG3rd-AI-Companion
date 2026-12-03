@@ -21,6 +21,7 @@ import signal
 from pathlib import Path
 
 from companion import __version__
+from companion.archive import Archive
 from companion.audio.commands import CommandContext
 from companion.audio.hub import AudioHub
 from companion.audio.listening import ListenService
@@ -49,6 +50,13 @@ from companion.status_bar import announce_status
 from companion.web.server import WebPanel
 
 log = logging.getLogger("companion")
+
+
+async def _purge_daily(archive: Archive) -> None:
+    """Archive entries older than its keep time go, once a day (and at the start)."""
+    while True:
+        await asyncio.sleep(24 * 3600)
+        archive.purge()
 
 
 async def run(cfg: AppConfig, use_cli: bool = True) -> None:
@@ -117,6 +125,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     listen.cards = cards
     listen.expect = cards.expect
     listen.say_stream = runner.say_stream  # slice B: Claude's sentences spoken as they come
+    archive = Archive(cfg.resolve("state/archive.db"), cfg.resolve("state/archive.json"))  # T4
+    runner.archive = archive
+    listen.archive = archive
 
     def on_card_action(card_id: str, action: str) -> None:
         """Prompts and the menu on the body's touchscreen: the radar calibration, small talk."""
@@ -166,6 +177,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     listen.start()
     status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
+    purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()
@@ -177,6 +189,8 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         preload.cancel()
         status_task.cancel()
         clock_task.cancel()
+        purge_task.cancel()
+        archive.close()
         if cli_task:
             cli_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

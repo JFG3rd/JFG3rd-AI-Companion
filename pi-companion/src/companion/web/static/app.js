@@ -33,9 +33,24 @@ function connect() {
   };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
+    if (msg.type === "result" && pending.has(msg.id)) {  // a question the page asked itself (ask)
+      const cb = pending.get(msg.id);
+      pending.delete(msg.id);
+      cb(msg);
+      return;
+    }
     if (msg.type === "state") showState(msg);
     if (msg.type === "result") logLine(msg.cmd || "", msg.text, msg.ok);
   };
+}
+
+// A console line whose answer the page reads itself instead of logging it.
+const pending = new Map();
+function ask(cmd, cb) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const id = nextId++;
+  pending.set(id, cb);
+  ws.send(JSON.stringify({ id, cmd }));
 }
 
 function send(cmd) {
@@ -111,6 +126,7 @@ function showState(s) {
   showClaude(s.claude);
   showProfile(s.profile);
   showCosts(s.costs);
+  showArchive(s.archive);
   setNumberIfIdle("weatherKeep", s.weather_keep_min);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
@@ -226,6 +242,95 @@ function setupClaude() {
   $("claudeModel").onchange = (e) => { send(`claude model ${e.target.value}`); e.target.blur(); };
   $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
   $("claudeSmallTalk").onchange = (e) => { send(`claude smalltalk ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+}
+
+// ------------------------------------------------------------------ archive (T4)
+
+let archiveQuery = "", archiveLast = null, archiveCount = null;
+
+// Copy text: the clipboard API needs https, so on the panel's plain http the old way.
+function copyText(text, button) {
+  const done = () => { const t = button.textContent; button.textContent = "Copied"; setTimeout(() => (button.textContent = t), 1200); };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => {});
+    return;
+  }
+  const area = Object.assign(document.createElement("textarea"), { value: text });
+  area.style.position = "fixed"; area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  try { if (document.execCommand("copy")) done(); } catch (e) { /* nothing to do */ }
+  area.remove();
+}
+
+function archiveEntry(e) {
+  const li = document.createElement("li");
+  const meta = document.createElement("div");
+  meta.className = "archive-meta";
+  meta.textContent = [e.when, e.lang, e.source !== "voice" ? e.source : "", e.model || "",
+    e.cost != null ? money(e.cost) : "", e.tools && e.tools.length ? e.tools.join(", ") : "",
+    e.interrupted ? "interrupted" : ""].filter(Boolean).join(" · ");
+  const q = Object.assign(document.createElement("div"), { className: "archive-q", textContent: e.question });
+  const a = Object.assign(document.createElement("div"), { className: "archive-a", textContent: e.answer });
+  li.append(meta, q, a);
+  if (e.sources && e.sources.length) {
+    const src = document.createElement("div");
+    src.className = "archive-src";
+    src.append("Sources: ");
+    e.sources.forEach((x, i) => {
+      if (i) src.append(" · ");
+      src.append(Object.assign(document.createElement("a"), { href: x.url, target: "_blank", rel: "noopener noreferrer", textContent: x.title || x.url }));
+    });
+    li.append(src);
+  }
+  const actions = document.createElement("div");
+  actions.className = "archive-actions";
+  const both = smallButton("Copy", () => copyText(`${e.question}\n\n${e.answer}`, both), "Question and answer");
+  const only = smallButton("Copy answer", () => copyText(e.answer, only));
+  actions.append(both, only, sureButton("Delete", () => { send(`archive delete ${e.id}`); li.remove(); }));
+  li.append(actions);
+  return li;
+}
+
+function archiveLoad(query, more) {
+  const cmd = more && archiveLast ? `archive more ${archiveLast} ${query}` : `archive search ${query}`;
+  ask(cmd.trim(), (msg) => {
+    let entries = [];
+    try { entries = JSON.parse(msg.text).archive || []; } catch (e) { return; }
+    const list = $("archiveList");
+    if (!more) list.replaceChildren();
+    if (!entries.length && !more) {
+      list.append(Object.assign(document.createElement("li"), { textContent: query ? "Nothing found." : "No answers kept yet." }));
+    }
+    entries.forEach((e) => list.append(archiveEntry(e)));
+    archiveLast = entries.length ? entries[entries.length - 1].id : archiveLast;
+    $("archiveMore").hidden = entries.length < 50;
+  });
+}
+
+function showArchive(a) {
+  if (!a) { $("archiveState").textContent = "not set up"; return; }
+  $("archiveState").textContent = `${a.count} answers${a.on ? "" : " · off"}`;
+  if (document.activeElement !== $("archiveOn")) $("archiveOn").checked = !!a.on;
+  setNumberIfIdle("archiveKeep", a.keep_days);
+  // New answers show by themselves while no search is shown.
+  if (a.count !== archiveCount) {
+    archiveCount = a.count;
+    if (!archiveQuery) archiveLoad("", false);
+  }
+}
+
+function setupArchive() {
+  const find = () => { archiveQuery = $("archiveSearch").value.trim(); archiveLast = null; archiveLoad(archiveQuery, false); };
+  $("archiveFind").onclick = find;
+  $("archiveSearch").onkeydown = (e) => { if (e.key === "Enter") find(); };
+  $("archiveAll").onclick = () => { $("archiveSearch").value = ""; find(); };
+  $("archiveMore").onclick = () => archiveLoad(archiveQuery, true);
+  $("archiveOn").onchange = (e) => { send(`archive ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+  $("archiveKeep").onchange = (e) => { if (e.target.value !== "") send(`archive keep ${Math.round(e.target.value)}`); };
+  const clear = sureButton("Delete all", () => { send("archive clear"); $("archiveList").replaceChildren(); });
+  clear.id = "archiveClear";
+  $("archiveClear").replaceWith(clear);
 }
 
 // ------------------------------------------------------------------ costs (M6)
@@ -961,6 +1066,7 @@ setupVoice();
 setupClaude();
 setupProfile();
 setupCosts();
+setupArchive();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

@@ -81,3 +81,12 @@ ul.plain-list li.here span { font-weight: 600; }
 ul.plain-list li.editing input[type=text] { flex: 1 1 8em; }
 .inline-inputs input[type=number] { width: 6.5em; }
 .cost-near { color: #d08a00; } .cost-over { color: var(--bad); }
+ul.archive-list { list-style: none; padding: 0; margin: 8px 0; max-height: 32em; overflow-y: auto; }
+ul.archive-list li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.archive-meta { color: var(--muted); font-size: 0.8rem; margin-bottom: 2px; }
+.archive-q { font-weight: 600; margin: 2px 0; overflow-wrap: anywhere; }
+.archive-a { margin: 2px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.archive-src { font-size: 0.8rem; margin: 2px 0; }
+.archive-src a { color: var(--accent); }
+.archive-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.archive-actions button { padding: 3px 8px; font-size: 0.85rem; }
