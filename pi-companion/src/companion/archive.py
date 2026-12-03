@@ -39,6 +39,13 @@ CREATE TRIGGER IF NOT EXISTS entries_ad AFTER DELETE ON entries BEGIN
     INSERT INTO entries_fts(entries_fts, rowid, question, answer)
         VALUES ('delete', old.id, old.question, old.answer);
 END;
+CREATE TABLE IF NOT EXISTS attachments (
+    entry_id INTEGER NOT NULL, n INTEGER NOT NULL, name TEXT, media_type TEXT, data BLOB,
+    PRIMARY KEY (entry_id, n)
+);
+CREATE TRIGGER IF NOT EXISTS entries_ad_files AFTER DELETE ON entries BEGIN
+    DELETE FROM attachments WHERE entry_id = old.id;
+END;
 """
 
 
@@ -105,8 +112,10 @@ class Archive:
         source: str = "voice",
         last: dict[str, Any] | None = None,
         interrupted: bool = False,
+        attachments: list[Any] | None = None,
     ) -> int | None:
-        """Keep one exchange; returns its id (None when the archive is off or the text is empty)."""
+        """Keep one exchange, with the pictures and documents of a workspace question
+        (workspace.Attachment); returns its id (None when the archive is off or the text is empty)."""
         if not self.on or not question.strip() or not answer.strip():
             return None
         last = last or {}
@@ -122,6 +131,11 @@ class Archive:
                 " interrupted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 row,
             )
+            for n, a in enumerate(attachments or []):
+                self._db.execute(
+                    "INSERT INTO attachments (entry_id, n, name, media_type, data) VALUES (?, ?, ?, ?, ?)",
+                    (cur.lastrowid, n, a.name, a.media_type, a.data),
+                )
             self._db.commit()
             return cur.lastrowid
 
@@ -169,7 +183,26 @@ class Archive:
             except sqlite3.OperationalError as exc:  # a query FTS5 cannot read
                 log.info("archive: search not understood (%s)", exc)
                 return []
-        return [self._entry(r) for r in rows]
+            files: dict[int, list[dict[str, Any]]] = {}
+            if rows:
+                ids = [r["id"] for r in rows]
+                for f in self._db.execute(
+                    "SELECT entry_id, n, name, media_type, length(data) AS size FROM attachments"
+                    f" WHERE entry_id IN ({','.join('?' * len(ids))}) ORDER BY entry_id, n",
+                    ids,
+                ):
+                    files.setdefault(f["entry_id"], []).append(
+                        {"n": f["n"], "name": f["name"], "media_type": f["media_type"], "size": f["size"]}
+                    )
+        return [{**self._entry(r), "attachments": files.get(r["id"], [])} for r in rows]
+
+    def attachment(self, entry_id: int, n: int) -> tuple[str, str, bytes] | None:
+        """(name, media type, the file) of an entry's picture or document."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT name, media_type, data FROM attachments WHERE entry_id = ? AND n = ?", (entry_id, n)
+            ).fetchone()
+        return (row["name"], row["media_type"], bytes(row["data"])) if row else None
 
     @staticmethod
     def _entry(r: sqlite3.Row) -> dict[str, Any]:

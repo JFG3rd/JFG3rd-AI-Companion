@@ -48,6 +48,7 @@ from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.websocket import DeviceServer
 from companion.status_bar import announce_status
 from companion.web.server import WebPanel
+from companion.workspace import ConversationLog
 
 log = logging.getLogger("companion")
 
@@ -128,6 +129,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     archive = Archive(cfg.resolve("state/archive.db"), cfg.resolve("state/archive.json"))  # T4
     runner.archive = archive
     listen.archive = archive
+    conversation = ConversationLog()  # the workspace page shows it and adds to it (T5)
+    claude.log = conversation
+    runner.workspace = conversation
 
     def on_card_action(card_id: str, action: str) -> None:
         """Prompts and the menu on the body's touchscreen: the radar calibration, small talk."""

@@ -19,6 +19,7 @@
     <nav class="menu" id="menu">
       <a href="#home" data-page="home"><span class="mi">⌂</span>Home</a>
       <a href="#talk" data-page="talk"><span class="mi">💬</span>Talk</a>
+      <a href="#workspace" data-page="workspace"><span class="mi">✍</span>Workspace</a>
       <a href="#robot" data-page="robot"><span class="mi">🤖</span>Robot</a>
       <a href="#radar" data-page="radar"><span class="mi">📡</span>Radar</a>
       <a href="#settings" data-page="settings"><span class="mi">⚙</span>Settings</a>
@@ -135,6 +136,36 @@
       hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>
 
+    </div>
+    <div class="page" data-page="workspace" data-title="Workspace">
+  <section class="card wide" id="chat">
+    <h2>Conversation <small id="chatState"></small></h2>
+    <div class="chat-log" id="chatLog" aria-live="polite"></div>
+    <div class="chat-pics" id="chatPics"></div>
+    <div class="chat-input" id="chatDrop">
+      <textarea id="chatText" rows="3" placeholder="Write, or paste text, a picture or a document (Enter sends, Shift+Enter for a new line)"></textarea>
+      <div class="chat-buttons">
+        <button id="chatSend" class="primary">Send</button>
+        <button id="chatStop" title="Stop the answer and the voice">Stop</button>
+      </div>
+    </div>
+    <div class="row inline-inputs">
+      <button id="chatAddPic" title="Pictures (up to four) and documents (PDF, Word .docx, text; up to three)">📎 Add</button>
+      <input type="file" id="chatFile" accept="image/*,.pdf,.docx,.txt,.md,.csv,application/pdf" multiple hidden>
+      <label><input type="checkbox" id="chatSpeak" checked> The robot says the answer</label>
+      <label for="chatLang">Language</label>
+      <select id="chatLang"><option value="auto">as written</option><option value="en">English</option><option value="de">Deutsch</option></select>
+      <button data-cmd="claude forget" title="Claude starts a new conversation">New conversation</button>
+    </div>
+    <p class="hint">The same conversation the robot has by voice: what you say to it shows here too, and what you write
+      here it knows when you next talk to it. Turn <b>The robot says the answer</b> off for answers to read: they may then
+      be longer, with lists and headings. <b>📎 Add</b> (or paste, or drop here) takes up to four pictures, made smaller on
+      this device before they are sent, and up to three documents: PDF (Claude reads the text and sees the pages), Word
+      (.docx, its text) or text files, 8 MB each. A document is sent again with every later question in this
+      conversation (at the cached price), so a long PDF makes each answer cost a little more. All of it
+      goes to Anthropic (the reply mode does not matter here); the conversation is forgotten after ten quiet minutes,
+      the answers stay in the archive below, with their pictures and documents.</p>
+  </section>
   <section class="card wide" id="archive">
     <h2>Archive <small id="archiveState"></small></h2>
     <div class="row inline-inputs">

@@ -40,6 +40,7 @@ from companion.llm.claude import SPOKEN_ERRORS, ClaudeError
 from companion.llm.sentences import sentences
 from companion.stackchan.protocol import MsgType, Role, display_text_fields
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
+from companion.workspace import describe
 
 log = logging.getLogger(__name__)
 
@@ -678,7 +679,31 @@ class ListenService:
         with contextlib.suppress(Exception):
             await self.say(reply, lang)
 
-    async def _claude_sentences(self, text: str, lang: str, source: str = "voice") -> AsyncIterator[str]:
+    async def ask_typed(
+        self, text: str, lang: str, attachments: list[Any] | None = None, speak: bool = True
+    ) -> None:
+        """A message from the workspace page (T5): into the same conversation; the answer is spoken
+        (and shown), or only written on the page (then it may be long)."""
+        if self.brain is None:
+            raise ClaudeError("other", "Claude is not set up")
+        if self.brain.busy or self.asking:
+            raise ClaudeError("busy", "still answering the last question")
+        extra = {"attachments": attachments, "typed": "spoken" if speak else "screen", "source": "workspace"}
+        question = f"{text} {describe(attachments or [])}".strip()
+        gen = self._claude_sentences(question, lang, "workspace", extra, prompt=text)
+        if speak and self.say_stream is not None and await self.say_stream(gen, lang):
+            return  # it speaks (the rest runs on; a Talk tap or Stop ends it)
+        async for _ in gen:  # written on the page only (or no voice to speak with)
+            pass
+
+    async def _claude_sentences(
+        self,
+        text: str,
+        lang: str,
+        source: str = "voice",
+        extra: dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> AsyncIterator[str]:
         """Claude's answer, sentence by sentence as it is written (the face thinks until the first);
         if it cannot answer, why. The history gets the answer when it ends (or what was said, if
         a tap stopped it)."""
@@ -689,7 +714,7 @@ class ListenService:
         self.state, self.asking = "thinking", True
         try:
             try:
-                async for sentence in sentences(self.brain.stream(text, lang)):
+                async for sentence in sentences(self.brain.stream(prompt or text, lang, **(extra or {}))):
                     if not said:
                         self.state, self.asking = "idle", False
                         log.info("claude: first sentence written after %.1f s", time.monotonic() - asked)
@@ -724,7 +749,7 @@ class ListenService:
                 with contextlib.suppress(Exception):
                     self.archive.add(
                         text, " ".join(answer), lang, source, self.brain.last if finished else None,
-                        interrupted=not finished,
+                        interrupted=not finished, attachments=(extra or {}).get("attachments"),
                     )  # fmt: skip
 
     async def _ask_claude(self, text: str, lang: str) -> str | None:

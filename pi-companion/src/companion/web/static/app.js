@@ -40,6 +40,7 @@ function connect() {
       return;
     }
     if (msg.type === "state") showState(msg);
+    if (msg.type === "chat") onChat(msg);
     if (msg.type === "result") logLine(msg.cmd || "", msg.text, msg.ok);
   };
 }
@@ -249,7 +250,7 @@ function setupClaude() {
 
 // ------------------------------------------------------------------ pages and the menu
 
-const PAGES = ["home", "talk", "robot", "radar", "settings", "console"];
+const PAGES = ["home", "talk", "workspace", "robot", "radar", "settings", "console"];
 let currentPage = "home";
 
 function showPage(page) {
@@ -274,6 +275,7 @@ function openMenu(open) {
 
 function setupPages() {
   let start = location.hash.slice(1);
+  if (!start && location.pathname === "/workspace") start = "workspace";
   if (!start) {
     try { start = localStorage.getItem("page") || "home"; } catch (e) { start = "home"; }
   }
@@ -282,6 +284,278 @@ function setupPages() {
   $("scrim").onclick = () => openMenu(false);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") openMenu(false); });
   showPage(start);
+}
+
+// ------------------------------------------------------------------ the workspace (T5)
+
+const chat = { conv: 0, turns: new Map(), pics: [], files: [], frame: 0, dirty: new Set() };
+const MAX_PICS = 4;
+const MAX_FILES = 3;
+const MAX_FILE_BYTES = 8e6;
+const MAX_TOTAL_BYTES = 15e6;
+const DOC_TYPES = { pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  txt: "text/plain", md: "text/markdown", csv: "text/csv" };
+const PIC_PX = 1568;  // the longest side Claude reads without shrinking it itself
+
+function esc(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function inlineMd(text) {
+  // text is already escaped; only http(s) links become links
+  return text
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+
+// A small, safe markdown reader for Claude's written answers: paragraphs, headings, lists, code.
+function renderMd(source) {
+  const out = [];
+  const lines = esc(source).split("\n");
+  let para = [], list = null;
+  const flushPara = () => { if (para.length) out.push(`<p>${inlineMd(para.join("<br>"))}</p>`); para = []; };
+  const flushList = () => { if (list) out.push(`<${list.tag}>${list.items.map((i) => `<li>${inlineMd(i)}</li>`).join("")}</${list.tag}>`); list = null; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flushPara(); flushList();
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push(`<pre><code>${code.join("\n")}</code></pre>`);
+      continue;
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    const li = line.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/);
+    if (h) { flushPara(); flushList(); out.push(`<h${h[1].length > 2 ? 4 : 3}>${inlineMd(h[2])}</h${h[1].length > 2 ? 4 : 3}>`); }
+    else if (li) {
+      flushPara();
+      const tag = li[1] ? "ol" : "ul";
+      if (!list || list.tag !== tag) { flushList(); list = { tag, items: [] }; }
+      list.items.push(li[2]);
+    } else if (!line.trim()) { flushPara(); flushList(); }
+    else { flushList(); para.push(line); }
+  }
+  flushPara(); flushList();
+  return out.join("");
+}
+
+function chatNearBottom() {
+  const log = $("chatLog");
+  return log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+}
+
+function chatTurnEl(t) {
+  const el = document.createElement("div");
+  el.className = `msg ${t.role}`;
+  el.id = `turn-${t.id}`;
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  const body = document.createElement("div");
+  body.className = "msg-body";
+  el.append(meta, body);
+  if (t.role === "user") {
+    for (const src of t.images || []) el.insertBefore(Object.assign(document.createElement("img"), { src, alt: "picture" }), body);
+    for (const name of t.files || []) el.insertBefore(Object.assign(document.createElement("div"), { className: "file-chip", textContent: `📄 ${name}` }), body);
+  }
+  chatFill(el, t);
+  return el;
+}
+
+function chatFill(el, t) {
+  const meta = el.querySelector(".msg-meta");
+  const body = el.querySelector(".msg-body");
+  if (t.role === "user") {
+    meta.textContent = [t.when, t.source === "workspace" ? "written" : t.source === "voice" ? "said" : t.source].join(" · ");
+    body.textContent = t.text;
+    return;
+  }
+  meta.textContent = [t.when, t.model ? t.model.replace(/^claude-/, "") : "",
+    t.cost != null ? money(t.cost) : "", t.interrupted ? "stopped" : "", t.error ? `error: ${t.error}` : ""]
+    .filter(Boolean).join(" · ");
+  if (!t.busy && t.text) {
+    const copy = Object.assign(document.createElement("button"), { textContent: "Copy", title: "Copy this answer" });
+    copy.onclick = () => copyText(t.text, copy);
+    meta.append(copy);
+  }
+  el.classList.toggle("error", Boolean(t.error));
+  body.innerHTML = t.text ? renderMd(t.text) : t.busy ? "<p>…</p>" : "";
+  body.classList.toggle("typing", Boolean(t.busy));
+  const old = el.querySelector(".msg-src");
+  if (old) old.remove();
+  if (t.sources && t.sources.length) {
+    const src = document.createElement("div");
+    src.className = "msg-src";
+    src.append("Sources: ");
+    t.sources.forEach((s, i) => {
+      if (i) src.append(", ");
+      src.append(Object.assign(document.createElement("a"),
+        { href: s.url, textContent: s.title || s.url, target: "_blank", rel: "noopener noreferrer" }));
+    });
+    el.append(src);
+  }
+}
+
+function chatRedraw() {
+  chat.frame = 0;
+  const stick = chatNearBottom();
+  for (const id of chat.dirty) {
+    const t = chat.turns.get(id), el = document.getElementById(`turn-${id}`);
+    if (t && el) chatFill(el, t);
+  }
+  chat.dirty.clear();
+  if (stick) $("chatLog").scrollTop = $("chatLog").scrollHeight;
+}
+
+function chatTouch(id) {
+  chat.dirty.add(id);
+  if (!chat.frame) chat.frame = requestAnimationFrame(chatRedraw);
+}
+
+function chatStateLine() {
+  const busy = [...chat.turns.values()].some((t) => t.busy);
+  $("chatState").textContent = busy ? "Claude is writing…" : chat.turns.size ? `${chat.turns.size} messages` : "nothing yet";
+  $("chatSend").disabled = busy;
+}
+
+function onChat(m) {
+  const log = $("chatLog");
+  if (m.op === "reset") {
+    chat.conv = m.conv;
+    chat.turns.clear();
+    log.replaceChildren();
+    for (const t of m.turns) { chat.turns.set(t.id, t); log.append(chatTurnEl(t)); }
+    log.scrollTop = log.scrollHeight;
+  } else if (m.conv !== chat.conv) {
+    return;  // an event of a conversation this page has not seen start: the next reset brings it
+  } else if (m.op === "add") {
+    const stick = chatNearBottom();
+    chat.turns.set(m.turn.id, m.turn);
+    log.append(chatTurnEl(m.turn));
+    if (stick || m.turn.role === "user") log.scrollTop = log.scrollHeight;
+  } else if (m.op === "delta") {
+    const t = chat.turns.get(m.id);
+    if (t) { t.text += m.text; chatTouch(m.id); }
+  } else if (m.op === "done") {
+    const t = chat.turns.get(m.id);
+    if (t) { Object.assign(t, m, { busy: false }); delete t.op; chatTouch(m.id); }
+  }
+  chatStateLine();
+}
+
+function loadPicture(file) {
+  // Made smaller here (JPEG, at most PIC_PX on the longest side): less to send and to pay for.
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, PIC_PX / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = Object.assign(document.createElement("canvas"),
+        { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("not a picture this browser can read")); };
+    img.src = url;
+  });
+}
+
+function readBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(",") + 1));
+    r.onerror = () => reject(new Error(`${file.name}: could not be read`));
+    r.readAsDataURL(file);
+  });
+}
+
+function docType(file) {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  return DOC_TYPES[ext] || (Object.values(DOC_TYPES).includes(file.type) ? file.type : null);
+}
+
+async function addFiles(files) {
+  const say = (t) => { $("chatState").textContent = t; };
+  for (const f of files) {
+    if (f.type.startsWith("image/")) {
+      if (chat.pics.length >= MAX_PICS) { say(`at most ${MAX_PICS} pictures per message`); continue; }
+      try { chat.pics.push(await loadPicture(f)); } catch (e) { say(e.message); }
+      continue;
+    }
+    const kind = docType(f);
+    if (!kind) { say(`${f.name}: pictures, PDF, Word (.docx) or text files only`); continue; }
+    if (chat.files.length >= MAX_FILES) { say(`at most ${MAX_FILES} documents per message`); continue; }
+    if (f.size > MAX_FILE_BYTES) { say(`${f.name} is larger than ${MAX_FILE_BYTES / 1e6} MB`); continue; }
+    if (chat.files.reduce((n, x) => n + x.size, 0) + f.size > MAX_TOTAL_BYTES) { say(`together larger than ${MAX_TOTAL_BYTES / 1e6} MB`); continue; }
+    try { chat.files.push({ name: f.name, media_type: kind, size: f.size, data: await readBase64(f) }); } catch (e) { say(e.message); }
+  }
+  showPics();
+}
+
+function showPics() {
+  const pics = chat.pics.map((src, i) => {
+    const d = Object.assign(document.createElement("div"), { className: "chat-pic" });
+    const x = Object.assign(document.createElement("button"), { textContent: "×", title: "Remove this picture" });
+    x.onclick = () => { chat.pics.splice(i, 1); showPics(); };
+    d.append(Object.assign(document.createElement("img"), { src, alt: "picture" }), x);
+    return d;
+  });
+  const docs = chat.files.map((f, i) => {
+    const d = Object.assign(document.createElement("div"), { className: "chat-pic file-chip", textContent: `📄 ${f.name} (${fileSize(f.size)})` });
+    const x = Object.assign(document.createElement("button"), { textContent: "×", title: "Remove this document" });
+    x.onclick = () => { chat.files.splice(i, 1); showPics(); };
+    d.append(x);
+    return d;
+  });
+  $("chatPics").replaceChildren(...pics, ...docs);
+}
+
+function chatSend() {
+  const text = $("chatText").value.trim();
+  if (!text && !chat.pics.length && !chat.files.length) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) { $("chatState").textContent = "not connected to the Pi"; return; }
+  const images = chat.pics.map((d) => ({ media_type: "image/jpeg", data: d.slice(d.indexOf(",") + 1) }));
+  const id = nextId++;
+  pending.set(id, (r) => { if (!r.ok) $("chatState").textContent = r.text; });
+  const files = chat.files.map(({ name, media_type, data }) => ({ name, media_type, data }));
+  ws.send(JSON.stringify({ type: "chat", id, text, images, files, speak: $("chatSpeak").checked, lang: $("chatLang").value }));
+  $("chatText").value = "";
+  chat.pics = [];
+  chat.files = [];
+  showPics();
+}
+
+function setupChat() {
+  const remember = (el, key, prop) => {
+    try { const v = localStorage.getItem(key); if (v !== null) el[prop] = prop === "checked" ? v === "1" : v; } catch (e) { /* private window */ }
+    el.onchange = () => { try { localStorage.setItem(key, prop === "checked" ? (el.checked ? "1" : "0") : el.value); } catch (e) { /* */ } };
+  };
+  remember($("chatSpeak"), "chatSpeak", "checked");
+  remember($("chatLang"), "chatLang", "value");
+  $("chatSend").onclick = chatSend;
+  $("chatStop").onclick = () => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "chat_stop", id: nextId++ })); };
+  $("chatText").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); }
+  });
+  $("chatText").addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+  $("chatAddPic").onclick = () => $("chatFile").click();
+  $("chatFile").onchange = () => { addFiles([...$("chatFile").files]); $("chatFile").value = ""; };
+  const drop = $("chatDrop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("drag"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("drag");
+    addFiles([...e.dataTransfer.files]);
+  });
 }
 
 // ------------------------------------------------------------------ colours: Auto, Light, Dark
@@ -361,6 +635,27 @@ function copyText(text, button) {
   area.remove();
 }
 
+function attachmentLinks(e) {
+  // The pictures and documents kept with a workspace question: pictures small, a click opens them.
+  const box = Object.assign(document.createElement("div"), { className: "archive-files" });
+  for (const f of e.attachments) {
+    const href = `/archive-file/${e.id}/${f.n}`;
+    const link = Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener", title: f.name });
+    if (f.media_type.startsWith("image/")) {
+      link.append(Object.assign(document.createElement("img"), { src: href, alt: f.name, loading: "lazy" }));
+    } else {
+      link.className = "file-chip";
+      link.textContent = `📄 ${f.name} (${fileSize(f.size)})`;
+    }
+    box.append(link);
+  }
+  return box;
+}
+
+function fileSize(n) {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`;
+}
+
 function archiveEntry(e) {
   const li = document.createElement("li");
   const meta = document.createElement("div");
@@ -370,7 +665,9 @@ function archiveEntry(e) {
     e.interrupted ? "interrupted" : ""].filter(Boolean).join(" · ");
   const q = Object.assign(document.createElement("div"), { className: "archive-q", textContent: e.question });
   const a = Object.assign(document.createElement("div"), { className: "archive-a", textContent: e.answer });
-  li.append(meta, q, a);
+  li.append(meta, q);
+  if (e.attachments && e.attachments.length) li.append(attachmentLinks(e));
+  li.append(a);
   if (e.sources && e.sources.length) {
     const src = document.createElement("div");
     src.className = "archive-src";
@@ -1165,6 +1462,7 @@ setupClaude();
 setupProfile();
 setupCosts();
 setupArchive();
+setupChat();
 setupPages();
 setupTheme();
 $("calHeight").oninput = () => (calHeightTouched = true);

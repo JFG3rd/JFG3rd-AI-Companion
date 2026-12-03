@@ -42,6 +42,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
 EFFORT = "low"  # little thinking: spoken small talk, and the first word comes sooner
 MAX_TOKENS = 4000  # thinking included; the answers themselves are a few sentences
+MAX_TOKENS_SCREEN = 16000  # typed on the workspace page and read there: as long as it needs to be
 FORGET_AFTER_S = 600.0  # a new conversation after ten quiet minutes
 MAX_MESSAGES = 60  # then a new conversation (only whole histories are dropped, never edited)
 TIMEOUT_S = 30.0
@@ -218,6 +219,10 @@ def system_prompt(personality: Mapping[str, Any], small_talk: bool = False) -> s
         "- Each user message starts with a note in square brackets: the language the speech was "
         "recognised in and the local time. Answer in that language (English or German). Never repeat the "
         "note.",
+        '- A note that starts with "Typed" means the message was typed (or pasted, perhaps with pictures '
+        'or documents) on the robot\'s workspace page. If the note also says "on screen", your answer is '
+        "read there and not spoken: answer in the language of the message, as fully as it needs, and "
+        "markdown is fine. Otherwise it is spoken as usual.",
         "- The words come from speech recognition and may contain mistakes. Guess the likely meaning; if it "
         "makes no sense, ask briefly.",
         SMALL_TALK_ON if small_talk else SMALL_TALK_OFF,
@@ -228,10 +233,31 @@ def system_prompt(personality: Mapping[str, Any], small_talk: bool = False) -> s
     return "\n".join(lines)
 
 
-def user_text(text: str, lang: str, now: time.struct_time | None = None) -> str:
+def user_text(text: str, lang: str, now: time.struct_time | None = None, typed: str | None = None) -> str:
+    """The message with its note: typed None (heard), "spoken" (typed, the answer spoken) or "screen"
+    (typed, the answer read on the workspace page)."""
     now = now or time.localtime()
     language = "German" if lang == "de" else "English"
-    return f"[{language}, {DAYS[now.tm_wday]} {now.tm_hour:02d}:{now.tm_min:02d}] {text}"
+    how = {"spoken": f"Typed, {language}", "screen": "Typed, on screen"}.get(typed or "", language)
+    return f"[{how}, {DAYS[now.tm_wday]} {now.tm_hour:02d}:{now.tm_min:02d}] {text}"
+
+
+def user_content(text: str, lang: str, typed: str | None = None, attachments: list[Any] | None = None) -> Any:
+    """A user turn's content: the text, or the attachments (workspace.Attachment), then the text."""
+    note = user_text(text, lang, typed=typed)
+    if not attachments:
+        return note
+    return [*(a.block for a in attachments), {"type": "text", "text": note}]
+
+
+def is_question(m: dict[str, Any]) -> bool:
+    """A user turn that someone asked (not tool results)."""
+    c = m["content"]
+    return m["role"] == "user" and (isinstance(c, str) or not any(_kind(b) == "tool_result" for b in c))
+
+
+def _kind(block: Any) -> str:
+    return block.get("type", "") if isinstance(block, dict) else getattr(block, "type", "")
 
 
 class ClaudeChat:
@@ -286,6 +312,8 @@ class ClaudeChat:
         self._conv_tools: list[dict[str, Any]] = []
         self._conv_model = self.model
         self.messages: list[dict[str, Any]] = []
+        self.log: Any = None  # ConversationLog (workspace.py): the workspace page shows it
+        self.busy = False  # an answer is being written (one at a time)
         self._last_turn = 0.0
         self.last: dict[str, Any] | None = None  # timing and tokens of the last answer
         self.last_test: str | None = None
@@ -367,6 +395,8 @@ class ClaudeChat:
 
     def forget(self) -> str:
         self.messages = []
+        if self.log is not None:
+            self.log.reset()
         return "conversation forgotten"
 
     def _system_now(self, escalate: bool = False) -> str:
@@ -438,7 +468,8 @@ class ClaudeChat:
             "key_source": source,
             "model": self.model,
             "models": [{"id": m, "name": n} for m, n in MODELS.items()],
-            "turns": sum(1 for m in self.messages if m["role"] == "user" and isinstance(m["content"], str)),
+            "turns": sum(1 for m in self.messages if is_question(m)),
+            "busy": self.busy,
             "web_search": self.web_search,
             "small_talk": self.small_talk,
             "mode": self.mode,
@@ -477,6 +508,7 @@ class ClaudeChat:
         tools: list[dict[str, Any]] | None = None,
         model: str | None = None,
     ) -> dict[str, Any]:
+        """The request's arguments."""
         model = model or self.model
         kwargs: dict[str, Any] = {
             "model": model,
@@ -546,12 +578,22 @@ class ClaudeChat:
             return None
         return note.group(1).strip(), say.group(1).strip()
 
-    async def stream(self, text: str, lang: str) -> AsyncIterator[str]:
+    async def stream(
+        self,
+        text: str,
+        lang: str,
+        attachments: list[Any] | None = None,
+        typed: str | None = None,
+        source: str = "voice",
+    ) -> AsyncIterator[str]:
         """Claude's answer to what was heard, as it is written (text pieces); tool calls (the
-        weather) are answered on the way, web searches run at Anthropic.
+        weather) are answered on the way, web searches run at Anthropic. From the workspace page:
+        typed ("spoken" or "screen", see user_text) and pictures and documents (workspace.Attachment).
 
         Raises ClaudeError. If the caller stops early (you interrupted it), the part said so far
         stays in the conversation."""
+        if self.busy:
+            raise ClaudeError("busy", "still answering the last question")
         api = self._api()
         if self.messages and (
             time.monotonic() - self._last_turn > FORGET_AFTER_S or len(self.messages) >= MAX_MESSAGES
@@ -575,7 +617,14 @@ class ClaudeChat:
             self._conv_model = model
         self._last_question = text
         start = len(self.messages)
-        self.messages.append({"role": "user", "content": user_text(text, lang)})
+        self.messages.append({"role": "user", "content": user_content(text, lang, typed, attachments)})
+        max_tokens = MAX_TOKENS_SCREEN if typed == "screen" else MAX_TOKENS
+        answer_id: int | None = None
+        error: str | None = None
+        if self.log is not None:
+            self.log.question(text, source, attachments)
+            answer_id = self.log.answer(self._conv_model)
+        self.busy = True
         started = time.monotonic()
         first: float | None = None
         pieces: list[str] = []
@@ -594,16 +643,20 @@ class ClaudeChat:
             for round_no in range(1, MAX_ROUNDS + 1):
                 final = None
                 gap = bool(pieces) and not pieces[-1].endswith((" ", "\n"))
-                request = self._request(self.messages, tools=self._conv_tools, model=self._conv_model)
+                request = self._request(
+                    self.messages, max_tokens, tools=self._conv_tools, model=self._conv_model
+                )
                 async with api.stream(**request) as s:
                     async for piece in s.text_stream:
                         if first is None:
                             first = time.monotonic() - started
                         if gap:
                             pieces.append(" ")
+                            self._logged(answer_id, " ")
                             yield " "
                             gap = False
                         pieces.append(piece)
+                        self._logged(answer_id, piece)
                         yield piece
                     final = await s.get_final_message()
                 _count(final, totals, used, sources)
@@ -629,6 +682,7 @@ class ClaudeChat:
                     used.append(ESCALATE_TOOL["name"])
                     say = ESCALATE_SAY["de" if lang == "de" else "en"] + " "
                     pieces.append(say)
+                    self._logged(answer_id, say)
                     yield say
                     continue
                 if stop == "tool_use" and calls and round_no < MAX_ROUNDS:
@@ -640,10 +694,12 @@ class ClaudeChat:
                     continue
                 break
             done = True
-        except ClaudeError:
+        except ClaudeError as exc:
+            error = str(exc)
             raise
         except Exception as exc:
             err = explain(exc)
+            error = str(err)
             self.last_error = str(err)
             if err.kind == "other":
                 log.warning("claude: %s", err, exc_info=exc)
@@ -651,8 +707,18 @@ class ClaudeChat:
                 log.warning("claude: %s", err)
             raise err from exc
         finally:
+            self.busy = False
             self._close_turn(start, final if done else None, "".join(pieces))
             self._last_turn = time.monotonic()
+            if self.log is not None and answer_id is not None:
+                self.log.done(
+                    answer_id,
+                    model=getattr(final, "model", None) or self._conv_model,
+                    cost=round(totals["cost_usd"], 5),
+                    sources=[{"url": u, "title": t} for u, t in list(sources.items())[:5]],
+                    interrupted=not done and error is None,
+                    error=error,
+                )
         self.last_error = None
         if self.costs is not None and (key := self.costs.warning()) in COST_NOTICES:
             self.notice = COST_NOTICES[key][1 if lang == "de" else 0]
@@ -672,6 +738,10 @@ class ClaudeChat:
             self.last["model"], self.last["first_s"], self.last["total_s"],
             totals["input_tokens"], totals["cached_tokens"], totals["output_tokens"], used or "none",
         )  # fmt: skip
+
+    def _logged(self, answer_id: int | None, piece: str) -> None:
+        if self.log is not None and answer_id is not None:
+            self.log.delta(answer_id, piece)
 
     def _add_assistant(self, content: Any) -> None:
         """An assistant turn; a paused turn's continuation is added to it (its content extended)."""
@@ -775,9 +845,9 @@ def plain_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for m in messages:
         content = m["content"]
         if m["role"] == "user":
-            if isinstance(content, str):
+            if is_question(m):  # tool results are left out
                 out.append({"role": "user", "content": content})
-            continue  # tool results
+            continue
         text = (
             content
             if isinstance(content, str)
@@ -787,7 +857,12 @@ def plain_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         )
         if not out or out[-1]["role"] != "user":
             if out and text:
-                out[-1]["content"] = f"{out[-1]['content']} {text}".strip()
+                prev = out[-1]["content"]
+                out[-1]["content"] = (
+                    f"{prev} {text}".strip()
+                    if isinstance(prev, str)
+                    else [*prev, {"type": "text", "text": text}]
+                )
             continue
         out.append({"role": "assistant", "content": text.strip() or "..."})
     if out and out[-1]["role"] == "user":

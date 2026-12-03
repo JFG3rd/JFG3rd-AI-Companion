@@ -290,14 +290,16 @@ Log in with any user name and the panel password: `web.password` in `pi-companio
 the `COMPANION_WEB__PASSWORD` environment variable. If neither is set, a new random password is printed in
 the companion log at every start (`control panel on … (password for this run: …)`).
 
-The menu on the left (on a phone: ☰ at the top) has six pages; each has its own link (`…:8080/#talk`), and
+The menu on the left (on a phone: ☰ at the top) has seven pages; each has its own link (`…:8080/#talk`), and
 the panel opens on the page you used last:
 
 - **Home:** the overview (head and body connected, the listening mode and replies, the Claude mode, today's
   cost and the credit left), quick buttons (*Listen now*, *Weather card*, *Clock card*, *New conversation*,
   *Stop talking*) and the last three answers.
-- **Talk:** *Listening*, *Claude* (model, which model answers, small talk, web search, how long the weather
-  is kept, the last answer) and the *Archive*.
+- **Talk:** *Listening* and *Claude* (model, which model answers, small talk, web search, how long the
+  weather is kept, the last answer).
+- **Workspace** (also `…:8080/workspace`): the conversation with Claude to read and write, and the *Archive*
+  (see below).
 - **Robot:** *Looks*, *Face*, *Body display*, *Voice*, *Emotion* and *Head*.
 - **Radar:** the radar view and its calibration.
 - **Settings:** the *Claude API key*, *Costs & budgets*, the *Profile* and the body's *status bar*.
@@ -642,11 +644,42 @@ Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude mode
 `claude mode haiku|auto|fixed`, `claude ask [en|de] TEXT` (the answer as text, nothing spoken), `listen hear [en|de] TEXT` (typed text answered
 exactly as if the robot had heard it: spoken, with the cards; for trying things out without talking).
 
+### The workspace: write to the robot, with text, pictures and documents
+
+The **Workspace** page shows the robot's current conversation with Claude as it happens: what you said by
+voice ("said"), what was written here ("written"), and each answer as Claude writes it, with the model, the
+cost, the sources and a **Copy** button. Write in the box and press **Send** (Enter; Shift+Enter for a new
+line). Paste a long text, or paste, drop or add (**📎 Add**):
+
+- up to four **pictures**: made smaller in the browser first (at most 1568 px, JPEG), and the robot can talk
+  about them ("what is this plant?"). A picture on its own asks "What do you see?";
+- up to three **documents**, 8 MB each and 15 MB together: **PDF** (Claude reads the text and also sees each
+  page, so tables and charts count; at most 100 pages), **Word** (.docx: the Pi takes out the text; pictures
+  in it are left out) and **text** files (.txt, .md, .csv). A document on its own asks for a short summary.
+
+A document stays in the conversation, so it is sent again with each later question until the conversation is
+forgotten (at the cheaper cached price, but a long PDF still makes each answer cost more; **New conversation**
+when you are done with it).
+
+- **The robot says the answer** (on by default): the answer is spoken as usual (short) and shown here. Off: it
+  is only written here, and Claude may then answer at length, with headings and lists.
+- **Language:** *as written* guesses English or German from the text (for the voice); or choose one.
+- **Stop** ends the answer and the voice; **New conversation** starts afresh.
+
+It is the same conversation as by voice: ask by voice afterwards ("and what about the second point?") and the
+robot knows what was written, and the other way round. Written messages go to Anthropic whatever the reply
+mode is, and only one answer is written at a time. The conversation is forgotten after ten quiet minutes; the
+answers stay in the archive (marked "workspace", with "[1 picture, report.pdf]" after the question), together
+with the pictures and documents that came with them. Use it at home or in the hospital, on the same network as the Pi: from outside it needs the logins of
+M1.4 first.
+
 ### The archive: every answer, to search and copy
 
-Every question Claude answers (by voice, typed with `listen hear`, or `claude ask`) is kept with its answer on
-the Pi, in `state/archive.db` (readable only by the companion's user). The panel's **Archive** card lists them
-newest first with the time, the language, the model, the cost, the tools used and the sources; type words into
+Every question Claude answers (by voice, on the workspace page, typed with `listen hear`, or `claude ask`) is
+kept with its answer on the Pi, in `state/archive.db` (readable only by the companion's user). The
+**Archive** card (on the Workspace page) lists them
+newest first with the time, the language, the model, the cost, the tools used and the sources, and the pictures
+(small; a click opens them) and documents (a click opens or downloads them) of workspace questions; type words into
 the search box (every word must match, in the question or the answer, also as the start of a longer word) and
 press **Search**; **Older answers** pages back. Each entry has **Copy** (question and answer), **Copy answer**
 and **Delete** (tap twice). *Keep Claude's answers* switches it off; *for N days* (default 90) sets how long

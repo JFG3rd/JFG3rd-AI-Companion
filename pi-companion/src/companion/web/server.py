@@ -22,6 +22,7 @@ import hmac
 import json
 import logging
 import mimetypes
+import re
 import secrets
 from http import HTTPStatus
 from pathlib import Path
@@ -37,13 +38,17 @@ from companion.audio.tts import VOICES
 from companion.audio.voices import CATALOGUE
 from companion.cli import CommandError, CommandRunner, parse_command, redact_secret
 from companion.config import WebConfig
+from companion.llm.claude import ClaudeError
 from companion.stackchan.protocol import Role
 from companion.stackchan.websocket import DeviceServer
+from companion.workspace import MAX_TEXT, check_attachments, guess_lang
 
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_COMMAND_BYTES = 600  # a body card is at most ~480 bytes of text
+MAX_MESSAGE_BYTES = 48_000_000  # a workspace message with pictures and documents (base64)
+PAGES = {"/", "/index.html", "/workspace"}  # the panel (the workspace is one of its pages)
 _BLOCKED = {"quit", "help"}  # quit would stop nothing useful; help is the console's
 _ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/l/I
 
@@ -59,6 +64,7 @@ class WebPanel:
         self._generated = not cfg.password
         self._token = secrets.token_urlsafe(24)  # handed out by the authenticated page
         self._server: Server | None = None
+        self._chat_task: asyncio.Task[None] | None = None  # the workspace's question being answered
 
     @property
     def password(self) -> str:
@@ -76,7 +82,7 @@ class WebPanel:
             self._cfg.listen_host,
             self._cfg.listen_port,
             process_request=self._process_request,
-            max_size=4096,
+            max_size=MAX_MESSAGE_BYTES,
         )
         where = f"http://{self._cfg.listen_host}:{self._cfg.listen_port}/"
         if self._generated:
@@ -116,7 +122,9 @@ class WebPanel:
                 "text/plain",
                 {"WWW-Authenticate": 'Basic realm="JFG3rd AI Companion", charset="UTF-8"'},
             )
-        name = "index.html" if url.path in ("/", "/index.html") else url.path.lstrip("/")
+        if m := re.fullmatch(r"/archive-file/(\d+)/(\d+)", url.path):
+            return self._archive_file(int(m.group(1)), int(m.group(2)))
+        name = "index.html" if url.path in PAGES else url.path.lstrip("/")
         path = (STATIC_DIR / name).resolve()
         if STATIC_DIR.resolve() not in path.parents or not path.is_file():
             return _response(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
@@ -126,20 +134,46 @@ class WebPanel:
         content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
         return _response(HTTPStatus.OK, body, content_type)
 
+    def _archive_file(self, entry_id: int, n: int) -> Response:
+        """A picture or document kept with an archive entry (behind the panel's password)."""
+        found = self._runner.archive.attachment(entry_id, n) if self._runner.archive else None
+        if found is None:
+            return _response(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        name, kind, data = found
+        how = "inline" if kind.startswith("image/") or kind == "application/pdf" else "attachment"
+        safe = re.sub(r"[^\w.\- ]", "_", name) or "file"
+        extra = {"Content-Disposition": f'{how}; filename="{safe}"', "X-Content-Type-Options": "nosniff"}
+        return _response(HTTPStatus.OK, data, kind, extra)
+
     # ------------------------------------------------------------------ WebSocket
 
     async def _handle(self, conn: ServerConnection) -> None:
         log.info("control panel opened from %s", conn.remote_address[0] if conn.remote_address else "?")
         pusher = asyncio.create_task(self._push_state(conn))
+        # The conversation (workspace): everything so far, then each change, in order.
+        events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        log_ = self._runner.workspace
+        unlisten = log_.listen(events.put_nowait) if log_ is not None else None
+        if log_ is not None:
+            events.put_nowait(log_.snapshot())
+        chat = asyncio.create_task(self._push_chat(conn, events))
         try:
             async for raw in conn:
                 await self._on_message(conn, raw)
         except ConnectionClosed:
             pass
         finally:
-            pusher.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await pusher
+            if unlisten:
+                unlisten()
+            for task in (pusher, chat):
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    @staticmethod
+    async def _push_chat(conn: ServerConnection, events: asyncio.Queue[dict[str, Any]]) -> None:
+        while True:
+            await _send(conn, {"type": "chat", **await events.get()})
 
     async def _on_message(self, conn: ServerConnection, raw: str | bytes) -> None:
         try:
@@ -147,6 +181,9 @@ class WebPanel:
             req_id = msg.get("id")
             line = str(msg.get("cmd", ""))
         except (ValueError, AttributeError):
+            return
+        if msg.get("type") in ("chat", "chat_stop"):
+            await self._on_chat(conn, msg)
             return
         if len(line.encode()) > MAX_COMMAND_BYTES:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": "command too long"})
@@ -163,6 +200,60 @@ class WebPanel:
         text = await self._runner.run(cmd)
         ok = not text.startswith(("refused", "no ")) and "not connected" not in text and "timeout" not in text
         await _send(conn, {"type": "result", "id": req_id, "ok": ok, "cmd": shown, "text": text})
+
+    async def _on_chat(self, conn: ServerConnection, msg: dict[str, Any]) -> None:
+        """The workspace page: a typed message (text, pictures) into the conversation, or Stop."""
+        req_id = msg.get("id")
+
+        async def result(ok: bool, text: str) -> None:
+            await _send(conn, {"type": "result", "id": req_id, "ok": ok, "text": text})
+
+        if msg["type"] == "chat_stop":
+            if self._chat_task and not self._chat_task.done():
+                self._chat_task.cancel()
+            await self._runner.stop_speaking()
+            await result(True, "stopped")
+            return
+        listen = self._runner.listen
+        text = str(msg.get("text") or "").strip()
+        try:
+            if listen is None:
+                raise ValueError("Claude is not set up")
+            if len(text) > MAX_TEXT:
+                raise ValueError(f"the text is too long (at most {MAX_TEXT} characters)")
+            attachments = check_attachments(msg.get("images"), msg.get("files"))
+            if not text and not attachments:
+                raise ValueError("write something or add a picture or a document")
+            if self._chat_task and not self._chat_task.done():
+                raise ValueError("still answering the last message")
+        except ValueError as exc:
+            await result(False, str(exc))
+            return
+        lang = msg.get("lang") if msg.get("lang") in ("en", "de") else guess_lang(text)
+        speak = bool(msg.get("speak", True))
+        if not text:
+            only_pictures = all(a.is_image for a in attachments)
+            text = (
+                ("Was siehst du?" if lang == "de" else "What do you see?")
+                if only_pictures
+                else ("Fass das bitte kurz zusammen." if lang == "de" else "Please summarise this briefly.")
+            )
+        # Never the text itself in the log (privacy): only its size.
+        log.info("panel: workspace message (%d characters, %d attachments, %s)", len(text), len(attachments),
+                 "spoken" if speak else "on screen")  # fmt: skip
+
+        async def ask() -> None:
+            try:
+                await listen.ask_typed(text, lang, attachments, speak)
+            except ClaudeError as exc:
+                await result(False, str(exc))
+            except Exception:
+                log.exception("workspace message failed")
+                await result(False, "something went wrong (see the log)")
+            else:
+                await result(True, "sent")
+
+        self._chat_task = asyncio.create_task(ask())
 
     async def _push_state(self, conn: ServerConnection) -> None:
         while True:

@@ -683,6 +683,7 @@ class CommandRunner:
         self.cards: Any = None  # CardShow (cards/show.py): cards the Pi draws for the body (T3)
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
+        self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
