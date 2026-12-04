@@ -35,6 +35,20 @@ void CardView::create(lv_obj_t* screen)
     _image = lv_image_create(screen);
     lv_obj_set_clickable(_image, false);  // the screen hit-tests touches
     lv_obj_set_hidden(_image, true);
+    lv_obj_set_style_outline_color(_image, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_outline_width(_image, 0, 0);
+
+    // The viewfinder's countdown, over the image.
+    _overlay = lv_label_create(_image);
+    lv_obj_set_style_text_font(_overlay, &body_font_48, 0);
+    lv_obj_set_style_text_color(_overlay, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_color(_overlay, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(_overlay, LV_OPA_50, 0);
+    lv_obj_set_style_radius(_overlay, 40, 0);
+    lv_obj_set_style_pad_hor(_overlay, 28, 0);
+    lv_obj_set_style_pad_ver(_overlay, 8, 0);
+    lv_obj_center(_overlay);
+    lv_obj_set_hidden(_overlay, true);
 
     // Buttons are screen children above the panel, at the rects the app hit-tests.
     for (int i = 0; i < body::kMaxPromptButtons; ++i) {
@@ -106,6 +120,18 @@ void CardView::showImage(const uint8_t* pixels, int32_t w, int32_t h, const body
         if (b) lv_obj_set_hidden(b, true);
     }
     lv_obj_set_hidden(_image, false);
+}
+
+void CardView::setViewfinder(bool on, const char* text)
+{
+    if (!_image) return;
+    lv_obj_set_style_outline_width(_image, on ? 3 : 0, 0);
+    const bool show = on && text && text[0];
+    if (show) {
+        lv_label_set_text(_overlay, text);
+        lv_obj_center(_overlay);
+    }
+    lv_obj_set_hidden(_overlay, !show);
 }
 
 void CardView::clearImage()

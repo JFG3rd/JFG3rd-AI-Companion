@@ -23,12 +23,16 @@ public:
     void showImage(const uint8_t* pixels, int32_t w, int32_t h, const body::Rect& where);
     // Stop showing the pixels (before the caller frees them).
     void clearImage();
+    // The camera's viewfinder over the image: a white frame and big text (the countdown) in its
+    // middle; "" / false hides them.
+    void setViewfinder(bool on, const char* text);
 
 private:
     lv_obj_t* _panel = nullptr;
     lv_obj_t* _title = nullptr;
     lv_obj_t* _text  = nullptr;
     lv_obj_t* _image = nullptr;
+    lv_obj_t* _overlay = nullptr;  // the countdown over the viewfinder
     lv_image_dsc_t _dsc = {};
     lv_obj_t* _buttons[body::kMaxPromptButtons] = {};
     lv_obj_t* _button_labels[body::kMaxPromptButtons] = {};

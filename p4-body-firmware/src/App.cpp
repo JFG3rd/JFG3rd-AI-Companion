@@ -269,6 +269,7 @@ void App::buildUi()
     const int32_t w = lv_display_get_horizontal_resolution(_disp);
     const int32_t h = lv_display_get_vertical_resolution(_disp);
     _layout = body::makeLayout(w, h, static_cast<float>(_look.scale_pct) / 100.0f, body::shiftPx(_shift_mm));
+    _camera.setPreviewSize(_layout.card.w, _layout.card.h);  // the photo goes in the card beside the body
     ESP_LOGI(TAG, "layout %ldx%ld (%s)", static_cast<long>(w), static_cast<long>(h),
              _layout.portrait ? "portrait" : "landscape");
 
@@ -350,13 +351,18 @@ void App::initNetwork()
         _audio.setMuted(_muted);
     }
 
+    _camera.setPrivacy(_privacy);
+    if (!_camera.begin()) ESP_LOGW(TAG, "camera task did not start");
+
     presetStaticIps();
     _net_ok = net_mgr_init() == ESP_OK;
     if (!_net_ok) {
         ESP_LOGW(TAG, "Wi-Fi unavailable; continuing without network");
         return;
     }
-    const web_callbacks_t cb = {webStatus, webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress};
+    const web_callbacks_t cb = {webStatus,     webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress,
+                                webCameraTake, webCameraDone,  webLiveBegin,       webLiveEnd,   webLiveFrame,
+                                webCameraSize};
     web_server_start(&cb);
     _fetcher.start();  // image cards from the Pi
     // Other devices on the network probe the console (e.g. ONVIF camera scans, POST
@@ -836,6 +842,11 @@ void App::pollInput(uint32_t now)
                 openMenu(now);  // the Menu button, or a long press anywhere on the status bar
                 continue;
             }
+            if (gesture == proto::TouchGesture::Tap && _camera.aiming() && cardRect().contains(ev.x, ev.y)) {
+                _camera.shootNow();  // a tap on the viewfinder takes the photo at once
+                ESP_LOGI(TAG, "viewfinder: tapped, photo now");
+                continue;
+            }
             if (gesture == proto::TouchGesture::Tap && dismissImageCard(ev.x, ev.y, now)) {
                 continue;  // a tap on a card the Pi drew closes it
             }
@@ -876,6 +887,7 @@ void App::setPrivacy(bool on, uint32_t now)
     // One NVS write per change, from the app task (never the button or LVGL task).
     settings_mgr_save_privacy(_privacy);
     _audio.setPrivacy(_privacy);  // the mic stays off while privacy is on
+    _camera.setPrivacy(_privacy);  // and the camera takes no pictures
     if (_session) {
         transmit(proto::encodePrivacy(_tx, sizeof(_tx), _privacy, ++_seq, now));
     }
@@ -935,6 +947,7 @@ void App::fillMenu(MenuInfo& m, uint32_t now)
         m.brightness = _settings.brightness;
         m.status_layout = _status_layout;
         m.small_talk    = _session ? _small_talk : -1;
+        m.camera        = _session && !_privacy && std::strcmp(_camera.sensor(), "none") != 0;
     }
     if (!host[0]) {
         std::snprintf(m.pi, sizeof(m.pi), "Pi: no address set (web console)");
@@ -1009,6 +1022,12 @@ void App::applyMenu(const MenuChanges& c, uint32_t now)
         transmit(proto::encodeCardAction(_tx, sizeof(_tx), "body-menu",
                                          c.small_talk ? "small_talk_on" : "small_talk_off", ++_seq, now));
         ESP_LOGI(TAG, "small talk %s (menu)", c.small_talk ? "on" : "off");
+    }
+    if (c.camera != 0 && _session) {
+        const char* action = c.camera == 1 ? "camera_what" : "camera_scan";
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), kMenuCardId, action, ++_seq, now));
+        _menu_open = false;  // hold the thing up to the camera
+        ESP_LOGI(TAG, "menu: %s", action);
     }
     if (c.calibrate_cm != 0 && _session) {
         char action[24];
@@ -1170,6 +1189,62 @@ void App::render(uint32_t now)
         return;
     }
     _body_view.update(_model.pose());
+    if (_camera.aiming()) {  // The viewfinder: the live picture in the card beside the body.
+        if (!_viewfinder_on) {
+            _viewfinder_on = true;
+            releaseCardPixels();
+            _card_content       = proto::DisplayCard{};
+            _card_content.kind  = proto::CardKind::Image;
+            std::snprintf(_card_content.id, sizeof(_card_content.id), "camera");
+            _card.show(_card_content.id, 0, now);  // until the photo replaces it
+            _card_full     = false;
+            _card_failed   = false;
+            _card_fetch_id = 0;
+            _card_release  = false;
+            _card_dirty    = false;
+            _countdown_shown = -1;
+            _body_view.setHidden(false);
+        }
+        const uint8_t* vf = nullptr;
+        int32_t vw = 0, vh = 0;
+        if (_camera.viewfinderFrame(&vf, &vw, &vh)) {
+            _card_view.showImage(vf, vw, vh, cardRect());
+            _countdown_shown = -1;  // showImage() moved the image: put the countdown back on it
+        }
+        const int left = _camera.countdown();
+        if (left != _countdown_shown) {
+            _countdown_shown = left;
+            char text[8] = "";
+            if (left > 0) std::snprintf(text, sizeof(text), "%d", left);
+            _card_view.setViewfinder(true, text);
+        }
+    } else if (_viewfinder_on) {  // the photo is taken (or failed): the photo or nothing replaces it
+        _viewfinder_on = false;
+        _card_view.setViewfinder(false, "");
+        _card_view.clearImage();
+        _card.clear("camera");
+        _card_dirty = true;
+    }
+    {  // A picture the camera just took: shown in the card beside the body for a while.
+        uint8_t* px = nullptr;
+        int32_t pw = 0, ph = 0;
+        if (_camera.takePreview(&px, &pw, &ph)) {
+            releaseCardPixels();
+            _card_content = proto::DisplayCard{};
+            _card_content.kind  = proto::CardKind::Image;
+            _card_content.ttl_s = config::CAMERA_PHOTO_S;
+            std::snprintf(_card_content.id, sizeof(_card_content.id), "camera");
+            _card.show(_card_content.id, _card_content.ttl_s, now);
+            _card_pixels   = px;
+            _card_px_w     = pw;
+            _card_px_h     = ph;
+            _card_full     = false;
+            _card_failed   = false;
+            _card_fetch_id = 0;
+            _card_release  = false;
+            _card_dirty    = true;
+        }
+    }
     if (_card_release) {  // a new card: the old one's pixels can go now (under the LVGL lock)
         _card_release = false;
         releaseCardPixels();
@@ -1204,7 +1279,7 @@ void App::render(uint32_t now)
         if (_card.visible() && _card_content.kind == proto::CardKind::Image) {
             if (_card_pixels) {
                 _card_view.showImage(_card_pixels, _card_px_w, _card_px_h, cardRect());
-            } else {
+            } else if (!_viewfinder_on) {
                 _card_view.show(_card_content.title[0] ? _card_content.title : "Card",
                                 _card_failed ? "This card could not be loaded from the Pi." : "Loading...",
                                 cardRect());
@@ -1272,6 +1347,7 @@ void App::render(uint32_t now)
         s.layout  = _status_layout;
         s.wifi_up = _net_ok && net_mgr_get_link_state(nullptr, 0) == NET_LINK_STA_UP;
         s.ethernet = s.wifi_up && net_mgr_on_ethernet();
+        s.camera   = _camera.capturing();
         s.rssi     = s.wifi_up && !s.ethernet ? _link.rssi() : 0;
         if (_status_layout == static_cast<uint8_t>(proto::StatusLayout::Clock) && net_mgr_time_is_valid()) {
             const time_t t = time(nullptr);
@@ -1574,6 +1650,20 @@ size_t App::webStatus(char* buf, size_t cap)
     audio["barge_on"]    = as.barge_on;
     audio["barge_ins"]   = as.barge_ins;
     audio["echo_reduction_db"] = as.echo_reduction_db;
+    doc["camera"]       = app._camera.sensor();
+    doc["captures"]     = app._camera.captures();
+    doc["camera_mode"]  = app._camera.mode();
+    {
+        char name[16];
+        JsonArray sizes = doc["camera_sizes"].to<JsonArray>();
+        for (int i = 0; i < app._camera.sizeCount(); ++i) {
+            app._camera.sizeName(i, name, sizeof(name));
+            sizes.add(name);
+        }
+        app._camera.sizeName(app._camera.currentSize(), name, sizeof(name));
+        doc["camera_size"] = name;
+    }
+    doc["live_clients"] = app._camera.liveClients();
     if (app._net_ok) {
         char url[48];
         std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());
@@ -1589,6 +1679,39 @@ void App::webGetSettings(body_settings_t* out)
     std::lock_guard<std::mutex> lock(app._settings_mutex);
     // A saved-but-not-yet-applied change wins, so a quick second edit builds on it.
     *out = app._pending_valid ? app._pending : app._settings;
+}
+
+// GET /api/camera.jpg, in the httpd task: a picture for the Pi (what is this? / scan).
+int App::webCameraTake(int aim_s, const uint8_t** jpeg, size_t* len)
+{
+    const uint32_t aim_ms = static_cast<uint32_t>(aim_s < 0 ? 0 : aim_s > 5 ? 5 : aim_s) * 1000;
+    switch (instance()._camera.take(jpeg, len, 5000 + aim_ms, aim_ms)) {
+        case Camera::Result::Ok: return 200;
+        case Camera::Result::Privacy: return 403;
+        case Camera::Result::NoCamera:
+        case Camera::Result::Busy: return 503;
+        default: return 500;
+    }
+}
+
+void App::webCameraDone() { instance()._camera.done(); }
+
+int App::webLiveBegin()
+{
+    switch (instance()._camera.liveBegin()) {
+        case Camera::Result::Ok: return 200;
+        case Camera::Result::Privacy: return 403;
+        default: return 503;
+    }
+}
+
+void App::webLiveEnd() { instance()._camera.liveEnd(); }
+
+int App::webCameraSize(int w, int h) { return instance()._camera.setSize(w, h) ? 200 : 400; }
+
+int App::webLiveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms)
+{
+    return instance()._camera.liveFrame(dst, cap, len, seq, timeout_ms);
 }
 
 void App::webOtaProgress(int state, size_t got, size_t total)

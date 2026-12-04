@@ -51,6 +51,27 @@ FOLLOW_UP_S = 6.0  # after a spoken Claude answer it listens this long for more,
 FOLLOW_UP_RANGE = (2.0, 20.0)  # what the setting allows (0 switches it off)
 BARGE_MARGIN_DB = 14  # barge-in: a voice must reach -55 dBFS + this after the echo canceller (-41)
 BARGE_MARGIN_RANGE = (3, 30)
+# The body camera (2026-12-04): what is shown on the Workspace page, and what Claude is asked.
+LOOK_SHOWN = {
+    "what": {"en": "What is this?", "de": "Was ist das?"},
+    "scan": {"en": "Scan this document.", "de": "Scanne dieses Dokument."},
+}
+LOOK_PROMPT = {
+    "what": {
+        "en": "What is this? (A picture from your own camera in your body: I am showing you something.)",
+        "de": "Was ist das? (Ein Bild von deiner eigenen Kamera in deinem Körper: Ich zeige dir etwas.)",
+    },
+    "scan": {
+        "en": "Scan this document (a picture from your own camera): write out all its text exactly, keeping "
+        "its structure, as markdown. Then a last paragraph that starts with 'Summary:' and sums it up in two "
+        "or three sentences.",
+        "de": "Scanne dieses Dokument (ein Bild von deiner eigenen Kamera): Schreib den ganzen Text genau "
+        "ab, mit seiner Gliederung, als Markdown. Dann ein letzter Absatz, der mit 'Zusammenfassung:' "
+        "beginnt und es in zwei oder drei Sätzen zusammenfasst.",
+    },
+}
+LOOK_WAIT = {"en": "Let me see.", "de": "Moment, ich schaue."}
+_SUMMARY = re.compile(r"^\W*(summary|zusammenfassung)\W*:\s*", re.IGNORECASE)
 CALM_WRITTEN_S = 6.0  # a written answer (workspace): the feeling stays a little longer, then neutral
 WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
@@ -162,6 +183,8 @@ class ListenService:
         self.archive: Any = None  # Archive (archive.py): Claude's answers kept on the Pi (T4)
         self.express: Callable[[list[Any]], Awaitable[None]] | None = None  # emotion tags (slice C)
         self.calm_later: Callable[[float], None] | None = None  # back to neutral after them
+        self.camera: Any = None  # BodyCamera (camera.py): what is this? / scan; set by the companion
+        self.last_lang = "en"  # the language last heard: the panel's camera buttons answer in it
         self._source = "voice"  # where the next question comes from (voice, or typed: listen hear)
         # Words likely now, for Whisper (e.g. "thanks" while a card waits to be closed); set by the companion.
         self.expect: Callable[[], str | None] | None = None
@@ -783,6 +806,7 @@ class ListenService:
         if t is None or not t.text:
             return False
         lang = "de" if (lang or t.language) == "de" else "en"
+        self.last_lang = lang
         source, self._source = self._source, "voice"  # typed (listen hear) once, then voice again
         if await self._command(t.text, lang):
             return False
@@ -806,7 +830,12 @@ class ListenService:
         return self.reply == "claude"
 
     async def ask_typed(
-        self, text: str, lang: str, attachments: list[Any] | None = None, speak: bool = True
+        self,
+        text: str,
+        lang: str,
+        attachments: list[Any] | None = None,
+        speak: bool = True,
+        prompt: str | None = None,
     ) -> None:
         """A message from the workspace page (T5): into the same conversation; the answer is spoken
         (and shown), or only written on the page (then it may be long)."""
@@ -816,7 +845,7 @@ class ListenService:
             raise ClaudeError("busy", "still answering the last question")
         extra = {"attachments": attachments, "typed": "spoken" if speak else "screen", "source": "workspace"}
         question = f"{text} {describe(attachments or [])}".strip()
-        gen = self._claude_sentences(question, lang, "workspace", extra, prompt=text)
+        gen = self._claude_sentences(question, lang, "workspace", extra, prompt=prompt or text)
         if speak and self.say_stream is not None and await self.say_stream(gen, lang):
             return  # it speaks (the rest runs on; a Talk tap or Stop ends it)
         first = True
@@ -829,6 +858,52 @@ class ListenService:
                 await self.express(tags)
         if self.calm_later is not None:
             self.calm_later(CALM_WRITTEN_S)
+
+    async def look(self, kind: str, lang: str | None = None) -> str:
+        """The body camera: "what" (Claude says what it sees) or "scan" (the full text on the Workspace
+        page, a short summary spoken). Returns a line for the console or the panel."""
+        from companion.camera import SPOKEN as CAMERA_SPOKEN
+        from companion.camera import CameraError
+
+        lang = "de" if (lang or self.last_lang) == "de" else "en"
+        if self.camera is None or self.brain is None:
+            return "the camera or Claude is not set up"
+        if self.brain.busy or self.asking:
+            return "still answering the last question"
+        try:
+            pic = await self.camera.snapshot(aim_s=self.camera.countdown)  # the viewfinder first: 3, 2, 1
+        except CameraError as exc:
+            if self.say is not None:
+                with contextlib.suppress(Exception):
+                    await self.say(CAMERA_SPOKEN[exc.kind][lang], lang)
+            return f"no picture: {exc}"
+        shown, prompt = LOOK_SHOWN[kind][lang], LOOK_PROMPT[kind][lang]
+        if kind == "what":
+            await self.ask_typed(shown, lang, [pic], speak=True, prompt=prompt)
+            return "a picture went to Claude; the answer is spoken"
+        if self.say is not None:
+            with contextlib.suppress(Exception):
+                await self.say(LOOK_WAIT[lang], lang)
+        extra = {"attachments": [pic], "typed": "screen", "source": "workspace"}
+        summary: list[str] = []
+        first: list[str] = []
+        in_summary = False
+        async for sentence in self._claude_sentences(
+            f"{shown} {describe([pic])}", lang, "workspace", extra, prompt
+        ):
+            clean = strip_tags(sentence).strip()
+            if len(first) < 3:
+                first.append(clean)
+            if m := _SUMMARY.match(clean):
+                in_summary = True
+                clean = clean[m.end() :]
+            if in_summary and clean:
+                summary.append(clean)
+        spoken = " ".join(summary or first)
+        if spoken and self.say is not None:
+            with contextlib.suppress(Exception):
+                await self.say(spoken, lang)
+        return "scanned: the text is on the Workspace page; the summary is spoken"
 
     async def _claude_sentences(
         self,

@@ -658,6 +658,37 @@ Console: `claude` (status), `claude key KEY|remove`, `claude test`, `claude mode
 `claude mode haiku|auto|fixed`, `claude ask [en|de] TEXT` (the answer as text, nothing spoken), `listen hear [en|de] TEXT` (typed text answered
 exactly as if the robot had heard it: spoken, with the cards; for trying things out without talking).
 
+### The body camera: "What is this?" and "Scan"
+
+The body has a camera (a 2 MP camera on the body board, facing forward). It takes a picture only when you ask:
+
+- **What is this?** Hold something up and say "What is this?" (or "What do you see?", "Was ist das?", "Was siehst
+  du?"), or press **📷 What is this?** in the panel's menu or the body's menu (≡ Menu). Claude says what it sees.
+- **Scan:** hold up a page and say "Scan this" (or "Read this", "Scanne das", "Lies mir das vor"), or press
+  **📷 Scan**. Claude writes out the whole text on the **Workspace** page; the robot says "Let me see" and
+  then reads only a short summary.
+- On the **Workspace** page, **📷 Take a picture** adds a picture from the body camera to the message you are
+  writing; ask anything about it.
+
+**Aiming:** before each of these photos the body shows what the camera sees, live, in the card beside the figure,
+with a countdown 3, 2, 1, so you can hold the thing where the camera sees it. A tap on that picture takes the photo
+at once. The photo then stays on the body for a few seconds.
+
+**Settings** (the panel's **Camera** card): *Photo resolution* 1280 × 720 (the default) or 1920 × 1080 (sharper text
+for *Scan*, but about twice the cost per photo at Claude); *Countdown before a photo* off or 1–5 seconds (default 3;
+"off" takes the photo at once, without the live picture). Console: `camera size 1920x1080`, `camera countdown 2`.
+With 1920 × 1080 the live picture moves more data; the live view in the browser may be a little slower.
+
+**Live view in the browser:** the **Camera** card on the panel's *Robot* page shows the body camera live (*▶ Live
+view*, about 8 pictures a second; it stops when you press it again, close the page, after 5 minutes, or with
+privacy on). *📷 Take photo* shows a photo there; *What is this?* and *Scan* work as above. The picture comes
+straight from the body, so the browser must be on the same network as the robot.
+
+The pictures go to Claude (Anthropic) only at these moments, and are kept with the answer in the archive on the Pi.
+With privacy on (the red key) the camera takes no pictures, and a camera symbol shows on the body's status bar
+whenever it takes one. The lens has a fixed focus: hold things at least 30–40 cm away. Console: `camera what|scan
+[en|de]`, `camera snap` (a picture into `state/recordings/`).
+
 ### The workspace: write to the robot, with text, pictures and documents
 
 The **Workspace** page shows the robot's current conversation with Claude as it happens: what you said by

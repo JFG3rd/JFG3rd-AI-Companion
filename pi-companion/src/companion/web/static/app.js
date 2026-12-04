@@ -111,6 +111,100 @@ function setupQuick() {
   };
 }
 
+// The body camera's buttons: the menu's, the workspace's (2026-12-04).
+let camLiveOn = false;
+let camStreamUrl = null;
+
+function camLiveStop() {
+  camLiveOn = false;
+  const v = $("camView");
+  v.removeAttribute("src");  // closes the stream: the body sees the client go
+  v.hidden = true;
+  $("camLive").textContent = "▶ Live view";
+}
+
+function showCamera(cam, privacy) {
+  const ok = !!(cam && cam.available) && !privacy;
+  const why = !cam || !cam.available ? "No camera on the body (or the body is offline)" : "Privacy is on: the camera is off";
+  $("camState").textContent = !cam || !cam.available ? "no camera" : privacy ? "privacy on: off"
+    : `${cam.sensor} · ${cam.pictures} photo${cam.pictures === 1 ? "" : "s"} this run`;
+  if (!ok && camLiveOn) camLiveStop();
+  camStreamUrl = cam && cam.stream_url;
+  const sel = $("camSize");
+  const sizes = (cam && cam.sizes) || [];
+  if (sel.dataset.key !== sizes.join(",")) {
+    sel.dataset.key = sizes.join(",");
+    sel.replaceChildren(...sizes.map((s) => Object.assign(document.createElement("option"), { value: s, textContent: s.replace("x", " × ") })));
+  }
+  if (document.activeElement !== sel && cam && cam.size) sel.value = cam.size;
+  sel.disabled = !sizes.length;
+  const cd = $("camCountdown");
+  if (document.activeElement !== cd && cam) cd.value = String(cam.countdown ?? 3);
+  for (const id of ["qWhat", "qScan", "chatCamera", "camLive", "camSnap", "camWhat", "camScan"]) {
+    const b = $(id);
+    if (!b) continue;
+    b.disabled = !ok || b.dataset.busy === "1";
+    if (!ok) b.title = why;
+  }
+}
+
+function setupCamera() {
+  const look = (id, what) => {
+    const b = $(id);
+    b.onclick = () => {
+      b.dataset.busy = "1"; b.disabled = true;
+      ask(`camera ${what}`, (r) => { b.dataset.busy = ""; logLine(`camera ${what}`, r.text, r.ok); });
+    };
+  };
+  look("qWhat", "what");
+  look("qScan", "scan");
+  look("camWhat", "what");
+  look("camScan", "scan");
+  $("camSnap").onclick = () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const b = $("camSnap");
+    b.dataset.busy = "1"; b.disabled = true;
+    $("camState").textContent = "aim at the body's screen: 3, 2, 1…";
+    const id = nextId++;
+    pending.set(id, (r) => {
+      b.dataset.busy = "";
+      if (!r.ok || !r.data) { $("camState").textContent = r.text; return; }
+      if (camLiveOn) camLiveStop();
+      const v = $("camView");
+      v.src = r.data;
+      v.hidden = false;
+    });
+    ws.send(JSON.stringify({ type: "camera_snap", id }));
+  };
+  $("camLive").onclick = () => {
+    if (camLiveOn) { camLiveStop(); return; }
+    if (!camStreamUrl) return;
+    camLiveOn = true;
+    const v = $("camView");
+    v.onerror = () => { if (camLiveOn) { camLiveStop(); $("camState").textContent = "live view ended (privacy, or two viewers already)"; } };
+    v.src = `${camStreamUrl}?t=${Date.now()}`;
+    v.hidden = false;
+    $("camLive").textContent = "■ Stop live view";
+  };
+  window.addEventListener("pagehide", camLiveStop);
+  $("camSize").onchange = (e) => { send(`camera size ${e.target.value}`); e.target.blur(); };
+  $("camCountdown").onchange = (e) => { send(`camera countdown ${e.target.value}`); e.target.blur(); };
+  $("chatCamera").onclick = () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (chat.pics.length >= MAX_PICS) { $("chatState").textContent = `at most ${MAX_PICS} pictures per message`; return; }
+    const b = $("chatCamera");
+    b.dataset.busy = "1"; b.disabled = true;
+    $("chatState").textContent = "taking a picture…";
+    const id = nextId++;
+    pending.set(id, (r) => {
+      b.dataset.busy = "";
+      if (r.ok && r.data) { chat.pics.push(r.data); showPics(); $("chatState").textContent = ""; }
+      else $("chatState").textContent = r.text;
+    });
+    ws.send(JSON.stringify({ type: "camera_snap", id }));
+  };
+}
+
 function showState(s) {
   const h = s.head, b = s.body;
   pill("pillHead", s.connected.head ? `head ${h.rtt_ms ?? "–"} ms` : "head offline", s.connected.head ? "ok" : "bad");
@@ -118,6 +212,7 @@ function showState(s) {
 
   showPages(s.pages || {});
   showQuick(s.connected.body, b);
+  showCamera(s.camera, !!b.privacy);
   const idle = h.idle && h.idle !== "awake" ? ` · ${h.idle}` : "";
   $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}${idle}` : "";
   const pose = h.pose || {};
@@ -1497,6 +1592,7 @@ setupTracking();
 setupVoice();
 setupClaude();
 setupQuick();
+setupCamera();
 setupProfile();
 setupCosts();
 setupArchive();

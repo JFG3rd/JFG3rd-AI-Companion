@@ -570,8 +570,18 @@ The body refuses `on: false` (`only_on`): only its red key switches privacy off.
 A button on a prompt card was tapped: `card_id` is the prompt's `id`, `action` the button's id. Not acked;
 the Pi answers with its next card. The body's own full-screen menu (≡ Menu, or a long press on the status bar)
 uses it for its calibration buttons, with `card_id: "body-menu"`: `action: "radar_cal_start_100"` starts the
-radar calibration with the line 100 cm away (`radar_cal_start` alone = the Pi's default, 1 m). Everything else
+radar calibration with the line 100 cm away (`radar_cal_start` alone = the Pi's default, 1 m); `small_talk_on` /
+`small_talk_off`; and (since 2026-12-04) `camera_what` / `camera_scan`, the body camera's buttons. Everything else
 in the menu (volume, mute, privacy, brightness, Close) stays on the body.
+
+**The body camera over HTTP** (not this link): `GET http://<body>/api/camera.jpg` takes a picture (~1 s) and
+returns it as a 1280×720 JPEG; `?aim=N` (0–5) shows the viewfinder on the body for N seconds first (a tap there
+takes it at once). 403 while privacy is on, 503 without a camera or while it is busy. `GET /api/camera.mjpg` is the
+live view: `multipart/x-mixed-replace` JPEGs (640×360, ~8 a second), at most two viewers, 5 minutes, ending with
+privacy. `GET /api/camera/size?set=1920x1080` sets the photo resolution (one of `camera_sizes`; saved on the body, applied when
+the camera next starts). The body's `/api/status` says `camera` (the sensor, or `none`), `captures`, `camera_mode`
+(`idle`/`aim`/`photo`/`live`), `live_clients`, `camera_sizes` and `camera_size`. The Pi fetches a picture only on an explicit
+request (voice, a button).
 
 ```json
 {"v":1,"type":"card_action","seq":41,"t_ms":52000,"card_id":"radar-cal","action":"go"}

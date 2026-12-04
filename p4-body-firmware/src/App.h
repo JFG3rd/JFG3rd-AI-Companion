@@ -26,6 +26,7 @@
 #include "BodyLayout.h"
 #include "BodyModel.h"
 #include "AudioLink.h"
+#include "Camera.h"
 #include "BodyView.h"
 #include "CardModel.h"
 #include "CaptionView.h"
@@ -129,11 +130,20 @@ private:
     static void webGetSettings(body_settings_t* out);
     static void webSettingsChanged(const body_settings_t* s);
     static void webOtaProgress(int state, size_t got, size_t total);
+    static int webCameraTake(int aim_s, const uint8_t** jpeg, size_t* len);
+    static void webCameraDone();
+    static int webLiveBegin();
+    static void webLiveEnd();
+    static int webCameraSize(int w, int h);
+    static int webLiveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms);
     void postInput(const InputEvent& ev);
 
     // Devices and subsystems
     PiLink _link;
     uint32_t _mute_requests_seen = 0;  // AudioLink::muteRequests() last applied
+    Camera _camera;     // the body camera: photos, the viewfinder, the browser's live view
+    bool _viewfinder_on  = false;  // the viewfinder fills the card beside the body
+    int _countdown_shown = -1;
     AudioLink _audio;   // the voice: speech from the Pi to the speaker, the mic to the Pi
     RadarBridge _radar;
     body::BodyModel _model;

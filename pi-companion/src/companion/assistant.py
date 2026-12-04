@@ -28,6 +28,7 @@ from companion.audio.listening import ListenService
 from companion.audio.stt import WhisperStt
 from companion.audio.tts import PiperTts
 from companion.audio.voices import VoiceSettings
+from companion.camera import BodyCamera
 from companion.captions import Captions
 from companion.cards.show import CardShow
 from companion.cards.store import CardStore
@@ -135,10 +136,21 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     claude.log = conversation
     runner.workspace = conversation
 
+    camera = BodyCamera(server, cfg.resolve("state/camera.json"))  # what is this? / scan (2026-12-04)
+    listen.camera = camera
+    runner.camera = camera
+    looking: set[asyncio.Task[str]] = set()
+
     def on_card_action(card_id: str, action: str) -> None:
-        """Prompts and the menu on the body's touchscreen: the radar calibration, small talk."""
+        """Prompts and the menu on the body's touchscreen: the radar calibration, small talk, the camera."""
         if card_id == "body-menu" and action in ("small_talk_on", "small_talk_off"):
             log.info("%s (body menu)", claude.set_small_talk(action == "small_talk_on"))
+            return
+        if card_id == "body-menu" and action in ("camera_what", "camera_scan"):
+            log.info("camera: %s (body menu)", action)
+            task = asyncio.get_running_loop().create_task(listen.look(action.removeprefix("camera_")))
+            looking.add(task)
+            task.add_done_callback(looking.discard)
             return
         radar_cal.on_card_action(card_id, action)
 
@@ -176,6 +188,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         tidy=tidy_note,
         dismiss_card=cards.dismiss,
         show_clock=cards.clock,
+        look=listen.look,
     )
     radar_cal.ask = listen.ask_for_commands  # the calibration listens for start / save / again / cancel
     server.on_button = listen.on_button
@@ -184,6 +197,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
+    camera_task = asyncio.create_task(_watch_camera(camera))  # whether the body has a camera
     panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
     if panel:
         await panel.start()
@@ -196,6 +210,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         status_task.cancel()
         clock_task.cancel()
         purge_task.cancel()
+        camera_task.cancel()
         archive.close()
         if cli_task:
             cli_task.cancel()
@@ -205,6 +220,14 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
             await panel.stop()
         await server.stop()
         latency.close()
+
+
+async def _watch_camera(camera: BodyCamera) -> None:
+    """Whether the body has a camera (its /api/status), for the panel's buttons."""
+    while True:
+        with contextlib.suppress(Exception):
+            await camera.refresh()
+        await asyncio.sleep(10)
 
 
 def main(argv: list[str] | None = None) -> int:

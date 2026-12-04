@@ -25,10 +25,17 @@ dependencies:
   espressif/esp_hosted:
     version: "2.12.9"
 
-  ## ES8311 audio codec (components/audio_io: mic and speaker), the driver
-  ## SpectraLab-P4 verified on this board.
-  espressif/es8311:
-    version: "^1"
+  ## ES8311: vendored in components/es8311 (the shared i2c_master bus, 2026-12-04).
+
+  ## The body camera (src/Camera, 2026-12-04): the versions SpectraLab-P4 runs on the P4X.
+  ## esp_video 2.2.0 fixed STREAMON on P4 rev 3 (AWB subwindow); stay at 2.3.x until a newer
+  ## one is tried on the unit. esp_ipa is pinned with it (see tools/generate_esp_ipa_config.py).
+  espressif/esp_video:
+    version: "2.3.0"
+  espressif/esp_cam_sensor:
+    version: "2.3.0"
+  espressif/esp_ipa:
+    version: "2.2.0~1"
 
   ## Pi link (PiLink.cpp).
   espressif/esp_websocket_client:

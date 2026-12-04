@@ -24,7 +24,8 @@ struct StatusInfo {
     char clock[8]        = "";    // "14:05" when the time is known
     int32_t rssi         = 0;     // Wi-Fi signal, dBm (0 = not known)
     bool wifi_up         = false;  // the network is up (Wi-Fi or Ethernet)
-    bool ethernet        = false;  // ... on the cable: the Ethernet symbol instead of the Wi-Fi one
+    bool ethernet        = false;
+    bool camera          = false;  // a picture is being taken: the camera symbol, first  // ... on the cable: the Ethernet symbol instead of the Wi-Fi one
     uint8_t cost_level   = 0;     // 0 ok (plain), 1 near (amber), 2 over (red)
 };
 

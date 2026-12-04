@@ -91,4 +91,7 @@ constexpr uint16_t DEFAULT_ROTATION    = 0;     // 0 = native 1024x600 landscape
 constexpr uint8_t DEFAULT_BRIGHTNESS   = 80;    // percent
 constexpr bool DEFAULT_SHOW_STATUS     = true;
 
+// The body camera's photo, shown in the card beside the body after each picture.
+constexpr uint32_t CAMERA_PHOTO_S = 12;
+
 }  // namespace config

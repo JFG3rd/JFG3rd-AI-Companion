@@ -39,8 +39,8 @@
         <button id="qPrivacy" title="Privacy on: the robot stops listening. Only the red key on the body switches it off again." disabled>Privacy</button>
       </div>
       <div class="quick-row">
-        <button id="qWhat" title="Comes with the body camera (next, after interrupting by voice): a picture, and Claude says what it sees" disabled>What is this?</button>
-        <button id="qScan" title="Comes with the body camera: reads a document you hold up to it" disabled>Scan</button>
+        <button id="qWhat" title="The body camera takes a picture of what you hold up; Claude says what it sees" disabled>📷 What is this?</button>
+        <button id="qScan" title="The body camera reads a document you hold up: the text on the Workspace page, a short summary spoken" disabled>📷 Scan</button>
       </div>
     </div>
     <div class="theme" id="themeSwitch" role="group" aria-label="Colours">
@@ -178,6 +178,7 @@
     </div>
     <div class="row inline-inputs">
       <button id="chatAddPic" title="Pictures (up to four) and documents (PDF, Word .docx, text; up to three)">📎 Add</button>
+      <button id="chatCamera" title="A picture from the body camera, added to this message" disabled>📷 Take a picture</button>
       <input type="file" id="chatFile" accept="image/*,.pdf,.docx,.txt,.md,.csv,application/pdf" multiple hidden>
       <label><input type="checkbox" id="chatSpeak" checked> The robot says the answer</label>
       <label for="chatLang">Language</label>
@@ -213,6 +214,27 @@
   </section>
     </div>
     <div class="page" data-page="robot" data-title="Robot">
+  <section class="card" id="camera">
+    <h2>Camera <small id="camState">the body camera</small></h2>
+    <div class="buttons">
+      <button id="camLive" title="A live picture from the body camera, straight from the body (~8 frames a second); stops when you close this page, after 5 minutes, or with privacy on">▶ Live view</button>
+      <button id="camSnap" title="A photo after 3 s of the viewfinder on the body, shown here">📷 Take photo</button>
+      <button id="camWhat" title="A photo after 3 s of the viewfinder on the body; Claude says what it sees">What is this?</button>
+      <button id="camScan" title="A photo after 3 s of the viewfinder; the text on the Workspace page, a summary spoken">Scan</button>
+    </div>
+    <div class="row inline-inputs">
+      <label for="camSize">Photo resolution</label>
+      <select id="camSize" title="1920x1080: sharper text for Scan, about twice the Claude tokens per photo"></select>
+      <label for="camCountdown">Countdown before a photo</label>
+      <select id="camCountdown" title="The live picture on the body this long before What is this? and Scan (a tap takes it at once)">
+        <option value="0">off</option><option value="1">1 s</option><option value="2">2 s</option>
+        <option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option>
+      </select>
+    </div>
+    <img id="camView" class="cam-view" alt="the body camera" hidden>
+    <p class="hint">Live view and photos come only when you ask, never all the time. With privacy on (the red key)
+      the camera is off. While it runs, a camera symbol shows on the body's status bar.</p>
+  </section>
   <section class="card" id="looks">
     <h2>Looks <small>face and body together, one click</small></h2>
     <div class="buttons" id="lookButtons"></div>

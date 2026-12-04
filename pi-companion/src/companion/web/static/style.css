@@ -44,6 +44,8 @@ h2 small, label small, .hint { color: var(--muted); font-weight: normal; }
 .menu a[aria-current="page"] { background: var(--accent); color: #fff; }
 .mi { width: 1.4em; text-align: center; }
 .sidebar nav.pages { flex-direction: column; gap: 4px; }
+.cam-view { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; margin-top: 8px;
+  border-radius: 8px; background: #000; object-fit: contain; }
 .quick { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding: 8px 0 2px;
   border-top: 1px solid var(--grid); font-size: 0.85rem; }
 .quick input[type="range"] { width: 100%; }

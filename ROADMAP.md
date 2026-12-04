@@ -12,7 +12,9 @@ weather card and a clock card drawn by the Pi and fetched by the body, closed by
 time and the date as a voice command. Since 2026-12-03 the robot speaks each sentence as soon as Claude has written it (slice B). The archive (T4) and the workspace page (T5) since 2026-12-03.
 Slice C (feelings and nods from Claude's answers) and umlauts on the body since 2026-12-04; slice D (the
 follow-up window: it listens 6 s after an answer) since 2026-12-04.
-**Next: F (barge-in by voice), then E; the radar later.**
+Slice F (interrupting by voice; the echo cancelled on the body) and the body camera (*What is this?*, *Scan*)
+since 2026-12-04.
+**Next: E (speaking behaviour); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -85,8 +87,8 @@ follow-up window: it listens 6 s after an answer) since 2026-12-04.
    - **E. Speaking behaviour** (M5): small head movements at sentence boundaries, looking at the person (radar)
      while speaking, blinks paced to the phrases, no constant bobbing. Lip-sync stays level 1 (loudness);
      level 2 (visemes) only if Piper's phoneme timing turns out cheap.
-   - **F. Barge-in by voice** (M5): echo cancellation on the Pi (speexdsp), using the audio the Pi sent to the
-     body and its play times as the reference, so "stop" or talking over it interrupts. Option for later
+   - **F. Barge-in by voice** (M5; done 2026-12-04, works on the unit): echo cancellation **on the body** (speexdsp), with the
+     codec's own DAC loopback as a sample-aligned reference (not the Pi's play times), so "stop" or talking over it interrupts. Option for later
      (user): a USB microphone on the Pi as an alternative input, so the mic need not be streamed from the body.
    Order A → T1 → T2 → T3 → B → T4 → T5 → C → D → F → E (B moved up, since tools make answers a little
    slower); each slice ends with a check on the unit. Done 2026-12-02: A, T1, T2, costs, T3 (with the clock
@@ -306,24 +308,19 @@ in the base with a wide view of the room and sits on the P4 (ISP, hardware JPEG/
 detection on the device): the camera for pictures. The **head camera** (CoreS3 GC0308, 0.3 MP) is in the face
 and moves with the head: low resolution, but it sees where the robot looks, for eye contact.
 
-**Body camera (P4, 2 MP MIPI-CSI; the EV board kit's, likely SC2336, to confirm):**
-- Bring-up **from SpectraLab-P4's `components/qr_scan`** (user, 2026-12-04: the camera already works there,
-  on the P4X too): esp_video 2.3.x (2.2.0 fixed streaming on P4 rev 3) with esp_cam_sensor, both sensors
-  auto-detected (SC2336 1280×720 or OV5647 800×800); the V4L2 open / format / mmap / stream code; the ISP
-  device kept up for the whole boot; `tools/generate_esp_ipa_config.py` (sc2336 tuning per silicon revision)
-  and the `CMakeLists.txt` strip of esp_ipa's dummy tuning table (else STREAMON fails; check
-  `firmware.map`); the I2C pad reclaim; the preview downscale from its Wi-Fi screen. Not the quirc QR part.
-- **Three limits found there, to solve first** (they decide what the body camera can do):
-  1. The camera's SCCB takes GPIO 7/8, the pads of the board I2C that serves **touch and the ES8311 codec**
-     (legacy driver, BSP 3.0.1): while it runs, touch and volume changes are dead. Short captures with the
-     reclaim are fine; continuous face detection needs one shared bus (the board I2C moved to the
-     `i2c_master` driver and handed to esp_video, `init_sccb = false`).
-  2. esp_video 2.3.0 can start the camera **only once per boot** (`/dev/video0` stays registered): so the
-     camera stays open, or a newer esp_video fixes it (check first).
-  3. `VIDIOC_DQBUF` cannot be interrupted, and the capture task must stay below LVGL's priority (4).
-- **Pictures on request:** "what do you see?", "look at this", "lies mir das vor" by voice, and *Take a
-  picture* in the workspace: a JPEG to the Pi and to Claude as a picture in the same conversation (the T5
-  `Attachment` path), kept in the archive with the answer; shown on the body and the panel.
+**Body camera (P4, 2 MP MIPI-CSI: an SC2336, 1280×720)**, pictures on request **done 2026-12-04** (pulled forward):
+- Built from SpectraLab-P4's `qr_scan` (esp_video 2.3.0, the IPA tuning script and the esp_ipa strip), with its three
+  limits solved: the board's I2C is one shared `i2c_master` bus (`components/board_i2c`; the GT911 via
+  `esp_lcd_new_panel_io_i2c_v2`, a vendored es8311 on it, esp_video with `init_sccb = false`), so touch and audio
+  keep working; the camera opens once at start and only streams for a picture (buffers queued again after
+  `STREAMOFF`, or the second picture waited forever); a task below LVGL's priority. 10 of 10 pictures in a row,
+  ~0.9 s each (0.7 s for the auto exposure), hardware JPEG ~90 KB.
+- [x] **Pictures on request** (2026-12-04): *What is this?* (Claude says what it sees) and *Scan* (the text on the
+  Workspace page, a short summary spoken), by voice, from the panel's menu, the body's menu and *Take a picture*
+  on the Workspace page; through the T5 path, kept in the archive with the answer; the photo shown on the body.
+- [x] **Viewfinder and live view** (2026-12-04): a live picture beside the body with a 3-2-1 countdown before each
+  photo (a tap takes it at once); the panel's *Camera* card with an MJPEG live view straight from the body.
+- [ ] Maybe: 1920×1080 photos for small print (the sensor's other mode; twice the tokens); faces found on the P4.
 - A live view on the panel / device console (LAN only) for aiming and setup.
 - **Presence and faces on the P4** (ESP-DL face detection): direction and size of faces to the Pi; confirms
   that a radar target is a person (the still-sitter "ghost" of LD2450 firmware 2.14), wakes the robot when

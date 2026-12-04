@@ -78,10 +78,19 @@ python3 tools/list_p4_ports.py                                # which USB port i
 9. **Growing `body_settings_t`** changes the NVS blob size: the device boots on defaults once. Expected.
 10. **The bootloader must stay below 0x6000 bytes** (partition table at 0x8000); WARN log level keeps it
     small.
-11. **Camera SCCB shares the board I2C pads (GPIO 7/8)**: starting the camera kills touch *and* the ES8311
-    codec's control (volume) until the pads are reclaimed (`i2c_param_config()` after the deinit); esp_video
-    2.3.0 starts the camera only once per boot; `VIDIOC_DQBUF` cannot be interrupted. All solved or worked
-    around in SpectraLab-P4's `qr_scan`: start from it (M9, see `components/README.md`).
+11. **One I2C bus for touch, codec and camera** (GPIO 8/7): `components/board_i2c` owns it (`i2c_master`).
+    Never call `bsp_i2c_init()` (the BSP's legacy driver on the same pads would take them from the camera
+    and the codec). The GT911 uses `esp_lcd_new_panel_io_i2c_v2`, the vendored `components/es8311` its
+    device, esp_video `init_sccb = false`. The camera (`src/Camera`) opens once and streams only per
+    picture: after `STREAMOFF` queue the buffers again, or the next `DQBUF` waits forever (and a stream
+    left running crashed the body during an OTA upload). The camera task has modes on one stream (photo, `aim` =
+    the viewfinder, `live` = MJPEG clients); the viewfinder and the live view are scaled by the PPA (output
+    buffers in PSRAM, 128-byte aligned and sized); the MJPEG route is an async httpd request with its own
+    task (a blocking handler would hold the one httpd task). The resolution modes come from the sensor's own
+    detect function on a second SCCB handle, called **before** `esp_video_init` (afterwards its ID reads
+    back wrong); a mode change happens only with the stream stopped (`REQBUFS 0`, `VIDIOC_S_SENSOR_FMT`,
+    new buffers). New sensor modes need their `CONFIG_CAMERA_*` key in both env sdkconfigs. After a build, `grep esp_ipa_pipeline_get_config
+    .pio/build/<env>/firmware.map` must come from `libespressif__esp_ipa.a(esp_video_ipa_config.c.obj)`.
 12. **Keycap handlers** run in the button component's timer task: post to the app queue only, never
     block, never touch LVGL, or the 2 s restart hold stops working.
 13. **Panel has no hardware `swap_xy`**: portrait is LVGL software rotation (`sw_rotate`); LVGL rotates

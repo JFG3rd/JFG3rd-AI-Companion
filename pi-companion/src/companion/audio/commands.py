@@ -72,6 +72,13 @@ PHRASES: dict[str, tuple[str, ...]] = {
              "wieviel uhr ist es", "uhrzeit", "uhr", "welcher tag ist heute", "was ist heute für ein tag",
              "welches datum haben wir", "datum", "welches datum ist heute"),
     "help": ("what can you do", "help", "commands", "voice commands", "was kannst du", "hilfe", "befehle"),
+    # The body camera (2026-12-04): a picture to Claude, only when asked like this.
+    "camera_what": ("what is this", "what's this", "whats this", "what is that", "what do you see",
+                    "what can you see", "look at this", "what am i holding", "was ist das", "was siehst du",
+                    "schau dir das an", "schau mal", "was halte ich"),
+    "camera_scan": ("scan this", "scan", "scan the document", "scan this document", "read this",
+                    "read this to me", "scanne das", "scanne", "scanne das dokument", "lies das",
+                    "lies mir das vor"),
 }  # fmt: skip
 
 CALIBRATION = {"cal_go": "go", "cal_save": "save", "cal_retry": "retry", "cal_cancel": "cancel"}
@@ -151,6 +158,7 @@ class CommandContext:
     # (note as heard, lang) -> (tidied note, what to say) or None: Claude fixes misheard words
     # (only in the claude reply mode: otherwise nothing leaves the Pi).
     tidy: Callable[[str, str], Awaitable[tuple[str, str] | None]] | None = None
+    look: Callable[[str, str], Awaitable[str]] | None = None  # the body camera: ("what"|"scan", lang)
 
 
 SPOKEN = {
@@ -213,6 +221,11 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
             if ctx.stop_speaking:
                 await ctx.stop_speaking()
             return ""  # silence is the answer
+        case "camera_what" | "camera_scan":
+            if ctx.look is None:
+                return None  # no camera: ordinary talk
+            await ctx.look("what" if m.intent == "camera_what" else "scan", lang)
+            return ""  # it says the answer itself
         case "privacy":
             if ctx.privacy_on is None:
                 return None

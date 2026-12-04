@@ -15,6 +15,7 @@
  * The fix: init hardware manually, re-register on_color_trans_done with our
  * own IRAM_ATTR wrapper that calls lv_disp_flush_ready(). */
 
+#include "board_i2c.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -62,13 +63,13 @@ static IRAM_ATTR bool on_color_trans_done_cb(esp_lcd_panel_handle_t panel,
 
 /* Probe for a GT911 at a specific I2C address; on success return the touch
  * handle, otherwise free the IO handle and return NULL so the caller can try
- * the alternate address. The BSP builds the IO config by hand (scl_speed_hz
- * must be 0 for the legacy i2c_lcd driver the BSP forces). */
+ * the alternate address. On the board's shared i2c_master bus (board_i2c),
+ * which the codec and the camera use too. */
 static esp_lcd_touch_handle_t gt911_try_addr(lv_display_t *disp, uint16_t addr)
 {
     (void)disp;
     const esp_lcd_panel_io_i2c_config_t tp_io_cfg = {
-        .scl_speed_hz        = 0,
+        .scl_speed_hz        = 400000,
         .dev_addr            = addr,
         .control_phase_bytes = 1,
         .dc_bit_offset       = 0,
@@ -76,7 +77,8 @@ static esp_lcd_touch_handle_t gt911_try_addr(lv_display_t *disp, uint16_t addr)
         .flags               = { .disable_control_phase = 1 },
     };
     esp_lcd_panel_io_handle_t tp_io = NULL;
-    if (esp_lcd_new_panel_io_i2c_v1(BSP_I2C_NUM, &tp_io_cfg, &tp_io) != ESP_OK)
+    i2c_master_bus_handle_t bus = board_i2c_bus();
+    if (!bus || esp_lcd_new_panel_io_i2c_v2(bus, &tp_io_cfg, &tp_io) != ESP_OK)
         return NULL;
 
     const esp_lcd_touch_config_t tp_cfg = {
@@ -262,15 +264,10 @@ esp_err_t display_hw_init(lv_display_t **disp_out, int rotation_deg)
     /* Step 9: Touch (GT911) → LVGL input device. Non-fatal if it fails —
      * the display is still usable read-only, just without touch nav.
      *
-     * Not using bsp_touch_new(): it hardcodes ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG(),
-     * whose scl_speed_hz=100000 default is rejected by the legacy I2C LCD-IO
-     * path the BSP forces (esp_lcd_new_panel_io_i2c_v1 requires scl_speed_hz
-     * == 0 — "scl_speed_hz is not need to set in legacy i2c_lcd driver").
-     * Build the same IO config by hand with scl_speed_hz cleared instead. */
-    esp_err_t touch_err = bsp_i2c_init();
-    if (touch_err != ESP_OK && touch_err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGW(TAG, "touch: bsp_i2c_init failed: %s; touch input disabled",
-                 esp_err_to_name(touch_err));
+     * Not using bsp_touch_new(): it brings up the BSP's legacy I2C bus. The GT911
+     * is on the board's shared i2c_master bus (board_i2c) instead. */
+    if (board_i2c_bus() == NULL) {
+        ESP_LOGW(TAG, "touch: no I2C bus; touch input disabled");
     } else {
         /* GT911 latches its I2C address from the INT pin level at reset. On
          * this board INT is not connected (BSP_LCD_TOUCH_INT == GPIO_NUM_NC),

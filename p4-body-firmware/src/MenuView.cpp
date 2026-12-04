@@ -146,7 +146,7 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     const int32_t right_x = landscape ? m + left_w + m : m;
     const int32_t right_y = landscape ? top : top + left_h + m;
     const int32_t right_w = w - right_x - m;
-    const int32_t plot_h  = landscape ? 190 : 260;
+    const int32_t plot_h  = landscape ? 150 : 260;  // 150: room for the camera row
     _plot.create(_root, right_x, right_y, right_w, plot_h, plot_range_mm);
 
     lv_obj_t* controls = plain(_root);
@@ -190,6 +190,13 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     row(cal, 12);
     _cal_near = button(cal, "Calibrate radar at 70 cm", (right_w - 12) / 2, 52);  // where the user sits
     _cal_far  = button(cal, "at 1 m", (right_w - 12) / 2, 52);
+
+    // The body camera (2026-12-04): the Pi takes the picture and Claude answers.
+    lv_obj_t* cam = plain(controls);
+    lv_obj_set_size(cam, LV_PCT(100), 56);
+    row(cam, 12);
+    _cam_what = button(cam, BODY_SYMBOL_CAMERA " What is this?", (right_w - 12) / 2, 52);
+    _cam_scan = button(cam, BODY_SYMBOL_CAMERA " Scan", (right_w - 12) / 2, 52);
 
     lv_obj_set_hidden(_root, true);
 }
@@ -312,6 +319,8 @@ void MenuView::update(const MenuInfo& m)
         lv_obj_set_state(_privacy, LV_STATE_CHECKED, m.privacy);
     }
     lv_obj_set_state(_cal_near, LV_STATE_DISABLED, !m.session);
+    lv_obj_set_state(_cam_what, LV_STATE_DISABLED, !m.camera);
+    lv_obj_set_state(_cam_scan, LV_STATE_DISABLED, !m.camera);
     lv_obj_set_state(_cal_far, LV_STATE_DISABLED, !m.session);
     _plot.setTargets(m.frame, m.radar_live);
 }
@@ -346,6 +355,10 @@ void MenuView::onEvent(lv_event_t* e)
         c.small_talk = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_status_bar) {
         c.status_layout = static_cast<int>(lv_dropdown_get_selected(t));
+    } else if (t == self->_cam_what) {
+        c.camera = 1;
+    } else if (t == self->_cam_scan) {
+        c.camera = 2;
     } else if (t == self->_cal_near) {
         c.calibrate_cm = 70;
     } else if (t == self->_cal_far) {

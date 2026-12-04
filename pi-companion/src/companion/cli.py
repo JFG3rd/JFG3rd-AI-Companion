@@ -48,6 +48,9 @@ voice [list [en|de]]  the voices; voice use|try en|de NAME [SPEAKER], voice spea
                     voice reset en|de (pitch -25..25 %, speed 70..140 %; try = hear it without switching)
 volume PCT          the body's speaker volume 0..100 (saved on the body)
 mute on|off         the body's speaker mute (saved on the body)
+camera what|scan [en|de]  the body camera: Claude says what it sees / reads a document (text on the
+                    Workspace page, a summary spoken); camera snap: a picture into state/recordings/;
+                    camera size WxH (the photo resolution, e.g. 1920x1080), camera countdown off|1..5
 privacy on          privacy on: it stops listening (only the red key on the body switches it off)
 listen              hear one sentence from the body's microphone (until you pause) and show the text;
                     listen mode tap|wake|always (how it starts listening), listen status,
@@ -518,6 +521,22 @@ def parse_command(line: str) -> Command | None:
         if not 1 <= seconds[0] <= 30:
             raise CommandError("listen record: 1..30 seconds")
         return Command("listen", ("record", seconds[0]))
+    if name == "camera":
+        what = raw_args[0].lower() if raw_args else ""
+        if what == "size" and len(raw_args) == 2:
+            return Command("camera", ("size", raw_args[1].lower()))
+        if what == "countdown" and len(raw_args) == 2:
+            if raw_args[1].lower() in ("off", "0"):
+                return Command("camera", ("countdown", 0))
+            if raw_args[1].isdigit():
+                return Command("camera", ("countdown", int(raw_args[1])))
+            raise CommandError("camera countdown off|1..5")
+        lang = raw_args[1].lower() if len(raw_args) > 1 else None
+        if what not in ("what", "scan", "snap") or len(raw_args) > 2 or lang not in (None, "en", "de"):
+            raise CommandError(
+                "camera what|scan [en|de], camera snap, camera size WxH, camera countdown off|1..5"
+            )
+        return Command("camera", (what, lang))
     if name == "mute":
         if len(raw_args) != 1 or raw_args[0].lower() not in ("on", "off"):
             raise CommandError("mute on|off")
@@ -756,6 +775,7 @@ class CommandRunner:
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
         self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
+        self.camera: Any = None  # BodyCamera (camera.py): the body camera (2026-12-04)
         self._calm: asyncio.Task[None] | None = None  # back to neutral after an answer (slice C)
         self._moody = False  # an answer's tag set an emotion
         self._recorder: MicRecorder | None = None
@@ -900,6 +920,8 @@ class CommandRunner:
                         return f"speech-to-text model: {size}"
                     case _:
                         return await self._listen_once()
+            case "camera":
+                return await self._camera(str(cmd.args[0]), cmd.args[1])
             case "mute":
                 await self._audio_hub().set_muted(bool(cmd.args[0]))
                 return "the body's speaker is muted" if cmd.args[0] else "the body's speaker is on"
@@ -1438,6 +1460,28 @@ class CommandRunner:
         path = self._recordings_dir / time.strftime("trace-%Y%m%d-%H%M%S.csv")
         path.write_text("raw_dbfs,clean_dbfs,ref_dbfs\n" + "".join(f"{a},{b},{c}\n" for a, b, c in levels))
         return f"{describe_trace(levels)} -> {path}"
+
+    async def _camera(self, what: str, lang: Any) -> str:
+        if self.camera is None:
+            return "no camera"
+        if what == "size":
+            return await self.camera.set_size(str(lang))
+        if what == "countdown":
+            return self.camera.set_countdown(int(lang))
+        if what == "snap":
+            from companion.camera import CameraError
+
+            try:
+                pic = await self.camera.snapshot()
+            except CameraError as exc:
+                return f"no picture: {exc}"
+            self._recordings_dir.mkdir(parents=True, exist_ok=True)
+            path = self._recordings_dir / time.strftime("camera-%Y%m%d-%H%M%S.jpg")
+            path.write_bytes(pic.data)
+            return f"a picture ({len(pic.data) // 1024} KB) -> {path}"
+        if self.listen is None:
+            return "the listening service is not running"
+        return await self.listen.look(what, lang)
 
     async def _echo_test(self, lang: str) -> str:
         """Slice F, stage 0: a sentence on the speaker while the body sends its mic and its codec's echo

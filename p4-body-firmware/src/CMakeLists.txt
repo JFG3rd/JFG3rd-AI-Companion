@@ -17,6 +17,7 @@ idf_component_register(
         "RadarPlot.cpp"
         "CardFetcher.cpp"
         "BodyFonts.c"
+        "Camera.cpp"
     INCLUDE_DIRS
         "."
         "../include"
@@ -42,4 +43,7 @@ idf_component_register(
         web_server
         audio_io
         speexdsp
+        board_i2c
+        espressif__esp_video
+        esp_driver_jpeg
 )

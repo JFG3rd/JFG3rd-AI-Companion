@@ -1,5 +1,7 @@
 #include "PiLink.h"
 
+#include "net_mgr.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -116,7 +118,10 @@ void PiLink::taskLoop()
         if (now - _rssi_ms >= 5000) {
             _rssi_ms = now;
             wifi_ap_record_t ap = {};
-            _rssi.store(_net_up.load() && esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0);
+            // Not on Ethernet: the Wi-Fi stands by, and asking the C6 logs an RPC error every time.
+            _rssi.store(_net_up.load() && !net_mgr_on_ethernet() && esp_wifi_sta_get_ap_info(&ap) == ESP_OK
+                            ? ap.rssi
+                            : 0);
         }
         vTaskDelay(pdMS_TO_TICKS(_connected.load() ? 5 : 50));
     }

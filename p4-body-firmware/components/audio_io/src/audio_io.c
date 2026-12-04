@@ -4,7 +4,6 @@
 
 #include "bsp/esp32_p4_function_ev_board.h"
 #include "driver/gpio.h"
-#include "driver/i2c.h"
 #include "driver/i2s_std.h"
 #include "es8311.h"
 #include "esp_check.h"
@@ -32,9 +31,7 @@ static int s_reg44_boot = -1;  /* REG44 as the codec came up (restored when the 
 esp_err_t audio_io_init(uint32_t rate)
 {
     if (s_ready) return ESP_OK;
-    esp_err_t err = bsp_i2c_init();  /* the touch controller usually did it already */
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
-
+    /* The codec is on the board's shared i2c_master bus (components/board_i2c, via es8311_create). */
     /* The codec is the I2S slave: it runs on our MCLK/BCLK/LRCK. */
     s_codec = es8311_create(BSP_I2C_NUM, ES8311_I2C_ADDR);
     ESP_RETURN_ON_FALSE(s_codec, ESP_ERR_NO_MEM, TAG, "es8311_create failed");
@@ -131,17 +128,14 @@ esp_err_t audio_io_set_reference(bool on)
 {
     ESP_RETURN_ON_FALSE(s_codec, ESP_ERR_INVALID_STATE, TAG, "not initialized");
     if (s_reg44_boot < 0) {
-        uint8_t reg = ES8311_REG44, val = 0;
-        ESP_RETURN_ON_ERROR(i2c_master_write_read_device(BSP_I2C_NUM, ES8311_I2C_ADDR, &reg, 1, &val, 1,
-                                                         pdMS_TO_TICKS(50)),
-                            TAG, "REG44 read failed");
+        uint8_t val = 0;
+        ESP_RETURN_ON_ERROR(es8311_read_register(s_codec, ES8311_REG44, &val), TAG, "REG44 read failed");
         s_reg44_boot = val;
         ESP_LOGI(TAG, "REG44 at boot: 0x%02x", val);
     }
-    const uint8_t cmd[2] = {ES8311_REG44, on ? ES8311_REG44_REF : (uint8_t)s_reg44_boot};
-    ESP_RETURN_ON_ERROR(i2c_master_write_to_device(BSP_I2C_NUM, ES8311_I2C_ADDR, cmd, 2, pdMS_TO_TICKS(50)),
-                        TAG, "REG44 write failed");
-    ESP_LOGI(TAG, "echo reference %s (REG44 0x%02x)", on ? "on" : "off", cmd[1]);
+    const uint8_t v = on ? ES8311_REG44_REF : (uint8_t)s_reg44_boot;
+    ESP_RETURN_ON_ERROR(es8311_write_register(s_codec, ES8311_REG44, v), TAG, "REG44 write failed");
+    ESP_LOGI(TAG, "echo reference %s (REG44 0x%02x)", on ? "on" : "off", v);
     return ESP_OK;
 }
 

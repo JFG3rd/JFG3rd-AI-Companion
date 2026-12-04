@@ -150,8 +150,12 @@ void StatusOverlay::update(const StatusInfo& s)
     const bool fps     = lay == 0 || lay == 1;
 
     char text[128] = "";
+    if (s.camera) {
+        std::snprintf(text, sizeof(text), BODY_SYMBOL_CAMERA "   ");  // seen whenever it takes a picture
+    }
     if (lay == 3 && s.clock[0]) {
-        std::snprintf(text, sizeof(text), "%s   ", s.clock);
+        const size_t n0 = std::strlen(text);
+        std::snprintf(text + n0, sizeof(text) - n0, "%s   ", s.clock);
     }
     if (wifi) {
         const size_t n = std::strlen(text);

@@ -185,6 +185,9 @@ class WebPanel:
         if msg.get("type") in ("chat", "chat_stop"):
             await self._on_chat(conn, msg)
             return
+        if msg.get("type") == "camera_snap":  # the workspace page's "Take a picture"
+            await self._on_camera_snap(conn, req_id)
+            return
         if len(line.encode()) > MAX_COMMAND_BYTES:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": "command too long"})
             return
@@ -255,6 +258,23 @@ class WebPanel:
 
         self._chat_task = asyncio.create_task(ask())
 
+    async def _on_camera_snap(self, conn: ServerConnection, req_id: Any) -> None:
+        """A picture from the body camera for the message being written (the page attaches it)."""
+        from companion.camera import CameraError
+
+        camera = self._runner.camera
+        if camera is None:
+            await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": "no camera"})
+            return
+        try:
+            pic = await camera.snapshot(aim_s=camera.countdown)  # the viewfinder on the body first
+        except CameraError as exc:
+            await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": str(exc)})
+            return
+        log.info("panel: a camera picture for the workspace")
+        data = "data:image/jpeg;base64," + pic.block["source"]["data"]
+        await _send(conn, {"type": "result", "id": req_id, "ok": True, "text": "picture", "data": data})
+
     async def _push_state(self, conn: ServerConnection) -> None:
         while True:
             await _send(conn, {"type": "state", **self.state()})
@@ -290,6 +310,19 @@ class WebPanel:
             "costs": self._runner.costs.status() if self._runner.costs else None,
             "weather_keep_min": self._runner.weather.keep_min if self._runner.weather else None,
             "archive": self._runner.archive.status() if self._runner.archive else None,
+            "camera": (
+                {
+                    "available": cam.available,
+                    "sensor": cam.sensor,
+                    "pictures": cam.pictures,
+                    "stream_url": cam.stream_url(),
+                    "sizes": cam.sizes,
+                    "size": cam.size,
+                    "countdown": cam.countdown,
+                }
+                if (cam := self._runner.camera) is not None
+                else None
+            ),
             "captions": bool(self._runner.captions and self._runner.captions.on),
             "caption_style": self._runner.captions.style if self._runner.captions else None,
             "voice": self._voice(),

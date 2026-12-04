@@ -19,4 +19,5 @@ idf_component_register(
         esp_lvgl_port
         esp_lcd_ek79007
         esp_lcd_touch_gt911
+        board_i2c
 )

@@ -25,6 +25,8 @@
 #include "log_ring.h"
 #include "esp_ota_ops.h"
 #include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "web_server";
 
@@ -796,6 +798,101 @@ static esp_err_t log_get(httpd_req_t *req)
     return r;
 }
 
+/* GET /api/camera.jpg: a picture from the body camera, for the Pi (what is this? / scan). */
+static esp_err_t camera_get(httpd_req_t *req)
+{
+    if (!s_cb.camera_take) return ota_reply(req, "404 Not Found", "no camera");
+    const uint8_t *jpeg = NULL;
+    size_t len = 0;
+    int aim = 0;
+    char query[32], val[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "aim", val, sizeof(val)) == ESP_OK) {
+        aim = atoi(val);
+    }
+    const int code = s_cb.camera_take(aim, &jpeg, &len);
+    if (code == 403) return ota_reply(req, "403 Forbidden", "privacy is on");
+    if (code == 503) return ota_reply(req, "503 Service Unavailable", "no camera, or it is busy");
+    if (code != 200 || !jpeg) return ota_reply(req, "500 Internal Server Error", "the picture failed");
+    httpd_resp_set_type(req, "image/jpeg");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t r = httpd_resp_send(req, (const char *)jpeg, (ssize_t)len);
+    if (s_cb.camera_done) s_cb.camera_done();
+    return r;
+}
+
+/* GET /api/camera/size?set=1920x1080: the photo resolution. */
+static esp_err_t camera_size_get(httpd_req_t *req)
+{
+    if (!s_cb.camera_size) return ota_reply(req, "404 Not Found", "no camera");
+    char query[32], val[16];
+    int w = 0, h = 0;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "set", val, sizeof(val)) != ESP_OK || sscanf(val, "%dx%d", &w, &h) != 2) {
+        return ota_reply(req, "400 Bad Request", "set=WIDTHxHEIGHT");
+    }
+    if (s_cb.camera_size(w, h) != 200) return ota_reply(req, "400 Bad Request", "the camera has no such size");
+    return ota_reply(req, "200 OK", "ok");
+}
+
+/* GET /api/camera.mjpg: the live view, served from its own task (an async request), so the
+ * console, the photo route and OTA keep working while someone watches. Ends when the client goes,
+ * after LIVE_MAX_US, or with privacy. */
+#define LIVE_FRAME_MAX  (256 * 1024)
+#define LIVE_MAX_US     (5LL * 60 * 1000000)
+
+static void live_task(void *arg)
+{
+    httpd_req_t *req = (httpd_req_t *)arg;
+    uint8_t *buf = heap_caps_malloc(LIVE_FRAME_MAX, MALLOC_CAP_SPIRAM);
+    const int64_t until = esp_timer_get_time() + LIVE_MAX_US;
+    uint32_t seq = 0;
+    if (buf) {
+        httpd_resp_set_type(req, "multipart/x-mixed-replace; boundary=frame");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+        while (esp_timer_get_time() < until) {
+            size_t len = 0;
+            const int r = s_cb.live_frame(buf, LIVE_FRAME_MAX, &len, &seq, 1000);
+            if (r < 0) break;
+            if (r == 0) continue;
+            char head[96];
+            const int n = snprintf(head, sizeof(head),
+                                   "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
+                                   (unsigned)len);
+            if (httpd_resp_send_chunk(req, head, n) != ESP_OK ||
+                httpd_resp_send_chunk(req, (const char *)buf, (ssize_t)len) != ESP_OK ||
+                httpd_resp_send_chunk(req, "\r\n", 2) != ESP_OK) {
+                break;  /* the client went */
+            }
+        }
+        httpd_resp_send_chunk(req, NULL, 0);
+        free(buf);
+    }
+    s_cb.live_end();
+    httpd_req_async_handler_complete(req);
+    vTaskDelete(NULL);
+}
+
+static esp_err_t live_get(httpd_req_t *req)
+{
+    if (!s_cb.live_begin) return ota_reply(req, "404 Not Found", "no camera");
+    const int code = s_cb.live_begin();
+    if (code == 403) return ota_reply(req, "403 Forbidden", "privacy is on");
+    if (code != 200) return ota_reply(req, "503 Service Unavailable", "no camera, or two viewers already");
+    httpd_req_t *copy = NULL;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) {
+        s_cb.live_end();
+        return ota_reply(req, "500 Internal Server Error", "no memory");
+    }
+    if (xTaskCreate(live_task, "live_view", 6144, copy, 2, NULL) != pdPASS) {
+        s_cb.live_end();
+        httpd_req_async_handler_complete(copy);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
 /* ── server ───────────────────────────────────────────────────── */
 
 esp_err_t web_server_start(const web_callbacks_t *callbacks)
@@ -805,7 +902,7 @@ esp_err_t web_server_start(const web_callbacks_t *callbacks)
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.max_open_sockets  = 7;
-    cfg.max_uri_handlers  = 24;   /* default 8 silently drops routes past #8 */
+    cfg.max_uri_handlers  = 30;   /* default 8 silently drops routes past #8 */
     cfg.stack_size        = 8192;
     cfg.lru_purge_enable  = true;
     /* Wildcard matching for the "/*" catch-all; it also ignores query
@@ -835,6 +932,9 @@ esp_err_t web_server_start(const web_callbacks_t *callbacks)
         { .uri = "/reboot",          .method = HTTP_POST, .handler = reboot_post },
         { .uri = "/api/ota",         .method = HTTP_POST, .handler = ota_post },
         { .uri = "/api/log",         .method = HTTP_GET,  .handler = log_get },
+        { .uri = "/api/camera.jpg",  .method = HTTP_GET,  .handler = camera_get },
+        { .uri = "/api/camera.mjpg", .method = HTTP_GET,  .handler = live_get },
+        { .uri = "/api/camera/size", .method = HTTP_GET,  .handler = camera_size_get },
         /* MUST stay last — see catch_all_get(). */
         { .uri = "/*",               .method = HTTP_GET,  .handler = catch_all_get },
     };

@@ -20,6 +20,7 @@ void body_fonts_init(void);
 
 /* Icons LVGL's LV_SYMBOL_* set lacks, in the body fonts (Font Awesome code points). */
 #define BODY_SYMBOL_ETHERNET "\xEF\x9E\x96" /* U+F796, beside LV_SYMBOL_WIFI on the status bar */
+#define BODY_SYMBOL_CAMERA "\xEF\x80\xB0"   /* U+F030, while the camera takes a picture */
 
 #ifdef __cplusplus
 }
