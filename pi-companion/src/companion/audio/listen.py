@@ -15,6 +15,7 @@ import math
 import time
 import wave
 from array import array
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
@@ -48,6 +49,9 @@ def levels_dbfs(pcm: bytes) -> tuple[float, float]:
     return db(peak), db(rms)
 
 
+RECENT_FRAMES = 200  # 4 s of 20 ms frames
+
+
 class MicRecorder:
     """Collects the body's microphone frames while recording."""
 
@@ -56,9 +60,13 @@ class MicRecorder:
         self._chunks: list[bytes] | None = None
         self._endpointer: Endpointer | None = None
         self.on_frame: Callable[[bytes], None] | None = None  # every frame (the wake phrase detector)
+        # The last few seconds of frames as they came, with their time: after a barge-in the body sends
+        # what was said before anyone listened (slice F).
+        self._recent: deque[tuple[float, bytes]] = deque(maxlen=RECENT_FRAMES)
         hub.on_mic = self._on_mic
 
     def _on_mic(self, payload: bytes) -> None:
+        self._recent.append((time.monotonic(), payload))
         if self._chunks is not None:
             self._chunks.append(payload)
         if self._endpointer is not None:
@@ -66,10 +74,15 @@ class MicRecorder:
         if self.on_frame is not None:
             self.on_frame(payload)
 
-    async def utterance(self, wait_s: float = 8.0, poll_s: float = 0.05) -> Endpointer:
+    async def utterance(
+        self, wait_s: float = 8.0, poll_s: float = 0.05, since: float | None = None
+    ) -> Endpointer:
         """Listen for one utterance: until a pause after speech, at most `wait_s` for speech to start
-        (then ``started`` is False), at most the endpointer's max_s for the speech itself."""
+        (then ``started`` is False), at most the endpointer's max_s for the speech itself. With `since`
+        (a monotonic time), the frames received from then on count too (a barge-in's first words)."""
         ep = Endpointer()
+        if since is not None:
+            ep.start_with([frame for at, frame in list(self._recent) if at >= since])
         self._endpointer = ep
         await self._hub.capture(True)
         began = time.monotonic()

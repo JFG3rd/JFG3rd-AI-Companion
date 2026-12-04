@@ -133,6 +133,7 @@ private:
 
     // Devices and subsystems
     PiLink _link;
+    uint32_t _mute_requests_seen = 0;  // AudioLink::muteRequests() last applied
     AudioLink _audio;   // the voice: speech from the Pi to the speaker, the mic to the Pi
     RadarBridge _radar;
     body::BodyModel _model;

@@ -486,6 +486,18 @@ void App::pollNetwork(uint32_t now_ms)
     _audio.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
     const uint8_t vol = _audio.takeVolumeChange();
     if (vol != 0xFF) settings_mgr_save_blob("vol", &vol, sizeof(vol));  // from the network task: saved here
+    const uint32_t mute_requests = _audio.muteRequests();  // the panel's mute switch
+    if (mute_requests != _mute_requests_seen) {
+        _mute_requests_seen = mute_requests;
+        const bool want     = _audio.muteRequested();
+        if (want != _muted) {
+            _muted = want;
+            _audio.setMuted(_muted);
+            const uint8_t v = _muted ? 1 : 0;
+            settings_mgr_save_blob("mute", &v, sizeof(v));
+            ESP_LOGI(TAG, "speaker %s (from the Pi)", _muted ? "muted" : "on");
+        }
+    }
     if (_net_ok) {
         net_mgr_get_status(_net_line, sizeof(_net_line));
     }
@@ -911,7 +923,7 @@ void App::fillMenu(MenuInfo& m, uint32_t now)
                   static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / (1024 * 1024)));
 
     const bool sta = _link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected;
-    if (sta) {
+    if (sta && !net_mgr_on_ethernet()) {
         std::snprintf(m.network, sizeof(m.network), "%s, %ld dBm", _net_line, static_cast<long>(_link.rssi()));
     } else {
         std::snprintf(m.network, sizeof(m.network), "%s", _net_line[0] ? _net_line : "Wi-Fi off");
@@ -1259,7 +1271,8 @@ void App::render(uint32_t now)
         }
         s.layout  = _status_layout;
         s.wifi_up = _net_ok && net_mgr_get_link_state(nullptr, 0) == NET_LINK_STA_UP;
-        s.rssi    = s.wifi_up ? _link.rssi() : 0;
+        s.ethernet = s.wifi_up && net_mgr_on_ethernet();
+        s.rssi     = s.wifi_up && !s.ethernet ? _link.rssi() : 0;
         if (_status_layout == static_cast<uint8_t>(proto::StatusLayout::Clock) && net_mgr_time_is_valid()) {
             const time_t t = time(nullptr);
             struct tm tm_local;
@@ -1558,6 +1571,9 @@ size_t App::webStatus(char* buf, size_t cap)
     audio["mic_frames"]  = as.mic_frames;
     audio["mic_dropped"] = as.mic_dropped;
     audio["mic_peak"]    = as.mic_peak;
+    audio["barge_on"]    = as.barge_on;
+    audio["barge_ins"]   = as.barge_ins;
+    audio["echo_reduction_db"] = as.echo_reduction_db;
     if (app._net_ok) {
         char url[48];
         std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());

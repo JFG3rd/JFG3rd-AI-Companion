@@ -55,6 +55,15 @@ public:
     // always redraws (e.g. after another screen covered the face).
     // Returns true when a frame was pushed.
     bool render(const face::FaceParams& p, float blink_closure, bool force = false);
+    // The body's speaker is muted: a crossed-out speaker in the screen's top right corner,
+    // outside the face area (drawn with the next frame, which is then drawn in full).
+    void setMuted(bool on)
+    {
+        if (on != _muted) {
+            _muted         = on;
+            _style_changed = true;  // the corner is repainted with the rest of the screen
+        }
+    }
     // Time the last pushed frame took (draw + push), in microseconds.
     uint32_t lastFrameUs() const { return _last_frame_us; }
 
@@ -64,6 +73,7 @@ private:
     void drawNose();
     void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
+    void drawMuted();  // the symbol, straight on the display
     // Face-area coordinates scaled by the face size around the bottom centre
     // of the screen (screen x 160, y 240 = area x 116, y 236): the head sits on
     // the body's neck, so a smaller face stays on the bottom edge.
@@ -90,6 +100,7 @@ private:
     float _ky = 0.95f;  // FaceStyle::height_pct / 100
     float _fk = 1.0f;   // the features' extra scale (0.72 in the helmet's visor)
     bool _style_changed = true;
+    bool _muted         = false;
     bool _ok = false;
     int32_t _key[16] = {};
     bool _have_key   = false;

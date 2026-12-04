@@ -27,6 +27,11 @@ class Kind(IntEnum):
     CAPTURE_START = 6
     CAPTURE_STOP = 7
     VOLUME = 8  # Pi -> body: one byte, 0..100
+    MIC_REF = 9  # body -> Pi: 20 ms of mic and echo reference, interleaved (the echo test)
+    REF_TEST = 10  # Pi -> body: one byte, 1 = send MIC_REF, 0 = stop
+    BARGE_IN = 11  # body -> Pi: no payload; someone talks over the robot (cleaned MIC_PCM follows)
+    BARGE_MODE = 12  # Pi -> body: two bytes, on (1/0) and the margin in dB
+    MUTE = 13  # Pi -> body: one byte, the speaker mute on (1) / off (0); the body saves it
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,6 @@ def decode(data: bytes) -> Frame:
     if length > MAX_PAYLOAD or HEADER.size + length > len(data):
         raise ValueError("bad audio frame length")
     k = Kind(kind)  # ValueError for an unknown kind
-    if k in (Kind.SPEAKER_PCM, Kind.MIC_PCM) and length % 2:
+    if k in (Kind.SPEAKER_PCM, Kind.MIC_PCM, Kind.MIC_REF) and length % 2:
         raise ValueError("odd PCM length")
     return Frame(k, seq, bytes(data[HEADER.size : HEADER.size + length]))

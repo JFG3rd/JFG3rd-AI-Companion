@@ -74,6 +74,18 @@ class Endpointer:
     def seconds(self) -> float:
         return len(self._speech) * FRAME_S
 
+    def start_with(self, frames: list[bytes]) -> None:
+        """Speech has already begun (the body's barge-in, slice F): these frames are its start. The
+        room's level is the quietest of them (the body sends what came before the speech too)."""
+        if not frames or self.started:
+            for f in frames:
+                self.feed(f)
+            return
+        self.floor_db = min(frame_dbfs(f) for f in frames)
+        self._floor_seeded = True
+        self.started = True
+        self._speech = list(frames)
+
     def feed(self, frame: bytes) -> None:
         if self.done:
             return

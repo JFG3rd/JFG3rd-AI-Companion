@@ -3242,6 +3242,7 @@ CONFIG_NET_MGR_NTP_SERVER="pool.ntp.org"
 CONFIG_NET_MGR_AP_SSID_PREFIX="StackChan-Body"
 # default:
 CONFIG_NET_MGR_AP_PASS_PREFIX="SB-"
+CONFIG_NET_MGR_DEVICE_NAME="JFGRobotBody"
 # default:
 CONFIG_NET_MGR_MDNS_PREFIX="stackchan-body"
 # default:

@@ -730,6 +730,11 @@ bool parseListenState(const char* json, size_t len, ListenStateUpdate& out)
         if (!small_talk.is<bool>()) return false;
         out.small_talk = small_talk.as<bool>() ? 1 : 0;
     }
+    JsonVariantConst muted = obj["muted"];
+    if (!muted.isNull()) {
+        if (!muted.is<bool>()) return false;
+        out.muted = muted.as<bool>() ? 1 : 0;
+    }
     return copyOptionalString(obj["phrase"], out.phrase, sizeof(out.phrase));
 }
 

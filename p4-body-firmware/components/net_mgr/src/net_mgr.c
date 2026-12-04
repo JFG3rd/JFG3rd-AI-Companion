@@ -28,6 +28,10 @@
 #include "nvs.h"
 #include "mdns.h"
 #include "esp_hosted.h"
+#include "esp_eth.h"
+#include "esp_eth_mac_esp.h"
+#include "lwip/apps/netbiosns.h"
+#include <ctype.h>
 #include "net_mgr.h"
 #include "captive_dns.h"
 
@@ -118,7 +122,7 @@ static esp_ip4_addr_t     s_sta_netmask;
 static esp_ip4_addr_t     s_sta_gw;
 static char               s_ap_ssid[NET_SSID_MAX];
 static char               s_ap_pass[16];
-static char               s_mdns_host[32];      /* per-device hostname: stackchan-body-xxxx */
+static char               s_mdns_host[32];      /* the device name, else stackchan-body-xxxx */
 static char               s_mdns_instance[32];  /* per-device instance: StackChan Body XXXX */
 static bool               s_scanning;
 static char               s_scan_ssids[SCAN_MAX][NET_SSID_MAX];
@@ -150,6 +154,14 @@ typedef struct {
 static ip_preset_t        s_presets[NET_MAX_KNOWN];
 static int                s_preset_count;
 static bool               s_provisioning;   /* setup UI active: auto-join paused         */
+
+/* Ethernet (the board's RJ45, IP101 PHY): when the cable has a link, the body moves to it with the
+ * Wi-Fi network's address and lets the Wi-Fi go; without the cable the Wi-Fi comes back. */
+static esp_eth_handle_t   s_eth;
+static esp_netif_t       *s_eth_netif;
+static bool               s_eth_link;       /* the cable has a link                         */
+static bool               s_eth_active;     /* the body is on Ethernet (the Wi-Fi let go)   */
+static void eth_use(void);
 
 static void start_setup_ap(void);
 static void connect_current_known(void);
@@ -219,6 +231,9 @@ static void derive_ap_identity(void)
      * human-readable label shown by mDNS browsers. */
     snprintf(s_mdns_host, sizeof(s_mdns_host), CONFIG_NET_MGR_MDNS_PREFIX "-%02x%02x",
              mac[4], mac[5]);
+    if (CONFIG_NET_MGR_DEVICE_NAME[0]) {  /* the user's name for it (the router shows this) */
+        strlcpy(s_mdns_host, CONFIG_NET_MGR_DEVICE_NAME, sizeof(s_mdns_host));
+    }
     snprintf(s_mdns_instance, sizeof(s_mdns_instance), CONFIG_NET_MGR_INSTANCE_PREFIX " %02X%02X",
              mac[4], mac[5]);
 }
@@ -512,7 +527,7 @@ static uint32_t backoff_ms(int retry)
 static void reconnect_timer_cb(void *arg)
 {
     (void)arg;
-    if (s_provisioning) return;
+    if (s_provisioning || s_eth_active) return;
     if (s_state == NET_JOINING) esp_wifi_connect();
 }
 
@@ -705,6 +720,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
             /* Paused for provisioning (deliberate disconnect to allow a
              * scan) — don't fight it with a reconnect. */
             if (s_provisioning) break;
+            /* On Ethernet: the Wi-Fi was let go on purpose. */
+            if (s_eth_active) break;
 
             uint8_t reason = data ? ((wifi_event_sta_disconnected_t *)data)->reason : 0;
             ESP_LOGW(TAG, "event: STA_DISCONNECTED from '%s' — reason %u (%s) "
@@ -776,7 +793,131 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
 
         start_mdns();
         start_sntp();
+        eth_use();  /* the cable is in: move to it now that the network's address is known */
     }
+}
+
+/* ── Ethernet ─────────────────────────────────────────────────── */
+
+/* Move to Ethernet: the cable has a link, and the Wi-Fi has found its network (so its address,
+ * a fixed one on a network that has one, is known). The Wi-Fi is let go first, so the address
+ * is never on two interfaces at once. Without a saved network: DHCP. */
+static void eth_use(void)
+{
+    if (!s_eth_netif || !s_eth_link || s_eth_active) return;
+    net_ip_cfg_t cfg = { 0 };
+    if (s_established && s_join_idx >= 0 && s_join_idx < s_known_count) {
+        cfg = s_known[s_join_idx].ip;
+    } else if (s_known_count > 0 && s_mode != NET_MODE_AP) {
+        return;  /* still joining: wait for the Wi-Fi to find its network */
+    }
+    s_eth_active = true;
+    if (s_reconnect_timer) esp_timer_stop(s_reconnect_timer);
+    cancel_ip_timeout();
+    esp_wifi_disconnect();
+    if (cfg.use_static) {
+        esp_netif_dhcpc_stop(s_eth_netif);
+        esp_netif_ip_info_t info = { 0 };
+        info.ip.addr      = htonl(cfg.ip);
+        info.netmask.addr = htonl(cfg.netmask);
+        info.gw.addr      = htonl(cfg.gateway);
+        esp_netif_set_ip_info(s_eth_netif, &info);
+        esp_netif_dns_info_t dns = { 0 };
+        dns.ip.type            = ESP_IPADDR_TYPE_V4;
+        dns.ip.u_addr.ip4.addr = htonl(cfg.dns ? cfg.dns : cfg.gateway);
+        esp_netif_set_dns_info(s_eth_netif, ESP_NETIF_DNS_MAIN, &dns);
+        snprintf(s_ip_str, sizeof(s_ip_str), IPSTR, IP2STR(&info.ip));
+        s_sta_ip = info.ip;
+        s_sta_netmask = info.netmask;
+        s_sta_gw = info.gw;
+        set_state(NET_STA_UP, "ethernet");
+        esp_netif_set_default_netif(s_eth_netif);
+        ESP_LOGI(TAG, "Ethernet: on the cable now, http://%s/ (the Wi-Fi stands by)", s_ip_str);
+        start_mdns();
+        start_sntp();
+    } else {
+        esp_netif_dhcpc_start(s_eth_netif);
+        set_state(NET_JOINING, "ethernet DHCP");
+        ESP_LOGI(TAG, "Ethernet: on the cable now, asking for an address (the Wi-Fi stands by)");
+    }
+}
+
+static void eth_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)data;
+    if (base == ETH_EVENT) {
+        if (id == ETHERNET_EVENT_CONNECTED) {
+            s_eth_link = true;
+            ESP_LOGI(TAG, "Ethernet: cable link up");
+            eth_use();
+        } else if (id == ETHERNET_EVENT_DISCONNECTED) {
+            s_eth_link = false;
+            ESP_LOGW(TAG, "Ethernet: cable link down%s", s_eth_active ? ", back to the Wi-Fi" : "");
+            if (s_eth_active) {
+                s_eth_active = false;
+                esp_netif_dhcpc_stop(s_eth_netif);
+                esp_netif_ip_info_t none = { 0 };
+                esp_netif_set_ip_info(s_eth_netif, &none);
+                if (s_sta_netif) esp_netif_set_default_netif(s_sta_netif);
+                if (s_known_count > 0 && s_mode != NET_MODE_AP) {
+                    connect_current_known();
+                } else {
+                    start_setup_ap();
+                }
+            }
+        }
+    } else if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP && s_eth_active) {
+        ip_event_got_ip_t *ev = (ip_event_got_ip_t *)data;
+        snprintf(s_ip_str, sizeof(s_ip_str), IPSTR, IP2STR(&ev->ip_info.ip));
+        s_sta_ip      = ev->ip_info.ip;
+        s_sta_netmask = ev->ip_info.netmask;
+        s_sta_gw      = ev->ip_info.gw;
+        set_state(NET_STA_UP, "ethernet DHCP");
+        esp_netif_set_default_netif(s_eth_netif);
+        ESP_LOGI(TAG, "Ethernet: address " IPSTR ", http://%s/", IP2STR(&ev->ip_info.ip), s_ip_str);
+        start_mdns();
+        start_sntp();
+    }
+}
+
+/* The EV board's Ethernet: ESP32-P4 EMAC (RMII, ESP-IDF's default pins for the P4, the 50 MHz
+ * clock from the PHY side on GPIO 50) and an IP101 PHY at address 1, reset on GPIO 51. A board
+ * without the PHY just logs it: the Wi-Fi works as before. */
+static void eth_start(void)
+{
+    eth_mac_config_t mac_cfg         = ETH_MAC_DEFAULT_CONFIG();
+    eth_esp32_emac_config_t emac_cfg = ETH_ESP32_EMAC_DEFAULT_CONFIG();
+    esp_eth_mac_t *mac               = esp_eth_mac_new_esp32(&emac_cfg, &mac_cfg);
+    eth_phy_config_t phy_cfg         = ETH_PHY_DEFAULT_CONFIG();
+    phy_cfg.phy_addr                 = 1;
+    phy_cfg.reset_gpio_num           = 51;
+    esp_eth_phy_t *phy               = esp_eth_phy_new_ip101(&phy_cfg);
+    if (!mac || !phy) {
+        ESP_LOGW(TAG, "Ethernet: no MAC/PHY driver — Wi-Fi only");
+        return;
+    }
+    esp_eth_config_t cfg = ETH_DEFAULT_CONFIG(mac, phy);
+    if (esp_eth_driver_install(&cfg, &s_eth) != ESP_OK) {
+        ESP_LOGW(TAG, "Ethernet: no PHY found — Wi-Fi only");
+        mac->del(mac);
+        phy->del(phy);
+        return;
+    }
+    esp_netif_config_t ncfg = ESP_NETIF_DEFAULT_ETH();
+    s_eth_netif             = esp_netif_new(&ncfg);
+    esp_netif_set_hostname(s_eth_netif, s_mdns_host);
+    esp_netif_attach(s_eth_netif, esp_eth_new_netif_glue(s_eth));
+    /* No address until eth_use() decides: the same network's address must never be on two
+     * interfaces at once. */
+    esp_netif_dhcpc_stop(s_eth_netif);
+    esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, eth_event_handler, NULL);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, eth_event_handler, NULL);
+    if (esp_eth_start(s_eth) != ESP_OK) {
+        ESP_LOGW(TAG, "Ethernet: could not start — Wi-Fi only");
+        return;
+    }
+    ESP_LOGI(TAG, "Ethernet: ready (plug in a cable to use it)");
 }
 
 /* ── credentials ──────────────────────────────────────────────── */
@@ -1125,6 +1266,7 @@ esp_err_t net_mgr_init(void)
     }
 
     s_sta_netif = esp_netif_create_default_wifi_sta();
+    esp_netif_set_hostname(s_sta_netif, s_mdns_host);  /* DHCP host name: what the router shows */
     esp_netif_create_default_wifi_ap();
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
@@ -1213,6 +1355,7 @@ esp_err_t net_mgr_init(void)
      * clumps with ~0.7 s gaps. The body runs on USB power. */
     esp_err_t ps = esp_wifi_set_ps(WIFI_PS_NONE);
     if (ps != ESP_OK) ESP_LOGW(TAG, "esp_wifi_set_ps(NONE): %s", esp_err_to_name(ps));
+    eth_start();
     return ESP_OK;
 }
 
@@ -1281,6 +1424,18 @@ static void start_mdns(void)
     mdns_instance_name_set(s_mdns_instance);
     mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
     s_mdns_up = true;
+    /* The name Windows and the router show (NetBIOS: upper case, at most 15 characters). */
+    if (CONFIG_NET_MGR_DEVICE_NAME[0]) {
+        static char nb[16];
+        size_t i = 0;
+        for (; CONFIG_NET_MGR_DEVICE_NAME[i] && i < sizeof(nb) - 1; ++i) {
+            nb[i] = (char)toupper((unsigned char)CONFIG_NET_MGR_DEVICE_NAME[i]);
+        }
+        nb[i] = '\0';
+        netbiosns_init();
+        netbiosns_set_name(nb);
+        ESP_LOGI(TAG, "NetBIOS name: %s", nb);
+    }
     ESP_LOGI(TAG, "mDNS: http://%s.local/", s_mdns_host);
 }
 
@@ -1327,6 +1482,11 @@ net_link_state_t net_mgr_get_link_state(char *ssid_out, size_t ssid_len)
     }
 }
 
+bool net_mgr_on_ethernet(void)
+{
+    return s_eth_active && s_state == NET_STA_UP;
+}
+
 const char *net_mgr_get_mdns_host(void)
 {
     return s_mdns_host;
@@ -1341,7 +1501,11 @@ void net_mgr_get_status(char *buf, size_t len)
          * this one-liner and none has the width for it. The browser entry
          * point is shown separately — see screen_wifi's hostname panel and
          * the hostname/url fields in GET /api/status. */
-        snprintf(buf, len, "WiFi: %s  %s  (%d saved)", s_sta_ssid, s_ip_str, s_known_count);
+        if (s_eth_active) {
+            snprintf(buf, len, "Ethernet: %s  (Wi-Fi %s standing by)", s_ip_str, s_sta_ssid);
+        } else {
+            snprintf(buf, len, "WiFi: %s  %s  (%d saved)", s_sta_ssid, s_ip_str, s_known_count);
+        }
         break;
     case NET_JOINING:
         snprintf(buf, len, "WiFi: joining %s...", s_sta_ssid);

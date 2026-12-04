@@ -16,6 +16,10 @@ namespace config {
 
 // ------------------------------------------------------------------ identity
 constexpr const char* FIRMWARE_VERSION = "0.1.0";
+// The head's name on the network (user, 2026-12-04): DHCP host name, mDNS (<name>.local, also the OTA
+// name) and NetBIOS; what the FRITZ!Box and Windows show. At most 15 characters. The protocol's
+// device_id stays stackchan-xxxxxx.
+constexpr const char* DEVICE_NAME = "JFGRobotHead";
 constexpr const char* DEVICE_ID_PREFIX = "stackchan";  // + last 3 MAC bytes
 
 // ------------------------------------------------------------------ LD2450 radar

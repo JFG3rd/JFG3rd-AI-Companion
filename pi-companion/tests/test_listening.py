@@ -440,3 +440,50 @@ def test_follow_up_parsing() -> None:
 
     with pytest.raises(CommandError):
         parse_command("listen followup 60")
+
+
+async def test_talking_over_it_stops_the_speech_and_listens(server, tmp_path) -> None:
+    """Slice F: the body reports someone talking over the robot; the speech stops and what they say
+    is heard from its first words (since the report). Off, or with privacy on, nothing happens."""
+    stopped: list[bool] = []
+    heard: list[float | None] = []
+
+    async def stop() -> None:
+        stopped.append(True)
+
+    class Hub:
+        playing = True
+        connected = False
+        barge_at = 12.5
+        on_barge = None
+        barge_mode = (False, 10)
+        modes: list[tuple[bool, int]] = []  # noqa: RUF012
+
+        async def set_barge_mode(self, on: bool, margin: int) -> None:
+            self.modes.append((on, margin))
+
+    svc = ListenService(
+        server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake", stop_speaking=stop
+    )
+
+    async def listen_once(wait_s: float = 8.0, since: float | None = None) -> None:
+        heard.append(since)
+
+    svc.listen_once = listen_once  # type: ignore[method-assign]
+    server.audio = Hub()
+    assert svc.barge_in is True and svc.status()["barge_margin"] == 14
+    svc.on_barge()
+    await asyncio.wait_for(svc._once_task, 2)
+    assert stopped == [True] and heard == [12.5]
+
+    assert "off" in await svc.set_barge(on=False)
+    assert server.audio.modes[-1] == (False, 14) and server.audio.on_barge == svc.on_barge
+    svc.on_barge()
+    assert len(heard) == 1  # off: ignored
+    assert "12 dB" in await svc.set_barge(on=True, margin=12)
+    assert "3 to 30" in await svc.set_barge(margin=50)
+    again = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    assert again.barge_in is True and again.barge_margin == 12  # saved
+
+    assert parse_command("listen bargein off").args == ("barge", False, None)
+    assert parse_command("listen bargein margin 14").args == ("barge", None, 14)

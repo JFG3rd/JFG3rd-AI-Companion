@@ -24,6 +24,7 @@ struct BridgeConfig {
     // ones in range are tried in that order, then the rest (WifiList::joinOrder).
     WifiStore* networks       = nullptr;
     const char* hostname      = "stackchan";
+    const char* netbios_name  = nullptr;  // answered on the LAN (NetBIOS) once Wi-Fi is up; nullptr: none
     const char* host          = "";
     uint16_t port             = 8765;
     const char* path          = "/stackchan";

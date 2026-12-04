@@ -11,6 +11,7 @@
 #include "Protocol.h"
 #include "StatusLeds.h"
 #include "AudioFrame.h"
+#include "BargeDetector.h"
 #include "JitterBuffer.h"
 
 using namespace body;
@@ -520,6 +521,68 @@ void test_audio_frame_header_round_trip_and_refusals()
     audio::encodeHeader(buf, h);
     buf[3] = 99;
     TEST_ASSERT_FALSE(audio::decodeHeader(buf, 12, out));    // unknown kind
+    h.kind   = audio::Kind::MicRef;                          // the echo test's frames (slice F)
+    h.length = 4;
+    audio::encodeHeader(buf, h);
+    TEST_ASSERT_TRUE(audio::decodeHeader(buf, 12, out));
+    h.length = 3;
+    audio::encodeHeader(buf, h);
+    TEST_ASSERT_FALSE(audio::decodeHeader(buf, 12, out));    // odd PCM
+    h.kind   = audio::Kind::RefTest;
+    h.length = 1;
+    audio::encodeHeader(buf, h);
+    TEST_ASSERT_TRUE(audio::decodeHeader(buf, 9, out));
+}
+
+// Slice F: what is left of the robot's voice never fires; speech over it does, after 300 ms.
+namespace {
+float rmsOf(float dbfs) { return 32768.0f * std::pow(10.0f, dbfs / 20.0f); }
+// After the canceller (measured on the unit, 2026-12-04): mostly -75..-55 dBFS with short bursts.
+float residualAt(int i) { return (i % 37) < 3 ? -42.0f : -65.0f + 10.0f * std::sin(i * 0.7f); }
+}  // namespace
+
+void test_barge_detector_ignores_its_own_voice_and_clicks()
+{
+    audio::BargeDetector d;
+    for (int i = 0; i < 500; ++i) {  // 10 s of the robot talking in a quiet room
+        TEST_ASSERT_FALSE(d.feed(rmsOf(residualAt(i))));
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, -45.0f, d.thresholdDb());  // a quiet room: -55 + the 10 dB margin
+    for (int i = 0; i < 5; ++i) {  // a 100 ms knock on the table
+        TEST_ASSERT_FALSE(d.feed(rmsOf(-20.0f)));
+    }
+    for (int i = 0; i < 100; ++i) {
+        TEST_ASSERT_FALSE(d.feed(rmsOf(residualAt(i))));
+    }
+}
+
+void test_barge_detector_fires_on_speech_over_it_once()
+{
+    audio::BargeDetector d;
+    int i = 0;
+    for (; i < 100; ++i) d.feed(rmsOf(residualAt(i)));
+    int fired_at = -1;
+    for (int k = 0; k < 40; ++k, ++i) {  // someone talks at -35 dBFS, with short gaps between words
+        const float level = (k % 6) == 5 ? residualAt(i) : -35.0f;
+        if (d.feed(rmsOf(level))) {
+            TEST_ASSERT_EQUAL_INT(-1, fired_at);
+            fired_at = k;
+        }
+    }
+    TEST_ASSERT_TRUE(fired_at >= 15 && fired_at <= 22);  // ~300 ms of speech (+ the gaps)
+    d.restart();  // the next utterance: a fresh warm-up, then it may fire again
+    for (int k = 0; k < 25; ++k, ++i) {
+        TEST_ASSERT_FALSE(d.feed(rmsOf(-35.0f)));  // talking during the warm-up
+    }
+    TEST_ASSERT_TRUE(d.floorDb() < -50.0f);  // ... not learned as the room
+    bool again = false;
+    for (int k = 0; k < 30; ++k, ++i) again = again || d.feed(rmsOf(-30.0f));
+    TEST_ASSERT_TRUE(again);
+    d.setMarginDb(25.0f);  // less sensitive: -30 dBFS is no longer enough
+    d.restart();
+    bool fired = false;
+    for (int k = 0; k < 60; ++k, ++i) fired = fired || d.feed(rmsOf(-35.0f));
+    TEST_ASSERT_FALSE(fired);
 }
 
 void test_jitter_buffer_prefill_underrun_end_and_overrun()
@@ -597,6 +660,8 @@ int main(int, char**)
     RUN_TEST(test_menu_button_sits_in_the_status_bar);
     RUN_TEST(test_figure_scale_keeps_the_neck_under_the_head);
     RUN_TEST(test_audio_frame_header_round_trip_and_refusals);
+    RUN_TEST(test_barge_detector_ignores_its_own_voice_and_clicks);
+    RUN_TEST(test_barge_detector_fires_on_speech_over_it_once);
     RUN_TEST(test_jitter_buffer_prefill_underrun_end_and_overrun);
     return UNITY_END();
 }

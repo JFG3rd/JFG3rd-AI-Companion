@@ -489,6 +489,9 @@ seconds (so a body that just connected catches up). Not acked.
   `listening` (hearing a sentence), `thinking` (turning it into text).
 - `mode`: `tap` (the Talk key), `wake` (the wake phrase), `always`.
 - `phrase` (optional, ≤ 24 bytes): the wake phrase in mode `wake`.
+- `small_talk` (optional, bool): Claude's small talk, for the body's menu switch.
+- `muted` (optional, bool, since 2026-12-04): the body's speaker mute; the head shows a crossed-out speaker
+  in its top right corner while it is on.
 
 ```json
 {"v":1,"type":"listen_state","seq":60,"t_ms":71000,"state":"waiting","mode":"wake","phrase":"hey jarvis"}
@@ -610,6 +613,11 @@ and the 1 KB JSON limit stays: `ws://<pi-host>:8765/audio`. The body connects as
 | 5 `speaker_stop` | Pi → body | none: stop at once and drop what is buffered |
 | 6 `capture_start` / 7 `capture_stop` | Pi → body | none: start/stop sending `mic_pcm` (the body refuses while privacy is on) |
 | 8 `volume` | Pi → body | 1 byte, 0–100; the body saves it |
+| 9 `mic_ref` | body → Pi | diagnostics (slice F, 2026-12-04): during the echo test 20 ms of mic and echo reference interleaved (1280 bytes); during the barge-in trace, per 20 ms frame the raw-mic, cleaned-mic and reference levels as int16 tenths of a dB, 25 frames to a message |
+| 10 `ref_test` | Pi → body | 1 byte: 1 = the echo test (`mic_ref` with audio, the codec's echo reference on), 2 = the barge-in trace (levels while it speaks), 0 = stop; the body stops by itself after 30 s |
+| 11 `barge_in` | body → Pi | none: someone talks over the robot; the cleaned microphone (`mic_pcm`, the 600 ms before included) follows for up to 8 s or until `capture_stop`. The Pi stops the speech and listens |
+| 12 `barge_mode` | Pi → body | 2 bytes: on (1/0) and the margin in dB (3–30; the threshold is −55 dBFS + margin after the echo canceller). Sent at every connect; the body does not save it |
+| 13 `mute` | Pi → body | 1 byte: the speaker mute on (1) / off (0), as the body's own switch; the body saves it |
 
 Malformed frames (wrong magic, version or length, an unknown kind, odd-sized PCM) are dropped. The Pi sends
 the first 0.3 s at once, then twice real time until it is 1.5 s ahead, then real time (one big burst

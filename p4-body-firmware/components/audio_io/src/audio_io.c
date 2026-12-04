@@ -4,6 +4,7 @@
 
 #include "bsp/esp32_p4_function_ev_board.h"
 #include "driver/gpio.h"
+#include "driver/i2c.h"
 #include "driver/i2s_std.h"
 #include "es8311.h"
 #include "esp_check.h"
@@ -20,10 +21,13 @@ static const char *TAG = "audio_io";
 #define AUDIO_AMP_GPIO   53   /* NS4150B enable: low = silent, whatever the codec does */
 #define ES8311_I2C_ADDR  0x18
 #define CHUNK_FRAMES     160  /* 10 ms at 16 kHz per I2S call */
+#define ES8311_REG44     0x44 /* GPIO / dac2adc: what the ADC slots carry */
+#define ES8311_REG44_REF 0x58 /* ADC on the left slot, the DAC (the reference) on the right */
 
 static es8311_handle_t s_codec;
 static i2s_chan_handle_t s_tx, s_rx;
 static bool s_ready;
+static int s_reg44_boot = -1;  /* REG44 as the codec came up (restored when the reference goes off) */
 
 esp_err_t audio_io_init(uint32_t rate)
 {
@@ -98,7 +102,7 @@ size_t audio_io_play(const int16_t *mono, size_t frames, TickType_t timeout)
     return done;
 }
 
-size_t audio_io_capture(int16_t *mono, size_t frames, TickType_t timeout)
+size_t audio_io_capture_ref(int16_t *mic, int16_t *ref, size_t frames, TickType_t timeout)
 {
     if (!s_ready) return 0;
     int16_t stereo[CHUNK_FRAMES * 2];
@@ -108,11 +112,37 @@ size_t audio_io_capture(int16_t *mono, size_t frames, TickType_t timeout)
         size_t got = 0;
         if (i2s_channel_read(s_rx, stereo, n * 2 * sizeof(int16_t), &got, timeout) != ESP_OK) break;
         const size_t f = got / (2 * sizeof(int16_t));
-        for (size_t i = 0; i < f; ++i) mono[done + i] = stereo[2 * i];  /* the mic is the left slot */
+        for (size_t i = 0; i < f; ++i) {
+            if (mic) mic[done + i] = stereo[2 * i];      /* the mic is the left slot */
+            if (ref) ref[done + i] = stereo[2 * i + 1];  /* the DAC, while the reference is on */
+        }
         done += f;
         if (f < n) break;
     }
     return done;
+}
+
+size_t audio_io_capture(int16_t *mono, size_t frames, TickType_t timeout)
+{
+    return audio_io_capture_ref(mono, NULL, frames, timeout);
+}
+
+esp_err_t audio_io_set_reference(bool on)
+{
+    ESP_RETURN_ON_FALSE(s_codec, ESP_ERR_INVALID_STATE, TAG, "not initialized");
+    if (s_reg44_boot < 0) {
+        uint8_t reg = ES8311_REG44, val = 0;
+        ESP_RETURN_ON_ERROR(i2c_master_write_read_device(BSP_I2C_NUM, ES8311_I2C_ADDR, &reg, 1, &val, 1,
+                                                         pdMS_TO_TICKS(50)),
+                            TAG, "REG44 read failed");
+        s_reg44_boot = val;
+        ESP_LOGI(TAG, "REG44 at boot: 0x%02x", val);
+    }
+    const uint8_t cmd[2] = {ES8311_REG44, on ? ES8311_REG44_REF : (uint8_t)s_reg44_boot};
+    ESP_RETURN_ON_ERROR(i2c_master_write_to_device(BSP_I2C_NUM, ES8311_I2C_ADDR, cmd, 2, pdMS_TO_TICKS(50)),
+                        TAG, "REG44 write failed");
+    ESP_LOGI(TAG, "echo reference %s (REG44 0x%02x)", on ? "on" : "off", cmd[1]);
+    return ESP_OK;
 }
 
 esp_err_t audio_io_set_volume(int pct)

@@ -91,6 +91,11 @@ python3 tools/list_p4_ports.py                                # which USB port i
     streams, so keep `ESP_HOSTED_SDIO_OPTIMIZATION_RX_STREAMING_MODE`. Any other mode builds fine and then
     asserts at every boot (`SDIO mode mismatch`), a restart loop until a USB flash. The streaming buffers
     come from PSRAM (`ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`); in internal RAM an OTA upload ran it out.
+15. **No one-byte (or two-byte) atomic read-modify-write with the top bit set**: GCC's subword
+    `exchange` on this RISC-V builds the new value as `-1 << shift`, so `atomic<uint8_t>::exchange(0xFF)`
+    also writes 0xFF into every byte above it in the same word (it wiped a neighbouring flag every 100 ms,
+    2026-12-04). Flags written by one task and taken by another are `std::atomic<uint32_t>` (or `bool`
+    cleared to `false`, which is safe).
 
 ## Conventions
 

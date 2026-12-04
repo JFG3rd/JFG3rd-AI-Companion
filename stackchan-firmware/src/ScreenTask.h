@@ -24,7 +24,8 @@ public:
     bool begin(FaceEngine& face, StatusView& view, int core, uint32_t stack, UBaseType_t priority);
 
     // The newest face frame (per-eye closure in FaceParams' eyes is applied by FaceEngine).
-    void showFace(const face::FaceParams& p, float closure);
+    // `muted`: the body's speaker is muted (a symbol in the top right corner).
+    void showFace(const face::FaceParams& p, float closure, bool muted = false);
     // The status screen; `ip` is copied (the caller's buffer may go away).
     void showStatus(const StatusModel& m, const char* ip);
     // Applied before the next frame, which is then drawn in full.
@@ -42,6 +43,7 @@ private:
         bool status = false;
         face::FaceParams params;
         float closure = 0.0f;
+        bool muted    = false;
         StatusModel model;
         char ip[16] = "";
     };

@@ -157,13 +157,14 @@ void StatusOverlay::update(const StatusInfo& s)
         const size_t n = std::strlen(text);
         if (details) {
             char signal[24] = "";
-            if (lay == 4 && s.wifi_up && s.rssi != 0) {
+            if (lay == 4 && s.wifi_up && !s.ethernet && s.rssi != 0) {
                 std::snprintf(signal, sizeof(signal), "  %ld dBm", static_cast<long>(s.rssi));
             }
-            std::snprintf(text + n, sizeof(text) - n, LV_SYMBOL_WIFI " %s%s", s.net_line[0] ? s.net_line : "Wi-Fi off",
-                          signal);
+            std::snprintf(text + n, sizeof(text) - n, "%s %s%s", s.ethernet ? BODY_SYMBOL_ETHERNET : LV_SYMBOL_WIFI,
+                          s.net_line[0] ? s.net_line : "Wi-Fi off", signal);
         } else {
-            std::snprintf(text + n, sizeof(text) - n, "%s", s.wifi_up ? LV_SYMBOL_WIFI : LV_SYMBOL_WIFI " off");
+            std::snprintf(text + n, sizeof(text) - n, "%s",
+                          s.ethernet ? BODY_SYMBOL_ETHERNET : s.wifi_up ? LV_SYMBOL_WIFI : LV_SYMBOL_WIFI " off");
         }
     }
     setText(_left, text);

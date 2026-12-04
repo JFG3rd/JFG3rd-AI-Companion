@@ -41,6 +41,11 @@ class AudioHub:
         self._send_lock = asyncio.Lock()
         self.playing = False
         self.on_mic: Callable[[bytes], None] | None = None
+        self.on_mic_ref: Callable[[bytes], None] | None = None  # the echo test's mic + reference frames
+        # Barge-in by voice (slice F): the body's setting (sent at every connect) and its report.
+        self.barge_mode: tuple[bool, int] = (False, 10)
+        self.on_barge: Callable[[], None] | None = None
+        self.barge_at = 0.0  # when the body last reported speech over the robot (monotonic)
         self.capture_wanted = False  # the body forgets capture_start when its link drops: sent again
         self.frames_out = 0
 
@@ -73,6 +78,8 @@ class AudioHub:
             with contextlib.suppress(ConnectionClosed, AudioNotConnected):
                 await self._send(Kind.CAPTURE_START)
             log.info("audio link back: microphone on again")
+        with contextlib.suppress(ConnectionClosed, AudioNotConnected):
+            await self._send_barge_mode()
         try:
             async for raw in conn:
                 if not isinstance(raw, bytes):
@@ -86,6 +93,13 @@ class AudioHub:
                     # count each call as 20 ms.
                     for i in range(0, len(f.payload), FRAME_BYTES):
                         self.on_mic(f.payload[i : i + FRAME_BYTES])
+                elif f.kind == Kind.MIC_REF and self.on_mic_ref is not None:
+                    self.on_mic_ref(f.payload)
+                elif f.kind == Kind.BARGE_IN:
+                    self.barge_at = time.monotonic()
+                    log.info("barge-in: someone talks over the robot")
+                    if self.on_barge is not None:
+                        self.on_barge()
         except ConnectionClosed:
             pass
         finally:
@@ -163,6 +177,25 @@ class AudioHub:
         if not 0 <= volume <= 100:
             raise ValueError("volume must be 0..100")
         await self._send(Kind.VOLUME, bytes([volume]))
+
+    async def set_barge_mode(self, on: bool, margin_db: int) -> None:
+        """Barge-in on the body: its echo canceller and detector run while it speaks."""
+        self.barge_mode = (on, margin_db)
+        if self.connected:
+            await self._send_barge_mode()
+
+    async def _send_barge_mode(self) -> None:
+        on, margin = self.barge_mode
+        await self._send(Kind.BARGE_MODE, bytes([1 if on else 0, max(3, min(30, margin))]))
+
+    async def ref_test(self, on: bool, trace: bool = False) -> None:
+        """The echo test: the body sends its mic and its codec's echo reference (MIC_REF) meanwhile.
+        With `trace`, instead, while it speaks: the raw mic, the cleaned mic and the reference."""
+        await self._send(Kind.REF_TEST, bytes([0 if not on else 2 if trace else 1]))
+
+    async def set_muted(self, on: bool) -> None:
+        """The body's speaker mute (its own switch; the panel may set it too)."""
+        await self._send(Kind.MUTE, bytes([1 if on else 0]))
 
     async def capture(self, on: bool) -> None:
         self.capture_wanted = on

@@ -1,6 +1,7 @@
 #include "WebSocketBridge.h"
 
 #include <ArduinoOTA.h>
+#include "NetbiosName.h"
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 #include <esp_log.h>
@@ -347,6 +348,11 @@ void WebSocketBridge::onWsEvent(int type, uint8_t* payload, size_t length)
 void WebSocketBridge::startOta()
 {
     _ota_started = true;  // attempted once, whether or not OTA is enabled
+    if (_cfg.netbios_name && _cfg.netbios_name[0]) {
+        static NetbiosName nb;
+        nb.begin(_cfg.netbios_name);  // the name Windows, macOS and the router show
+        ESP_LOGI(TAG, "NetBIOS name: %s", _cfg.netbios_name);
+    }
     if (!_ota_enabled) {
         ESP_LOGW(TAG, "OTA disabled (empty OTA_PASSWORD)");
         return;

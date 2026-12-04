@@ -49,6 +49,8 @@ MODES = ("tap", "wake", "always")
 CARD_ID = "listen"
 FOLLOW_UP_S = 6.0  # after a spoken Claude answer it listens this long for more, no wake phrase (slice D)
 FOLLOW_UP_RANGE = (2.0, 20.0)  # what the setting allows (0 switches it off)
+BARGE_MARGIN_DB = 14  # barge-in: a voice must reach -55 dBFS + this after the echo canceller (-41)
+BARGE_MARGIN_RANGE = (3, 30)
 CALM_WRITTEN_S = 6.0  # a written answer (workspace): the feeling stays a little longer, then neutral
 WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
@@ -169,6 +171,8 @@ class ListenService:
         )
         self.mode = "tap"
         self.follow_up_s = FOLLOW_UP_S  # 0: off
+        self.barge_in = True  # talking over it stops it and is heard (slice F; the body cancels its echo)
+        self.barge_margin = BARGE_MARGIN_DB
         self.wake_model = "hey_jarvis_v0.1"  # a stand-in until "hey robot" is trained
         self.state = "idle"  # idle | waiting (for the wake phrase or a sentence) | listening | thinking
         self.asking = False  # thinking while Claude answers (not while turning speech into text)
@@ -202,6 +206,11 @@ class ListenService:
             self.log_text = data.get("log_text") is True
             if data.get("reply") in REPLY_MODES:
                 self.reply = data["reply"]
+            if isinstance(data.get("barge_in"), bool):
+                self.barge_in = data["barge_in"]
+            margin = data.get("barge_margin")
+            if isinstance(margin, int) and BARGE_MARGIN_RANGE[0] <= margin <= BARGE_MARGIN_RANGE[1]:
+                self.barge_margin = margin
             follow = data.get("follow_up_s")
             if isinstance(follow, (int, float)) and not isinstance(follow, bool):
                 lo, hi = FOLLOW_UP_RANGE
@@ -221,6 +230,8 @@ class ListenService:
                     "typed": self.typed,
                     "reply": self.reply,
                     "follow_up_s": self.follow_up_s,
+                    "barge_in": self.barge_in,
+                    "barge_margin": self.barge_margin,
                 }
             )
         )
@@ -247,6 +258,46 @@ class ListenService:
         if not seconds:
             return "follow-up off: after an answer it waits for the Talk key or the wake phrase again"
         return f"follow-up: after an answer it listens {seconds:g} s more (no wake phrase needed)"
+
+    async def set_barge(self, on: bool | None = None, margin: int | None = None) -> str:
+        """Barge-in by voice: on/off, and how far a voice must stand above the robot's own (dB)."""
+        lo, hi = BARGE_MARGIN_RANGE
+        if margin is not None and not lo <= margin <= hi:
+            return f"barge-in margin: {lo} to {hi} dB"
+        if on is not None:
+            self.barge_in = on
+        if margin is not None:
+            self.barge_margin = margin
+        self._save()
+        await self._push_barge()
+        if not self.barge_in:
+            return "barge-in off: only a tap stops it while it speaks"
+        return (
+            f"barge-in on: talk over it and it stops and listens (margin {self.barge_margin} dB; "
+            "higher: fewer false stops, lower: hears softer voices)"
+        )
+
+    async def _push_barge(self) -> None:
+        hub = self._server.audio
+        if hub is None:
+            return
+        hub.on_barge = self.on_barge
+        with contextlib.suppress(Exception):
+            await hub.set_barge_mode(self.barge_in, self.barge_margin)
+
+    def on_barge(self) -> None:
+        """The body heard someone talk over the robot (slice F): stop the speech and listen, the
+        first words included (the body sent them right after its report)."""
+        if not self.barge_in or self._server.body.privacy:
+            return
+        hub = self._server.audio
+        since = hub.barge_at if hub is not None else None
+        if self._once_task is not None and not self._once_task.done():
+            if hub is None or not hub.playing:
+                return  # already listening
+            self._once_task.cancel()
+        self._once_started = time.monotonic()
+        self._once_task = asyncio.get_running_loop().create_task(self._interrupt_and_listen(since))
 
     def set_log_text(self, on: bool) -> str:
         self.log_text = on
@@ -407,6 +458,8 @@ class ListenService:
             "mode": self.mode,
             "reply": self.reply,
             "follow_up_s": self.follow_up_s,
+            "barge_in": self.barge_in,
+            "barge_margin": self.barge_margin,
             "state": self.state,
             "asking": self.asking,
             "model": self.stt.size,
@@ -434,6 +487,10 @@ class ListenService:
             self._announce_task = asyncio.get_running_loop().create_task(self._announce())
         if self._loop_task is None or self._loop_task.done():
             self._loop_task = asyncio.get_running_loop().create_task(self._run_mode())
+        hub = self._server.audio
+        if hub is not None and hub.on_barge is None:  # once: the body learns the setting at connect
+            hub.on_barge = self.on_barge
+            hub.barge_mode = (self.barge_in, self.barge_margin)
 
     async def set_mode(self, mode: str) -> str:
         if mode not in MODES:
@@ -491,19 +548,19 @@ class ListenService:
         else:
             self.start()
 
-    async def _interrupt_and_listen(self) -> Transcript | None:
-        log.info("talk while speaking: speech stopped, listening")
+    async def _interrupt_and_listen(self, since: float | None = None) -> Transcript | None:
+        log.info("%s while speaking: speech stopped, listening", "voice" if since else "talk")
         if self.stop_speaking is not None:
             with contextlib.suppress(Exception):
                 await self.stop_speaking()
-        return await self.listen_once()
+        return await self.listen_once(since=since)
 
-    async def listen_once(self, wait_s: float = 8.0) -> Transcript | None:
+    async def listen_once(self, wait_s: float = 8.0, since: float | None = None) -> Transcript | None:
         """One sentence, now (the Talk key, the console, the panel). The mode's loop pauses meanwhile."""
         paused = self._loop_task is not None and not self._loop_task.done()
         await self._stop_loop()
         try:
-            t = await self._hear(wait_s, show_listening=True)
+            t = await self._hear(wait_s, show_listening=True, since=since)
             if await self._respond(t):
                 await self._follow_up()
             return t
@@ -529,7 +586,9 @@ class ListenService:
             await asyncio.sleep(0.05)
         await asyncio.sleep(0.3)
 
-    async def _hear(self, wait_s: float, show_listening: bool) -> Transcript | None:
+    async def _hear(
+        self, wait_s: float, show_listening: bool, since: float | None = None
+    ) -> Transcript | None:
         hub = self._hub()
         assert self._recorder is not None
         await self._quiet(hub)
@@ -537,7 +596,7 @@ class ListenService:
         if show_listening:
             await self._card("Listening...", "Say it now.", ttl_s=int(wait_s) + 15)
         try:
-            ep = await self._recorder.utterance(wait_s)
+            ep = await self._recorder.utterance(wait_s, since=since)
         finally:
             self.state = "idle"
         if not ep.started:
@@ -953,12 +1012,13 @@ class ListenService:
     async def _announce(self, poll_s: float = 0.25, every_s: float = 5.0) -> None:
         """listen_state to the body and the head: on every change, and every few seconds (a device
         that just connected catches up)."""
-        last: tuple[str, str, bool, bool] | None = None
+        last: tuple[str, str, bool, bool, bool] | None = None
         sent_at = 0.0
         while True:
             await asyncio.sleep(poll_s)
             privacy = bool(self._server.body.privacy)
-            now = (self.state, self.mode, privacy, bool(getattr(self.brain, "small_talk", False)))
+            muted = self._server.body.last_body_state.get("muted") is True
+            now = (self.state, self.mode, privacy, bool(getattr(self.brain, "small_talk", False)), muted)
             if now == last and time.monotonic() - sent_at < every_s:
                 continue
             roles = [r for r in (Role.BODY, Role.HEAD) if self._server.session(r) is not None]
@@ -970,6 +1030,7 @@ class ListenService:
                 fields["small_talk"] = bool(getattr(self.brain, "small_talk", False))  # the body's menu
             if self.mode == "wake":
                 fields["phrase"] = self.status()["wake_phrase"][:24]
+            fields["muted"] = muted  # the head shows a crossed-out speaker
             # The body's status bar, and the head's LEDs (green while it listens).
             for role in roles:
                 with contextlib.suppress(NotConnectedError, TimeoutError, ValueError):

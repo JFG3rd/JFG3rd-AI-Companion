@@ -24,7 +24,13 @@ enum class Kind : uint8_t {
     CaptureStart = 6,  // Pi -> body: start sending the mic (only if privacy is off)
     CaptureStop  = 7,  // Pi -> body: stop sending the mic
     Volume       = 8,  // Pi -> body: payload 1 byte, speaker volume 0..100 (saved on the body)
+    MicRef       = 9,  // body -> Pi: 20 ms interleaved: mic, ref (the echo test), or levels (the trace)
+    RefTest      = 10, // Pi -> body: 1 byte: 1 = MicRef (mic, ref), 2 = trace (raw/clean/ref levels while speaking), 0 = stop
+    BargeIn      = 11, // body -> Pi: no payload; someone talks over the robot (cleaned MicPcm follows)
+    BargeMode    = 12, // Pi -> body: payload 2 bytes, on (1/0) and the margin in dB
+    Mute         = 13, // Pi -> body: payload 1 byte, the speaker mute on (1) / off (0) (saved on the body)
 };
+constexpr Kind kLastKind = Kind::Mute;
 
 struct Header {
     Kind kind        = Kind::Hello;

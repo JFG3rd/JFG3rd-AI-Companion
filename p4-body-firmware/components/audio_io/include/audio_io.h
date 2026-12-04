@@ -27,6 +27,13 @@ bool audio_io_ready(void);
 size_t audio_io_play(const int16_t *mono, size_t frames, TickType_t timeout);
 /* Read mono samples (the mic is the left slot). Returns the frames read. */
 size_t audio_io_capture(int16_t *mono, size_t frames, TickType_t timeout);
+/* Both slots: the mic (left) and the right slot, which carries what the DAC plays
+ * while the echo reference is on. Either pointer may be NULL. */
+size_t audio_io_capture_ref(int16_t *mic, int16_t *ref, size_t frames, TickType_t timeout);
+/* The codec's echo reference (ES8311 REG44 "dac2adc", 0x58 as Espressif's
+ * esp_codec_dev sets it): the DAC signal on the right ADC slot, sample-aligned
+ * with the mic. Off restores the register's boot value. */
+esp_err_t audio_io_set_reference(bool on);
 
 /* Speaker volume 0..100 (codec DAC). The amplifier is switched separately so
  * an idle speaker does not hiss. */

@@ -345,3 +345,57 @@ async def test_mic_messages_with_several_frames_are_split(server):
                 break
             await asyncio.sleep(0.02)
     assert [len(g) for g in got] == [FRAME_BYTES] * 4
+
+
+async def test_a_barge_in_is_reported_and_its_first_words_kept(server):
+    """Slice F: the body says someone talks over the robot, then sends the cleaned pre-roll; the hub
+    reports it, a recorder started afterwards still gets those first words, and the body learns the
+    barge-in setting as it connects."""
+    from companion.audio.listen import MicRecorder
+
+    hub = server.audio = AudioHub(lead_s=0.2)
+    hub.barge_mode = (True, 12)
+    barged: list[float] = []
+    hub.on_barge = lambda: barged.append(hub.barge_at)
+    rec = MicRecorder(hub)
+    async with connect(f"ws://127.0.0.1:{server.port}/audio") as ws:
+        await ws.send(encode(Kind.HELLO, 0, b"body-test"))
+        mode = decode(await asyncio.wait_for(ws.recv(), 2))
+        assert mode.kind is Kind.BARGE_MODE and mode.payload == bytes([1, 12])
+        await ws.send(encode(Kind.MIC_PCM, 1, b"\x00\x00" * (FRAME_BYTES // 2)))  # before: not wanted
+        await asyncio.sleep(0.05)
+        await ws.send(encode(Kind.BARGE_IN, 2))
+        await ws.send(encode(Kind.MIC_PCM, 5, b"\x10\x00" * (FRAME_BYTES // 2)))  # pre-roll: quiet, then...
+        loud = (b"\x00\x40\x00\xc0" * (FRAME_BYTES // 4)) * 3  # 60 ms of a loud voice
+        await ws.send(encode(Kind.MIC_PCM, 3, loud))
+        await ws.send(encode(Kind.MIC_PCM, 4, loud))
+        for _ in range(50):
+            if barged and len(rec._recent) >= 8:
+                break
+            await asyncio.sleep(0.02)
+        assert len(barged) == 1
+        listening = asyncio.create_task(rec.utterance(wait_s=0.3, since=barged[0]))
+        await asyncio.sleep(0.1)
+        ep = rec._endpointer
+        assert ep is not None and ep.started and len(ep._speech) == 7  # the pre-roll counted
+        assert ep.floor_db < -60  # the room's level: the quiet start, not the voice
+        listening.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await listening
+        await hub.set_barge_mode(False, 10)
+        for _ in range(10):
+            f = decode(await asyncio.wait_for(ws.recv(), 2))
+            if f.kind is Kind.BARGE_MODE:
+                break
+        assert f.payload == bytes([0, 10])
+
+
+def test_mute_and_privacy_commands_parse() -> None:
+    """The panel's menu: mute on/off; privacy only on (the red key on the body switches it off)."""
+    from companion.cli import CommandError, parse_command
+
+    assert parse_command("mute on").args == (True,) and parse_command("mute off").args == (False,)
+    assert parse_command("privacy on").name == "privacy"
+    with pytest.raises(CommandError):
+        parse_command("privacy off")
+    assert decode(encode(Kind.MUTE, 1, b"\1")).kind is Kind.MUTE

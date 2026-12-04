@@ -31,6 +31,18 @@
       <span class="pill" id="pillBody">body …</span>
     </div>
     <nav class="pages" id="devicePages"></nav>
+    <div class="quick" id="quick" aria-label="The robot">
+      <label for="qVolume">🔊 Volume <output id="qVolumeOut">–</output></label>
+      <input type="range" id="qVolume" min="0" max="100" step="5" value="70" disabled>
+      <div class="quick-row">
+        <button id="qMute" title="The body's speaker on or off (saved on the body)" disabled>Mute</button>
+        <button id="qPrivacy" title="Privacy on: the robot stops listening. Only the red key on the body switches it off again." disabled>Privacy</button>
+      </div>
+      <div class="quick-row">
+        <button id="qWhat" title="Comes with the body camera (next, after interrupting by voice): a picture, and Claude says what it sees" disabled>What is this?</button>
+        <button id="qScan" title="Comes with the body camera: reads a document you hold up to it" disabled>Scan</button>
+      </div>
+    </div>
     <div class="theme" id="themeSwitch" role="group" aria-label="Colours">
       <button data-theme-set="auto" title="Follow this computer or phone">Auto</button>
       <button data-theme-set="light">☀ Light</button>
@@ -75,6 +87,9 @@
       <button data-cmd="listen reply canned" data-reply="canned" title="Answer greetings, the time, the date, thanks...; otherwise say it back">Simple answers</button>
       <button data-cmd="listen reply claude" data-reply="claude" title="Claude answers (set it up on the Claude card); what it hears is sent to Anthropic">Claude</button>
     </div>
+    <label class="row" title="While it speaks, the body takes its own voice out of the microphone (echo cancellation); if someone talks over it, it stops and listens. A TV or a loud room may stop it now and then.">
+      <input type="checkbox" id="bargeIn"> Talk over it to interrupt <small>(it stops and listens; best in a quiet room)</small>
+    </label>
     <div class="buttons" id="listenFollow">
       <span title="After Claude has answered aloud it keeps listening this long: ask on without the wake phrase or a tap">Listen on after an answer:</span>
       <button data-cmd="listen followup off" data-follow="0">Off</button>

@@ -26,6 +26,15 @@ config NET_MGR_AP_PASS_PREFIX
         in the boot log and on the setup screen; never write a real one into
         the docs.
 
+config NET_MGR_DEVICE_NAME
+    string "Device name"
+    default ""
+    help
+        The device's name on the network: its DHCP host name, its mDNS name
+        (<name>.local) and its NetBIOS name (upper case), at most 15
+        characters. What routers such as the FRITZ!Box and Windows show.
+        Empty: the mDNS name is <mDNS prefix>-xxxx, no NetBIOS name.
+
 config NET_MGR_MDNS_PREFIX
     string "mDNS hostname prefix"
     default "stackchan-body"

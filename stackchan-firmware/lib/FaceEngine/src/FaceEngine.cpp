@@ -157,8 +157,25 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
         drawBrow(static_cast<int>(FX(kEyeRightX)), p.right, false);
     }
     _canvas.pushSprite(_display, kAreaX, kAreaY);
+    if (force && _muted) {
+        drawMuted();  // outside the face area: stays until the next full repaint
+    }
     _last_frame_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
     return true;
+}
+
+// A speaker crossed out in red, in the top right corner (x 284..316, y 4..30): right of the
+// face area (which ends at x 276), so the face frames never draw over it.
+void FaceEngine::drawMuted()
+{
+    lgfx::LovyanGFX& d = *_display;
+    const uint16_t ink = 0xFFFF, red = 0xF800;  // white on dark grey: readable on every face colour
+    constexpr int x = 284, y = 6;
+    d.fillRoundRect(x - 3, y - 3, 35, 30, 6, 0x2104);
+    d.fillRect(x, y + 8, 7, 9, ink);                      // the speaker's box
+    d.fillTriangle(x + 6, y + 12, x + 15, y + 2, x + 15, y + 23, ink);  // its cone
+    d.drawWideLine(x + 18, y + 6, x + 28, y + 18, 3, red);  // crossed out
+    d.drawWideLine(x + 28, y + 6, x + 18, y + 18, 3, red);
 }
 
 void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure,

@@ -177,7 +177,8 @@ void App::begin()
 
     BridgeConfig bc;
     bc.networks              = &_wifi;
-    bc.hostname              = _device_id;
+    bc.hostname              = config::DEVICE_NAME;
+    bc.netbios_name          = config::DEVICE_NAME;
     bc.host                  = PI_HOST;
     bc.port                  = PI_PORT;
     bc.path                  = config::WS_PATH;
@@ -1252,7 +1253,9 @@ void App::renderFace(uint32_t now, bool force)
     applySpeech(p, now);
     p.left.closure     = std::max(_blink.left(), _idle.sleepClosure());   // asleep: the lids breathe
     p.right.closure    = std::max(_blink.right(), _idle.sleepClosure());
-    _screen.showFace(p, 0.0f);
+    // The body's speaker is muted: a crossed-out speaker in the top right corner (listen_state, 2026-12-04).
+    const bool fresh = _session && _listen_at != 0 && now - _listen_at < 15000;
+    _screen.showFace(p, 0.0f, fresh && _listen.muted == 1);
 }
 
 void App::renderStatus()

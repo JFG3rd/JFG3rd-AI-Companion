@@ -80,12 +80,44 @@ function pill(id, text, cls) {
 
 // ------------------------------------------------------------------ state
 
+// The menu's quick controls (volume, mute, privacy; the camera's buttons wait for the camera).
+function showQuick(connected, b) {
+  const vol = $("qVolume"), mute = $("qMute"), priv = $("qPrivacy");
+  const has = connected && b.volume != null;
+  mute.disabled = !has;
+  vol.disabled = !has || !!b.muted;  // muted: the volume does nothing until the speaker is on again
+  if (has && document.activeElement !== vol) {
+    vol.value = b.volume;
+    $("qVolumeOut").textContent = `${b.volume} %`;
+  }
+  if (!has) $("qVolumeOut").textContent = "–";
+  mute.textContent = b.muted ? "🔇 Muted" : "Mute";
+  mute.setAttribute("aria-pressed", b.muted ? "true" : "false");
+  priv.disabled = !connected || !!b.privacy;  // the Pi may switch it on, only the red key switches it off
+  priv.textContent = b.privacy ? "🔴 Privacy on" : "Privacy";
+  priv.classList.toggle("alert", !!b.privacy);
+  priv.title = b.privacy ? "Privacy is on: press the red key on the body to switch it off"
+    : "Privacy on: the robot stops listening. Only the red key on the body switches it off again.";
+}
+
+function setupQuick() {
+  $("qVolume").oninput = (e) => ($("qVolumeOut").textContent = `${e.target.value} %`);
+  $("qVolume").onchange = (e) => { send(`volume ${e.target.value}`); e.target.blur(); };
+  $("qMute").onclick = () => send(`mute ${$("qMute").getAttribute("aria-pressed") === "true" ? "off" : "on"}`);
+  $("qPrivacy").onclick = () => {
+    if (confirm("Switch privacy on? The robot stops listening. Only the red key on the body switches it off again.")) {
+      send("privacy on");
+    }
+  };
+}
+
 function showState(s) {
   const h = s.head, b = s.body;
   pill("pillHead", s.connected.head ? `head ${h.rtt_ms ?? "–"} ms` : "head offline", s.connected.head ? "ok" : "bad");
   pill("pillBody", s.connected.body ? `body ${b.rtt_ms ?? "–"} ms` : "body offline", s.connected.body ? "ok" : "bad");
 
   showPages(s.pages || {});
+  showQuick(s.connected.body, b);
   const idle = h.idle && h.idle !== "awake" ? ` · ${h.idle}` : "";
   $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}${idle}` : "";
   const pose = h.pose || {};
@@ -152,6 +184,7 @@ function showListening(l) {
       + ` · ${REPLY_NAMES[l.reply] || l.reply} · speech model ${l.model}` + (l.error ? ` · ${l.error}` : "");
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
   for (const b of document.querySelectorAll("#listenReplies button")) b.classList.toggle("on", b.dataset.reply === l.reply);
+  if (document.activeElement !== $("bargeIn")) $("bargeIn").checked = !!l.barge_in;
   for (const b of document.querySelectorAll("#listenFollow button")) b.classList.toggle("on", Number(b.dataset.follow) === (l.follow_up_s ?? 0));
   $("wakeNow").textContent = (l.wake_phrase || "–") + (l.wake_typed ? " (typed; Whisper listens for it)" : "");
   $("wakeLast").textContent = l.last_wake ? `Last woken ${l.last_wake}` : "";
@@ -248,6 +281,7 @@ function setupClaude() {
   $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
   $("claudeMode").onchange = (e) => { send(`claude mode ${e.target.value}`); e.target.blur(); };
   $("claudeSmallTalk").onchange = (e) => { send(`claude smalltalk ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+  $("bargeIn").onchange = (e) => { send(`listen bargein ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
   $("claudeEmotions").onchange = (e) => { send(`claude emotions ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
 }
 
@@ -1462,6 +1496,7 @@ setupLooks();
 setupTracking();
 setupVoice();
 setupClaude();
+setupQuick();
 setupProfile();
 setupCosts();
 setupArchive();

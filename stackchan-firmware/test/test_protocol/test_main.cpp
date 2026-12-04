@@ -490,8 +490,14 @@ void test_listen_state_small_talk()
     const char* plain = R"({"type":"listen_state","state":"idle","mode":"tap"})";
     TEST_ASSERT_TRUE(parseListenState(plain, std::strlen(plain), u));
     TEST_ASSERT_EQUAL_INT8(-1, u.small_talk);
-    const char* bad = R"({"type":"listen_state","state":"idle","mode":"tap","small_talk":"yes"})";
+    const char* bad = R"({"type":"listen_state","state":"idle","mode":"tap","small_talk":"yes")";
     TEST_ASSERT_FALSE(parseListenState(bad, std::strlen(bad), u));
+    TEST_ASSERT_EQUAL_INT8(-1, u.muted);  // the body's mute (the head's symbol): not said
+    const char* muted = R"({"type":"listen_state","state":"idle","mode":"tap","muted":true})";
+    TEST_ASSERT_TRUE(parseListenState(muted, std::strlen(muted), u));
+    TEST_ASSERT_EQUAL_INT8(1, u.muted);
+    const char* odd = R"({"type":"listen_state","state":"idle","mode":"tap","muted":1})";
+    TEST_ASSERT_FALSE(parseListenState(odd, std::strlen(odd), u));
 }
 
 void test_parse_cost()

@@ -8,6 +8,7 @@ idf_component_register(
         esp_wifi
         esp_netif
         esp_event
+        esp_eth
     PRIV_REQUIRES
         freertos
         log

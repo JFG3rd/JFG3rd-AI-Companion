@@ -68,6 +68,8 @@ typedef enum {
     NET_LINK_AP_UP,
 } net_link_state_t;
 net_link_state_t net_mgr_get_link_state(char *ssid_out, size_t ssid_len);
+/* True while the body is on the Ethernet cable (the Wi-Fi standing by). */
+bool net_mgr_on_ethernet(void);
 
 /* Per-device mDNS hostname without the ".local" suffix, e.g.
  * "stackchan-body-1a2b". Always valid after net_mgr_init(); the name is

@@ -18,6 +18,9 @@ extern lv_font_t body_font_48;
 
 void body_fonts_init(void);
 
+/* Icons LVGL's LV_SYMBOL_* set lacks, in the body fonts (Font Awesome code points). */
+#define BODY_SYMBOL_ETHERNET "\xEF\x9E\x96" /* U+F796, beside LV_SYMBOL_WIFI on the status bar */
+
 #ifdef __cplusplus
 }
 #endif

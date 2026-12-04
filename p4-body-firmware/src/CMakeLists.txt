@@ -41,4 +41,5 @@ idf_component_register(
         settings_mgr
         web_server
         audio_io
+        speexdsp
 )

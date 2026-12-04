@@ -47,6 +47,8 @@ say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice s
 voice [list [en|de]]  the voices; voice use|try en|de NAME [SPEAKER], voice speaker|pitch|speed en|de N,
                     voice reset en|de (pitch -25..25 %, speed 70..140 %; try = hear it without switching)
 volume PCT          the body's speaker volume 0..100 (saved on the body)
+mute on|off         the body's speaker mute (saved on the body)
+privacy on          privacy on: it stops listening (only the red key on the body switches it off)
 listen              hear one sentence from the body's microphone (until you pause) and show the text;
                     listen mode tap|wake|always (how it starts listening), listen status,
                     listen log on|off (also write what is heard into the log; off by default),
@@ -79,6 +81,9 @@ profile             who the robot lives with (T1): status; profile name|language
                     on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
                     note remove ID (also by voice: "remember that ...", "forget ...")
 listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
+listen echotest [en|de]  play a sentence and measure how the robot hears itself (for barge-in)
+listen bargetrace [en|de]  a long paragraph; saves raw, cleaned and reference audio (barge-in tuning)
+listen bargein on|off|margin DB  talking over it stops it and is heard (margin 3..30 dB, default 10)
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
 latency             latency summary (p50/p95) collected so far
@@ -103,6 +108,8 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from companion.archive import Archive
+from companion.audio.echo import analyze as echo_analyze
+from companion.audio.echo import describe_trace, trace_levels, wav_stereo
 from companion.audio.hub import AudioHub
 from companion.audio.lipsync import MouthTrack
 from companion.audio.listen import MicRecorder, describe_recording, save_recording
@@ -170,6 +177,32 @@ _BODY_SUBCOMMANDS = (
     "shift",
 )
 _ROTATIONS = (0, 90, 180, 270)
+# The echo test's sentence: long enough (~6 s) for the delay and the filter estimate, with lows and highs.
+ECHO_TEST_TEXT = {
+    "en": "This is the echo test. I am talking so that I can hear how my own voice reaches my microphone, "
+    "from the deep sounds to the sharp ones, like sixty-six sizzling sausages.",
+    "de": "Das ist der Echotest. Ich spreche, damit ich höre, wie meine eigene Stimme mein Mikrofon "
+    "erreicht, von den tiefen Tönen bis zu den scharfen, wie sechsundsechzig zischende Würstchen.",
+}
+# The barge-in trace's paragraph: ~25 s of speech, to talk over (or not).
+BARGE_TRACE_TEXT = {
+    "en": (
+        "Cologne is one of the oldest cities in Germany. The Romans founded it almost two thousand "
+        "years ago, on the left bank of the Rhine. In the Middle Ages it became one of the largest "
+        "and richest cities in Europe, and its cathedral took more than six hundred years to "
+        "finish. Much of the old town was destroyed in the Second World War, but the cathedral "
+        "survived. Today the city is known for its carnival, its museums, its bridges over the "
+        "Rhine, and a local beer served in small glasses."
+    ),
+    "de": (
+        "Köln ist eine der ältesten Städte Deutschlands. Die Römer haben sie vor fast zweitausend "
+        "Jahren am linken Ufer des Rheins gegründet. Im Mittelalter wurde sie zu einer der größten "
+        "und reichsten Städte Europas, und am Dom wurde mehr als sechshundert Jahre gebaut. Ein "
+        "großer Teil der Altstadt wurde im Zweiten Weltkrieg zerstört, aber der Dom blieb stehen. "
+        "Heute ist die Stadt bekannt für den Karneval, ihre Museen, ihre Brücken über den Rhein und "
+        "ein Bier, das in kleinen Gläsern serviert wird."
+    ),
+}
 CALM_AFTER_S = 2.5  # after an answer with a feeling, the face goes back to neutral
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
@@ -462,12 +495,37 @@ def parse_command(line: str) -> Command | None:
             if len(raw_args) != 2 or raw_args[1].lower() not in ("base", "small", "tiny", "medium"):
                 raise CommandError("listen model: base | small (tiny, medium if downloaded)")
             return Command("listen", ("model", raw_args[1].lower()))
+        if raw_args[0].lower() in ("bargein", "barge-in", "barge"):
+            rest = [w.lower() for w in raw_args[1:]]
+            if rest in (["on"], ["off"]):
+                return Command("listen", ("barge", rest[0] == "on", None))
+            if len(rest) == 2 and rest[0] == "margin" and rest[1].isdigit() and 3 <= int(rest[1]) <= 30:
+                return Command("listen", ("barge", None, int(rest[1])))
+            raise CommandError("listen bargein on | off | margin 3..30")
+        if raw_args[0].lower() == "bargetrace" and len(raw_args) <= 2:
+            lang = raw_args[1].lower() if len(raw_args) == 2 else "en"
+            if lang not in ("en", "de"):
+                raise CommandError("listen bargetrace [en|de]")
+            return Command("listen", ("bargetrace", lang))
+        if raw_args[0].lower() == "echotest" and len(raw_args) <= 2:
+            lang = raw_args[1].lower() if len(raw_args) == 2 else "en"
+            if lang not in ("en", "de"):
+                raise CommandError("listen echotest [en|de]")
+            return Command("listen", ("echotest", lang))
         if raw_args[0].lower() != "record" or len(raw_args) > 2:
             raise CommandError("listen: expected nothing, model SIZE or record [SECONDS]")
         seconds = _numbers("listen record", raw_args[1:]) if len(raw_args) > 1 else (5.0,)
         if not 1 <= seconds[0] <= 30:
             raise CommandError("listen record: 1..30 seconds")
         return Command("listen", ("record", seconds[0]))
+    if name == "mute":
+        if len(raw_args) != 1 or raw_args[0].lower() not in ("on", "off"):
+            raise CommandError("mute on|off")
+        return Command("mute", (raw_args[0].lower() == "on",))
+    if name == "privacy":
+        if len(raw_args) != 1 or raw_args[0].lower() != "on":
+            raise CommandError("privacy on (only the red key on the body switches it off)")
+        return Command("privacy", (True,))
     if name == "volume":
         if len(raw_args) != 1:
             raise CommandError("volume: expected 0..100")
@@ -793,6 +851,14 @@ class CommandRunner:
                         return "answered as if heard (see the Listening card)"
                     case "record":
                         return await self._listen_record(float(cmd.args[1]))
+                    case "barge":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        return await self.listen.set_barge(cmd.args[1], cmd.args[2])
+                    case "bargetrace":
+                        return await self._barge_trace(str(cmd.args[1]))
+                    case "echotest":
+                        return await self._echo_test(str(cmd.args[1]))
                     case "mode":
                         if self.listen is None:
                             return "the listening service is not running"
@@ -834,6 +900,12 @@ class CommandRunner:
                         return f"speech-to-text model: {size}"
                     case _:
                         return await self._listen_once()
+            case "mute":
+                await self._audio_hub().set_muted(bool(cmd.args[0]))
+                return "the body's speaker is muted" if cmd.args[0] else "the body's speaker is on"
+            case "privacy":
+                reply = await self._server.request(MsgType.PRIVACY, to=Role.BODY, on=True)
+                return _ack_text(reply, "privacy on: the robot stops listening (the red key switches it off)")
             case "volume":
                 hub = self._audio_hub()
                 await hub.set_volume(int(cmd.args[0]))
@@ -1336,6 +1408,70 @@ class CommandRunner:
         pcm, frames = await self._recorder.record(seconds)
         path = save_recording(self._recordings_dir, pcm) if pcm else self._recordings_dir
         return describe_recording(seconds, pcm, frames, path)
+
+    async def _barge_trace(self, lang: str) -> str:
+        """Tuning barge-in: a long paragraph on the speaker while the body sends, per 20 ms frame, the
+        loudness of its raw mic, of the mic after its echo canceller, and of the reference; saved as CSV.
+        Talk over it (or not) to see what the detector sees; the body logs where it would have fired."""
+        hub = self._audio_hub()
+        if self.tts is None or not self.tts.available(lang):
+            return "the trace needs a voice (no text-to-speech for this language)"
+        got: list[bytes] = []
+        hub.on_mic_ref = lambda payload: (
+            got.append(payload) if len(payload) % 6 == 0 and len(payload) < 640 else None
+        )
+        try:
+            await hub.ref_test(True, trace=True)
+            await self._say(lang, BARGE_TRACE_TEXT[lang])
+            if self._speaking is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(asyncio.shield(self._speaking), 60)
+            await asyncio.sleep(0.6)
+        finally:
+            hub.on_mic_ref = None
+            with contextlib.suppress(Exception):
+                await hub.ref_test(False)
+        levels = trace_levels(b"".join(got))
+        if not levels:
+            return "nothing received: is barge-in off, or the body's firmware older than the trace?"
+        self._recordings_dir.mkdir(parents=True, exist_ok=True)
+        path = self._recordings_dir / time.strftime("trace-%Y%m%d-%H%M%S.csv")
+        path.write_text("raw_dbfs,clean_dbfs,ref_dbfs\n" + "".join(f"{a},{b},{c}\n" for a, b, c in levels))
+        return f"{describe_trace(levels)} -> {path}"
+
+    async def _echo_test(self, lang: str) -> str:
+        """Slice F, stage 0: a sentence on the speaker while the body sends its mic and its codec's echo
+        reference; what the echo canceller on the body will have to deal with."""
+        hub = self._audio_hub()
+        if self.tts is None or not self.tts.available(lang):
+            return "the echo test needs a voice (no text-to-speech for this language)"
+        if self._server.body.privacy:
+            return "privacy is on (the red key): the body sends no sound"
+        got: list[bytes] = []
+        hub.on_mic_ref = got.append
+        text = ECHO_TEST_TEXT[lang]
+        try:
+            await hub.ref_test(True)
+            await asyncio.sleep(1.0)  # the room alone first
+            await self._say(lang, text)
+            if self._speaking is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(asyncio.shield(self._speaking), 25)
+            await asyncio.sleep(0.8)  # the room's echo dies away
+        finally:
+            hub.on_mic_ref = None
+            with contextlib.suppress(Exception):
+                await hub.ref_test(False)
+        stereo = b"".join(got)
+        if not stereo:
+            return "nothing received: is the body's firmware older than the echo test, or privacy on?"
+        volume = self._server.body.last_body_state.get("volume")
+        report = await asyncio.to_thread(echo_analyze, stereo, volume if isinstance(volume, int) else None)
+        self._recordings_dir.mkdir(parents=True, exist_ok=True)
+        path = self._recordings_dir / time.strftime("echo-%Y%m%d-%H%M%S.wav")
+        path.write_bytes(wav_stereo(stereo))
+        log.info("%s", report.describe())
+        return f"{report.describe()} -> {path}"
 
     async def _send_mouth(self, level: float) -> None:
         await self._server.send(MsgType.MOUTH, to=Role.HEAD, open=level)
