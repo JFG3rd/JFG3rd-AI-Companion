@@ -47,6 +47,8 @@ log = logging.getLogger(__name__)
 
 MODES = ("tap", "wake", "always")
 CARD_ID = "listen"
+FOLLOW_UP_S = 6.0  # after a spoken Claude answer it listens this long for more, no wake phrase (slice D)
+FOLLOW_UP_RANGE = (2.0, 20.0)  # what the setting allows (0 switches it off)
 CALM_WRITTEN_S = 6.0  # a written answer (workspace): the feeling stays a little longer, then neutral
 WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
@@ -166,6 +168,7 @@ class ListenService:
             None  # Captions (captions.py): what it heard, under the body; set by the companion
         )
         self.mode = "tap"
+        self.follow_up_s = FOLLOW_UP_S  # 0: off
         self.wake_model = "hey_jarvis_v0.1"  # a stand-in until "hey robot" is trained
         self.state = "idle"  # idle | waiting (for the wake phrase or a sentence) | listening | thinking
         self.asking = False  # thinking while Claude answers (not while turning speech into text)
@@ -177,7 +180,7 @@ class ListenService:
         self.history: deque[dict[str, Any]] = deque(maxlen=20)
         self._recorder: MicRecorder | None = None
         self._loop_task: asyncio.Task[None] | None = None
-        self._once_task: asyncio.Task[Transcript | None] | None = None
+        self._once_task: asyncio.Task[Any] | None = None
         self._wake: WakeDetector | None = None
         self._stopping: asyncio.Task[None] | None = None
         self._announce_task: asyncio.Task[None] | None = None
@@ -199,6 +202,10 @@ class ListenService:
             self.log_text = data.get("log_text") is True
             if data.get("reply") in REPLY_MODES:
                 self.reply = data["reply"]
+            follow = data.get("follow_up_s")
+            if isinstance(follow, (int, float)) and not isinstance(follow, bool):
+                lo, hi = FOLLOW_UP_RANGE
+                self.follow_up_s = 0.0 if follow <= 0 else min(max(float(follow), lo), hi)
             typed = data.get("typed")
             if isinstance(typed, list):
                 self.typed = [p for p in typed if isinstance(p, str) and _PHRASE_OK.match(p)][:MAX_TYPED]
@@ -213,6 +220,7 @@ class ListenService:
                     "log_text": self.log_text,
                     "typed": self.typed,
                     "reply": self.reply,
+                    "follow_up_s": self.follow_up_s,
                 }
             )
         )
@@ -228,6 +236,17 @@ class ListenService:
             "canned": "replies: fixed answers to everyday phrases, otherwise it says it back",
             "claude": "replies: Claude answers (what it hears is sent to Anthropic)",
         }[mode]
+
+    def set_follow_up(self, seconds: float) -> str:
+        """How long it keeps listening after a spoken Claude answer (0: not at all)."""
+        lo, hi = FOLLOW_UP_RANGE
+        if seconds != 0 and not lo <= seconds <= hi:
+            return f"follow-up: off, or {lo:g} to {hi:g} seconds"
+        self.follow_up_s = float(seconds)
+        self._save()
+        if not seconds:
+            return "follow-up off: after an answer it waits for the Talk key or the wake phrase again"
+        return f"follow-up: after an answer it listens {seconds:g} s more (no wake phrase needed)"
 
     def set_log_text(self, on: bool) -> str:
         self.log_text = on
@@ -387,6 +406,7 @@ class ListenService:
             "top_touch": top if isinstance(top, int) and self._server.connected else None,
             "mode": self.mode,
             "reply": self.reply,
+            "follow_up_s": self.follow_up_s,
             "state": self.state,
             "asking": self.asking,
             "model": self.stt.size,
@@ -484,7 +504,8 @@ class ListenService:
         await self._stop_loop()
         try:
             t = await self._hear(wait_s, show_listening=True)
-            await self._respond(t)
+            if await self._respond(t):
+                await self._follow_up()
             return t
         except NotConnectedError as exc:
             self.last_error = str(exc)
@@ -577,7 +598,8 @@ class ListenService:
                 elif self.typed_phrase is not None:
                     rest, lang = await self._spot_typed(self.typed_phrase)
                     if len(rest.split()) >= 2:  # "hey robot, what time is it": the sentence came along
-                        await self._heard_text(rest, lang)
+                        if await self._heard_text(rest, lang):
+                            await self._follow_up()
                     else:
                         await self._answer_and_hear()
                 else:
@@ -597,7 +619,44 @@ class ListenService:
         if self.say:
             with contextlib.suppress(Exception):
                 await self.say("Yes?")
-        await self._respond(await self._hear(wait_s=6.0, show_listening=True))
+        if await self._respond(await self._hear(wait_s=6.0, show_listening=True)):
+            await self._follow_up()
+
+    async def _follow_up(self) -> None:
+        """Slice D: after Claude has answered aloud, listen a few seconds more without the wake phrase
+        or a tap (green LEDs, the curious face, from listen_state). Silence ends it; a voice command is
+        done and ends it too ("stop", "louder"); another question is answered and the window opens
+        again. Not in the always mode (it listens anyway) or with privacy on."""
+        while self.follow_up_s > 0 and self.mode != "always" and not self._server.body.privacy:
+            log.info("follow-up: %g s of listening once it has spoken", self.follow_up_s)
+            t = await self._hear(self.follow_up_s, show_listening=False)
+            if t is None or not t.text:
+                log.info("follow-up: nothing more, back to waiting")
+                return
+            if not await self._respond(t):
+                return
+
+    def _follow_up_later(self) -> None:
+        """The follow-up after an answer to typed text (`listen hear`): in the background, like a Talk
+        tap (the mode's loop pauses meanwhile; a tap or privacy ends it)."""
+        if self.follow_up_s <= 0 or self.mode == "always":
+            return
+        if self._once_task is not None and not self._once_task.done():
+            return
+
+        async def run() -> None:
+            paused = self._loop_task is not None and not self._loop_task.done()
+            await self._stop_loop()
+            try:
+                await self._follow_up()
+            except NotConnectedError as exc:
+                self.last_error = str(exc)
+            finally:
+                if paused:
+                    self.start()
+
+        self._once_started = time.monotonic()
+        self._once_task = asyncio.get_running_loop().create_task(run())
 
     async def _command(self, text: str, lang: str) -> bool:
         """A voice command: done (and its answer spoken). False if the text is no command now."""
@@ -659,29 +718,33 @@ class ListenService:
 
         self._ask_task = loop.create_task(run())
 
-    async def _respond(self, t: Transcript | None, lang: str | None = None) -> None:
-        """Say something to what was heard (a voice command, else the reply mode); note it in the history."""
+    async def _respond(self, t: Transcript | None, lang: str | None = None) -> bool:
+        """Say something to what was heard (a voice command, else the reply mode); note it in the history.
+        True if Claude answered aloud: then the follow-up window opens (slice D)."""
         if t is None or not t.text:
-            return
+            return False
         lang = "de" if (lang or t.language) == "de" else "en"
         source, self._source = self._source, "voice"  # typed (listen hear) once, then voice again
         if await self._command(t.text, lang):
-            return
+            return False
         if self.reply == "claude" and self.brain is not None and self.say_stream is not None:
             # Slice B: each sentence is spoken as soon as Claude has written it.
             if await self.say_stream(self._claude_sentences(t.text, lang, source), lang):
-                return
+                return True
             reply = await self._ask_claude(t.text, lang)
         elif self.reply == "claude":
             reply = await self._ask_claude(t.text, lang)
         else:
             reply = reply_for(t.text, lang, self.reply)
         if not reply or self.say is None:
-            return
+            return False
         if self.history and self.history[-1]["text"] == t.text:
             self.history[-1]["reply"] = reply
-        with contextlib.suppress(Exception):
+        try:
             await self.say(reply, lang)
+        except Exception:
+            return False
+        return self.reply == "claude"
 
     async def ask_typed(
         self, text: str, lang: str, attachments: list[Any] | None = None, speak: bool = True
@@ -817,10 +880,11 @@ class ListenService:
     async def hear_text(self, text: str, lang: str = "en") -> None:
         """Typed text answered as if it had been heard (`listen hear`): a command, else the reply mode."""
         self._source = "typed"
-        await self._heard_text(text, "de" if lang == "de" else "en")
+        if await self._heard_text(text, "de" if lang == "de" else "en"):
+            self._follow_up_later()
 
-    async def _heard_text(self, text: str, lang: str = "en") -> None:
-        """A sentence that came with the wake phrase: shown like any other."""
+    async def _heard_text(self, text: str, lang: str = "en") -> bool:
+        """A sentence that came with the wake phrase: shown like any other. True if Claude answered aloud."""
         if self.log_text:
             log.info("heard (with the wake phrase): %s", text)
         self.history.append(
@@ -834,7 +898,7 @@ class ListenService:
             }
         )
         await self._card("I heard", text, ttl_s=10)
-        await self._respond(Transcript(text, lang, 1.0, 0.0, 0.0, 0.0, ""), lang)
+        return await self._respond(Transcript(text, lang, 1.0, 0.0, 0.0, 0.0, ""), lang)
 
     async def _wait_for_wake(self) -> None:
         hub = self._hub()

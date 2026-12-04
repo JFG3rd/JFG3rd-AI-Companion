@@ -75,6 +75,13 @@
       <button data-cmd="listen reply canned" data-reply="canned" title="Answer greetings, the time, the date, thanks...; otherwise say it back">Simple answers</button>
       <button data-cmd="listen reply claude" data-reply="claude" title="Claude answers (set it up on the Claude card); what it hears is sent to Anthropic">Claude</button>
     </div>
+    <div class="buttons" id="listenFollow">
+      <span title="After Claude has answered aloud it keeps listening this long: ask on without the wake phrase or a tap">Listen on after an answer:</span>
+      <button data-cmd="listen followup off" data-follow="0">Off</button>
+      <button data-cmd="listen followup 4" data-follow="4">4 s</button>
+      <button data-cmd="listen followup 6" data-follow="6">6 s</button>
+      <button data-cmd="listen followup 10" data-follow="10">10 s</button>
+    </div>
     <div class="buttons">
       <button data-cmd="listen">Listen now</button>
       <button data-cmd="listen model base" title="~3 s per sentence">Model: base</button>

@@ -616,6 +616,11 @@ what it had said so far stays in the conversation. This works in every listening
 saying "stop" while it talks does not work yet (it does not listen while it speaks, or it would hear itself:
 that needs echo cancellation, a later step).
 
+**Asking on:** after Claude has answered aloud, the robot listens on for 6 seconds (green LEDs, the curious
+face): just ask the next question, no wake phrase or tap needed. Silence sends it back to waiting; a voice
+command ("stop", "louder") is done and ends it too. *Listen on after an answer* on the *Listening* card sets
+it (off, 4, 6 or 10 s; `listen followup off|2..20`). Not in the *always* mode, which listens anyway.
+
 **Small talk:** off by default: it answers what you ask and only asks back when it really cannot answer without
 knowing something. Switched on (*Small talk* on the *Claude* card, the body's menu, or `claude smalltalk on`)
 it chats like a friend and asks questions back now and then. A change starts a new conversation. It remembers the conversation while you talk and

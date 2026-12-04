@@ -10,8 +10,9 @@ and notes by voice (T1); the weather and web search as tools (T2); costs counted
 budgets and Haiku at the limit, shown on the panel and on the body's status bar (with status bar layouts); a
 weather card and a clock card drawn by the Pi and fetched by the body, closed by a tap or "thanks" (T3); the
 time and the date as a voice command. Since 2026-12-03 the robot speaks each sentence as soon as Claude has written it (slice B). The archive (T4) and the workspace page (T5) since 2026-12-03.
-Slice C (feelings and nods from Claude's answers) and umlauts on the body since 2026-12-04.
-**Next: D (follow-up window); the radar later.**
+Slice C (feelings and nods from Claude's answers) and umlauts on the body since 2026-12-04; slice D (the
+follow-up window: it listens 6 s after an answer) since 2026-12-04.
+**Next: F (barge-in by voice), then E; the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -79,7 +80,7 @@ Slice C (feelings and nods from Claude's answers) and umlauts on the body since 
      first sentence started; new head gestures nod and shake) (M6 metadata): Claude starts a sentence with a short tag (`[happy]`,
      `[curious]`, `[thinking]`, a gesture such as `[nod]`); a stream parser strips it before Piper and sends
      `emotion`/`gesture` to the head and the body as that sentence starts.
-   - **D. Follow-up window:** after it finishes speaking it listens ~6 s (LEDs green, the face attentive);
+   - **D. Follow-up window** (done 2026-12-04; 6 s by default, set on the *Listening* card): after it finishes speaking it listens ~6 s (LEDs green, the face attentive);
      silence returns to waiting. Voice commands still work in the window.
    - **E. Speaking behaviour** (M5): small head movements at sentence boundaries, looking at the person (radar)
      while speaking, blinks paced to the phrases, no constant bobbing. Lip-sync stays level 1 (loudness);
@@ -279,7 +280,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [x] T2. Tools: the weather (Open-Meteo, kept 30 minutes, set on the panel) and Anthropic's web search (3 per answer), with cited sources on the panel
 - [x] Costs: list prices per answer, the credit entered on the panel, daily and monthly budgets, Haiku at the limit; the amount on the body's status bar
 - [x] T3. Cards the Pi draws and the body fetches (`image` card): the weather card and the clock card
-- [ ] C. Emotion tags; D. the follow-up window; T4 archive; T5 workspace (see *Up next*)
+- [x] C. Emotion tags; D. the follow-up window; T4 archive; T5 workspace (see *Up next*)
 - [x] CLI grows `emotion <name|params>` and `gesture <name>` (done early: `emotion NAME [I]`, `gesture tantrum|thinking [I]`)
 
 ## Milestone 7: Streaming, Latency Optimization and Emotional Synchronization

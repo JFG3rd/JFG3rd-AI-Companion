@@ -50,6 +50,7 @@ volume PCT          the body's speaker volume 0..100 (saved on the body)
 listen              hear one sentence from the body's microphone (until you pause) and show the text;
                     listen mode tap|wake|always (how it starts listening), listen status,
                     listen log on|off (also write what is heard into the log; off by default),
+                    listen followup off|SECONDS (listen on after a spoken Claude answer; 6 s by default),
                     listen phrase NAME (the wake phrase), listen touch 1..16 (the head's top sensor),
                     listen train PHRASE|stop (train a model for your own phrase, in the background),
                     listen reply off|echo|canned|claude (what it says to what it heard);
@@ -438,6 +439,15 @@ def parse_command(line: str) -> Command | None:
             if not 1 <= value <= 16 or value != int(value):
                 raise CommandError("listen touch: 1 (least) .. 16 (most sensitive)")
             return Command("listen", ("touch", int(value)))
+        if raw_args[0].lower() in ("followup", "follow-up"):
+            if len(raw_args) != 2:
+                raise CommandError("listen followup off | SECONDS (2..20)")
+            if raw_args[1].lower() in ("off", "0"):
+                return Command("listen", ("followup", 0.0))
+            (seconds,) = _numbers("listen followup", raw_args[1:])
+            if not 2 <= seconds <= 20:
+                raise CommandError("listen followup: off, or 2..20 seconds")
+            return Command("listen", ("followup", seconds))
         if raw_args[0].lower() == "log":
             if len(raw_args) != 2 or raw_args[1].lower() not in ("on", "off"):
                 raise CommandError("listen log: on | off")
@@ -791,6 +801,10 @@ class CommandRunner:
                         return (
                             self.listen.describe() if self.listen else "the listening service is not running"
                         )
+                    case "followup":
+                        if self.listen is None:
+                            return "the listening service is not running"
+                        return self.listen.set_follow_up(float(cmd.args[1]))
                     case "log":
                         if self.listen is None:
                             return "the listening service is not running"

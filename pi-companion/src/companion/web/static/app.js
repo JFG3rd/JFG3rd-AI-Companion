@@ -152,6 +152,7 @@ function showListening(l) {
       + ` · ${REPLY_NAMES[l.reply] || l.reply} · speech model ${l.model}` + (l.error ? ` · ${l.error}` : "");
   for (const b of document.querySelectorAll("#listenModes button")) b.classList.toggle("on", b.dataset.mode === l.mode);
   for (const b of document.querySelectorAll("#listenReplies button")) b.classList.toggle("on", b.dataset.reply === l.reply);
+  for (const b of document.querySelectorAll("#listenFollow button")) b.classList.toggle("on", Number(b.dataset.follow) === (l.follow_up_s ?? 0));
   $("wakeNow").textContent = (l.wake_phrase || "–") + (l.wake_typed ? " (typed; Whisper listens for it)" : "");
   $("wakeLast").textContent = l.last_wake ? `Last woken ${l.last_wake}` : "";
   const t = l.training;

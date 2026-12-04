@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import ClassVar
 
 from companion.audio.listening import ListenService
 from companion.audio.stt import WhisperStt
@@ -358,3 +359,84 @@ async def test_claude_answer_is_spoken_sentence_by_sentence(server, tmp_path) ->
     await svc._respond(Transcript("Hallo", "de", 1.0, 1.0, 0.0, 1.0, "base"))
     assert spoken[1] == ["Claude ist gerade beschäftigt. Versuch es gleich noch einmal."]
     assert svc.state == "idle" and "busy" in (svc.last_error or "")
+
+
+async def test_after_a_claude_answer_it_listens_on(server, tmp_path) -> None:
+    """Slice D: the follow-up window. Another question is answered without a tap; silence or a
+    voice command ends it; off, the always mode and privacy skip it."""
+    from companion.audio.commands import CommandContext
+    from companion.audio.stt import Transcript
+
+    asked: list[str] = []
+    heard: list[Transcript | None] = []
+    waits: list[float] = []
+
+    async def say_stream(sentences, lang: str) -> bool:  # type: ignore[no-untyped-def]
+        async for _ in sentences:
+            pass
+        return True
+
+    class Brain:
+        last: ClassVar[dict] = {}
+
+        async def stream(self, text: str, lang: str):  # type: ignore[no-untyped-def]
+            asked.append(text)
+            yield "Sure."
+
+        def take_notice(self) -> None:
+            return None
+
+    async def hear(wait_s: float, show_listening: bool) -> Transcript | None:
+        assert not show_listening  # no "Listening..." card in the window: the LEDs and the face say it
+        waits.append(wait_s)
+        return heard.pop(0) if heard else None
+
+    async def run(line: str) -> str:
+        return "ok"
+
+    def said(text: str) -> Transcript:
+        return Transcript(text, "en", 1.0, 1.0, 0.0, 1.0, "base")
+
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    svc.brain, svc.say_stream, svc._hear = Brain(), say_stream, hear  # type: ignore[method-assign]
+    svc.commands = CommandContext(run=run)
+    svc.set_reply("claude")
+    assert svc.follow_up_s == 6.0
+
+    heard[:] = [said("And tomorrow?"), None]
+    assert await svc._respond(said("Weather today?")) is True
+    await svc._follow_up()
+    assert asked == ["Weather today?", "And tomorrow?"] and waits == [6.0, 6.0]
+
+    heard[:] = [said("Follow me!"), said("Never asked")]  # a command is done, and the window closes
+    waits.clear()
+    await svc._follow_up()
+    assert waits == [6.0] and "Never asked" not in asked
+
+    assert "off" in svc.set_follow_up(0)
+    waits.clear()
+    await svc._follow_up()
+    assert waits == []
+    assert "2 to 20" in svc.set_follow_up(30)
+    assert "10 s" in svc.set_follow_up(10)
+    again = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    assert again.follow_up_s == 10.0 and again.status()["follow_up_s"] == 10.0  # saved
+
+    svc.mode = "always"  # it listens all the time anyway
+    await svc._follow_up()
+    assert waits == []
+    svc.mode = "tap"
+    svc.reply = "echo"  # only Claude's answers open the window
+    svc.say = lambda text, lang="en": asyncio.sleep(0)  # type: ignore[assignment]
+    assert await svc._respond(said("Hello")) is False
+
+
+def test_follow_up_parsing() -> None:
+    assert parse_command("listen followup off").args == ("followup", 0.0)
+    assert parse_command("listen followup 8").args == ("followup", 8.0)
+    import pytest
+
+    from companion.cli import CommandError
+
+    with pytest.raises(CommandError):
+        parse_command("listen followup 60")

@@ -35,7 +35,8 @@ bool AudioLink::begin(const char* device_id, uint8_t volume)
     audio_io_set_volume(_volume.load());
     xTaskCreatePinnedToCore(playbackEntry, "audio_out", 4096, this, 6, nullptr, 1);
     xTaskCreatePinnedToCore(linkEntry, "audio_link", 4096, this, 4, nullptr, 0);
-    xTaskCreatePinnedToCore(captureEntry, "audio_in", 4096, this, 5, nullptr, 1);
+    // 6 KB: a failed send logs deep inside the Wi-Fi stack (4 KB overflowed on Wi-Fi drops, 2026-12-04).
+    xTaskCreatePinnedToCore(captureEntry, "audio_in", 6144, this, 5, nullptr, 1);
     return true;
 }
 
@@ -92,7 +93,10 @@ void AudioLink::captureLoop()
 {
     static_assert(kMicFramesPerSend * audio::kFrameSamples * sizeof(int16_t) <= audio::kMaxPayload,
                   "a microphone message must fit the audio frame payload");
-    uint8_t msg[audio::kHeaderBytes + kMicFramesPerSend * audio::kFrameSamples * sizeof(int16_t)];
+    // Not on the task's stack: 1.9 KB there, plus a failed send's logging, overflowed it (the body
+    // panicked eight times on Wi-Fi drops, 2026-12-04). One capture task, so one buffer.
+    alignas(4) static uint8_t msg[audio::kHeaderBytes + kMicFramesPerSend * audio::kFrameSamples * sizeof(int16_t)];
+    UBaseType_t stack_low = UINT32_MAX;  // the least stack left so far (bytes), logged when it drops
     auto* batch     = reinterpret_cast<int16_t*>(msg + audio::kHeaderBytes);
     size_t have     = 0;  // frames in the batch
     uint16_t seq    = 0;
@@ -145,6 +149,11 @@ void AudioLink::captureLoop()
             _mic_dropped.fetch_add(static_cast<uint32_t>(have));
         }
         have = 0;
+        const UBaseType_t left = uxTaskGetStackHighWaterMark(nullptr);
+        if (left + 256 < stack_low) {
+            stack_low = left;
+            ESP_LOGI(TAG, "microphone task: %u bytes of stack never used", static_cast<unsigned>(left));
+        }
     }
 }
 

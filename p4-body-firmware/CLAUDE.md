@@ -45,6 +45,8 @@ python3 tools/list_p4_ports.py                                # which USB port i
   speaker plays: a send that waits on busy Wi-Fi holds the client's lock and stalls the speech coming in):
   speech into a PSRAM jitter buffer, played by its own task via
   `components/audio_io` (ES8311 + amp); volume (shared with the Pi), speaker mute, a pause for uploads.
+  Keep big buffers off the task stacks: a failed send logs deep in the Wi-Fi stack (a 1.9 KB batch on the
+  4 KB microphone stack panicked the body on every Wi-Fi drop); it logs its least free stack.
 - `src/RadarBridge` — the LD2450 on J1 (UART1): frames checked and forwarded to the head over UDP, the
   latest kept for the plots; finds the radar's baud rate by itself; paused during an upload.
 - `src/BodyView`, `CardView`, `StatusOverlay`, `MenuView` (full-screen menu on the top layer), `OtaView`
