@@ -97,7 +97,8 @@ follow-up window: it listens 6 s after an answer) since 2026-12-04.
    the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
 7. **Later:** faster speech-to-text (whisper.cpp, a shorter window: base under 1 s); M1.4 login security; the
-   Pi swap and the Hailo for the camera (M9); the 3D-printed case with an upright slot for the radar.
+   Pi swap; the cameras: the body's 2 MP camera (pictures to Claude, faces) and the head's (eye
+   contact) (M9), the Hailo if needed; the 3D-printed case with an upright slot for the radar.
 
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
@@ -298,17 +299,43 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - Slowly decaying emotional state owned by StackChan/Pi; Claude only influences it
 - Contextual behavior: return after absence, quieting after inactivity, reacting to interruption
 
-## Milestone 9: Camera, Face Detection and Identity Fusion
+## Milestone 9: Cameras (Head and Body), Face Detection and Identity Fusion
 
-- CoreS3 camera: face detection and location, optional recognition, visual presence confirmation
-- Option (user, 2026-12-01): the user has a **second Raspberry Pi 5 with a Hailo AI accelerator** (not the robot's Pi; no Pironman case, so no PCIe conflict). With a Pi camera at the robot's face it would run face/person detection, recognition and pose at full video rate with little CPU (the CoreS3 camera is low resolution). Likely shape: a vision node that sends faces to the companion on the robot Pi; or the companion moves to it. To check: which Hailo board (a Hailo-10H could also speed up speech-to-text)
-- Fuse radar, camera, target continuity, conversation state and speaking activity; radar stays primary
-- Identity model with explicit uncertainty (unknown, known, active speaker, conversational partner)
+Two cameras (user, 2026-12-04: the body now has its 2 MP MIPI-CSI camera fitted). The **body camera** is fixed
+in the base with a wide view of the room and sits on the P4 (ISP, hardware JPEG/H.264, enough for face
+detection on the device): the camera for pictures. The **head camera** (CoreS3 GC0308, 0.3 MP) is in the face
+and moves with the head: low resolution, but it sees where the robot looks, for eye contact.
+
+**Body camera (P4, 2 MP MIPI-CSI; the EV board kit's, likely SC2336, to confirm):**
+- Bring-up: CSI + ISP (esp_video / esp_cam_sensor), the sensor confirmed; its SCCB shares the touch I2C pads
+  (GPIO 7/8, body CLAUDE.md gotcha 11), so touch must keep working.
+- **Pictures on request:** "what do you see?", "look at this", "lies mir das vor" by voice, and *Take a
+  picture* in the workspace: a JPEG to the Pi and to Claude as a picture in the same conversation (the T5
+  `Attachment` path), kept in the archive with the answer; shown on the body and the panel.
+- A live view on the panel / device console (LAN only) for aiming and setup.
+- **Presence and faces on the P4** (ESP-DL face detection): direction and size of faces to the Pi; confirms
+  that a radar target is a person (the still-sitter "ghost" of LD2450 firmware 2.14), wakes the robot when
+  someone looks at it.
+
+**Head camera (CoreS3 GC0308):**
+- **Eye contact:** after the radar has turned the head, the face in view fine-tunes the aim and the gaze.
+- Face present / facing the robot feeds attention, later identity.
+- A snapshot of what the head looks at, when it points at something.
+
+**Both, with the radar** (radar stays primary):
+- Fuse radar targets with the faces from both cameras: the body's fixed wide view gives the direction, the
+  head camera the fine aim; target continuity, conversation state and speaking activity as before.
+- Identity model with explicit uncertainty (unknown, known, active speaker, conversational partner).
+- Option (user, 2026-12-01): the user has a **second Raspberry Pi 5 with a Hailo AI accelerator** (not the robot's Pi; no Pironman case, so no PCIe conflict). With a Pi camera at the robot's face it would run face/person detection, recognition and pose at full video rate with little CPU. Likely shape: a vision node that sends faces to the companion on the robot Pi; or the companion moves to it. Now the fallback if the P4 and the CoreS3 are not enough. To check: which Hailo board (a Hailo-10H could also speed up speech-to-text)
+
+**Privacy (both cameras):** the privacy key stops both, enforced on the devices like the microphone; a visible
+cue (a camera icon on the body's status bar and on the face) whenever a camera captures; pictures go to Claude
+only on an explicit request and stay on the Pi, with retention limits and delete.
 
 ## Milestone 10: Speaker Identification and Multimodal Conversation
 
 - Speaking-activity and speaker-identification cues feed target selection
-- Selected images sent to Claude only on explicit triggers; no continuous camera streaming to the cloud
+- Selected images (mostly the body camera's pictures, M9) sent to Claude only on explicit triggers; no continuous camera streaming to the cloud
 
 ## Milestone 11: Tools, MCP and Smart-Home Integration
 

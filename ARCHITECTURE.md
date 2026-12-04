@@ -372,7 +372,9 @@ are in [HARDWARE.md](HARDWARE.md#ld2450-connection-two-options).
 ## Extensibility (later, not now)
 
 These hooks are left open:
-- **Camera and face recognition:** a target-identity input to the M2 target-selection layer.
+- **Cameras and face recognition** (M9): the body's 2 MP camera (fixed, wide view; the picture source for
+  Claude, faces found on the P4) and the head's camera (moves with the head; the fine aim for eye contact),
+  both a target-identity input to the M2 target-selection layer.
 - **Speaker ID:** feeds conversational target lock.
 - **Multimodal Claude:** under `llm/`.
 - **MCP tools, calendar, weather, home automation:** Pi-side services.

@@ -65,13 +65,10 @@ even while it is thinking.
 
 **Coming next** (see [ROADMAP.md](ROADMAP.md)):
 
-- Speaking while Claude still writes, so the first words come in about two seconds.
-- An archive of questions and answers to search and copy, and a **workspace page** where you can paste text and
-  pictures for the robot to talk about, in the same conversation.
-- Emotions and gestures that come with Claude's sentences; a follow-up window (no wake phrase for the next
-  question); interrupting it by voice (echo cancellation on the Pi); head movements while it speaks.
-- Choosing Haiku for everyday talk and Opus on request; finishing the radar calibration by voice.
-- Later: proper logins for every page, a camera with face recognition (a second Pi with an AI accelerator),
+- Interrupting it by voice (echo cancellation on the Pi), then head movements while it speaks.
+- Finishing the radar calibration by voice.
+- Later: proper logins for every page, both cameras (the body's 2 MP camera for pictures to Claude and faces,
+  the head's for eye contact; a second Pi with an AI accelerator if needed),
   knowing who is speaking, smart-home tools, and a 3D-printed case.
 
 ## Design approach
@@ -137,9 +134,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
   notes; tools for the weather and web search; cards the Pi draws (weather, clock) and the body fetches;
   costs and budgets; status bar layouts on the body.
 
-Not yet implemented: speaking while Claude still writes (M5/M7), emotions from Claude's answers, the
-follow-up window and interrupting by voice, the archive and the workspace page, logins (M1.4), and the
-camera (M9). See [ROADMAP.md](ROADMAP.md).
+Not yet implemented: interrupting it by voice (M5 slice F), head movements while it speaks (slice E),
+logins (M1.4), and the cameras, head and body (M9). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 

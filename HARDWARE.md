@@ -12,6 +12,7 @@
 | M5Stack StackChan (official "Kawaii" body, FCC ID 2AN3QM5ARXKCHN) with CoreS3 (ESP32-S3, 16 MB flash, 8 MB PSRAM) | Embodiment: face, eyes, head, radar reflex loop | Body adds 2 SCS0009 serial servos, 550 mAh battery, 12 RGB LEDs, IR, 3-zone touch, NFC, INA226 |
 | HLK-LD2450 24 GHz mmWave radar | Real-time position of up to 3 people; mounted **upright** | UART, on the body display's **J1** (our unit, supplied cable) or the CoreS3 **PORT.C** (via a [Seeed Grove male-jumper cable](https://www.seeedstudio.com/Grove-4-pin-Male-Jumper-to-Grove-4-pin-Conversion-Cable-5-PCs-per-Pack.html)) |
 | ESP32-P4X-Function-EV-Board v1.6 + 7" 1024×600 LCD | Body display (Milestone 1.2): body, emotions, info cards, 2 keycaps | See [Body display (ESP32-P4X)](#body-display-esp32-p4x) |
+| 2 MP MIPI-CSI camera (the P4X EV board kit's; sensor likely SC2336, to confirm) | The body camera (M9): pictures for Claude, faces, presence | On the P4X board's CSI connector, fitted 2026-12-04; not used by the firmware yet. The head has its own camera (CoreS3 GC0308, 0.3 MP) |
 | Raspberry Pi 5 (8 GB) | Orchestration: speech, conversation, memory, Claude API | Talks to StackChan and the body over Wi-Fi (WebSocket); ours: Debian 13 (trixie), Pironman 5 case, wired Ethernet (since 2026-11-29) |
 | Microphone + speaker | Voice I/O | The body display's mic and speaker (option D), see [Audio architecture](#microphone--audio-architecture) |
 
@@ -393,6 +394,9 @@ in the firmware; the boot log must not show "Version mismatch" (per SpectraLab's
   is a setting (device console); it is decided at bring-up by measuring fps in both orientations.
 - Power the P4 board and the LCD adapter (its own USB into adapter J1) from **separate 5 V USB feeds**; one
   multi-port supply is fine. The Pi 5 needs its own 5 V / 5 A supply.
+- **Camera** (fitted 2026-12-04, M9): the 2 MP MIPI-CSI camera on the board's CSI connector. Its SCCB shares
+  the touch I2C pads (GPIO 7/8): starting the camera kills touch until the pads are reclaimed, so the
+  bring-up must keep touch working.
 
 ### Radar on the body display
 
