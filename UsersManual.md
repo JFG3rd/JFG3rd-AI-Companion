@@ -821,6 +821,7 @@ music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
 | stop following · nicht folgen | stops following |
 | louder · quieter · lauter · leiser | the speaker's volume up or down by 15 % |
 | calibrate the radar [at 70 centimeters] · Radar kalibrieren | starts the radar calibration (1 m if no distance) |
+| where am I · how far am I · can you see me · wo bin ich · siehst du mich | says how far away and to which side the radar sees you (and anyone else), for checking the calibration |
 | remember that … · merk dir, dass … | keeps a note in your profile (see *Your profile*) |
 | forget that … · vergiss … | removes the note that best matches |
 | what time is it · what's the date · wie spät ist es · welcher Tag ist heute | says the time and the date, and shows the clock card: the time in large bold digits, the date and this month's calendar with today marked (updated each minute; closed with a tap or "thanks"). Never goes to Claude, so it costs nothing |
@@ -860,8 +861,8 @@ the room allows), about 1 m long to each side of the centre, and only you in fro
 
 **Where you sit:** calibrate on a line at about the distance you usually are from the robot (the body's
 menu offers 70 cm and 1 m; the console and the panel take any distance from 50 cm). The line reaches as
-far to each side as it is away from the robot (70 cm at 70 cm, at most 1 m). Voice commands for the
-calibration ("start", "save", ...) are planned with listening (Milestone 4).
+far to each side as it is away from the robot (70 cm at 70 cm, at most 1 m). By voice: say *"calibrate the
+radar at 70 centimetres"*, then *"start"*, *"save"*, *"again"* or *"cancel"* when it asks.
 
 **Then follow the prompts.** They appear on the body's screen beside a live radar plot, in the panel, and are
 spoken, so you don't need to go back to the screen:
@@ -881,7 +882,17 @@ nothing. If the result says the line came out at a different distance than the o
 ruler values.
 
 **Check it:** stand in front of the face: the panel's radar plot shows you on the centre line at your
-distance; step to the robot's right: your dot moves right. The grey rings are what the sensor sees raw. If the
+distance; step to the robot's right: your dot moves right. Or ask **"Where am I?"** (*"Wo bin ich?"*, also
+*"how far am I?"*, *"can you see me?"*): the robot says how far from its head and to which side it sees each
+person, nearest first, and what the radar itself measures (console: `radar where [en|de]`). Stand with your
+chest on a measured spot (for example 1 m in front of the face) and compare:
+- the distance it says is right: done;
+- it is off by the same amount everywhere, and the radar's own distance is right: the ruler values are off;
+- the radar's own distance is already off: that is the sensor (its distances are good to about 15 cm), not
+  the ruler values.
+
+With nobody in front of the robot it should say *"I don't see anyone"*; anything it does see then is a
+reflection (see below). The grey rings are what the sensor sees raw. If the
 radar never shows you on one side (as happened on the robot's left in November 2026), look for something
 next to the radar that blocks or reflects on that side.
 

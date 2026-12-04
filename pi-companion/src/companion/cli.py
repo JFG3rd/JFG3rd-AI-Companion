@@ -41,6 +41,7 @@ track faces WHERE   where people's faces are: above | level | below, or cm above
 radar cal start [D] guided radar calibration: walk a line D cm in front of the face,
                     parallel to it (default 100); then: radar cal go|retry|save|cancel
 radar cal           the head's radar calibration and the routine's step
+radar where [en|de] what the radar sees, as "where am I?" says it (distance, side, raw)
 radar cal set sign|aim|x|y|height V   type a value (sign +1/-1, aim in degrees,
                     x/y/height in cm: the radar seen from the head); radar cal reset
 say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice stop
@@ -130,6 +131,7 @@ from companion.llm.weather import Weather
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
+from companion.radar.where import describe as radar_where
 from companion.services.latency import LatencyTracker
 from companion.stackchan.protocol import (
     BODY_CHOICES,
@@ -724,8 +726,13 @@ def _parse_track(raw_args: list[str]) -> Command:
 
 def _parse_radar(raw_args: list[str]) -> Command:
     args = [a.lower() for a in raw_args]
+    if args and args[0] == "where":
+        lang = args[1] if len(args) == 2 and args[1] in ("en", "de") else "en"
+        if len(args) > 2 or (len(args) == 2 and args[1] not in ("en", "de")):
+            raise CommandError("radar where [en|de]")
+        return Command("radar", ("where", lang))
     if not args or args[0] != "cal":
-        raise CommandError("radar: expected 'cal' (radar cal start|next|skip|retry|save|cancel|set|reset)")
+        raise CommandError("radar: 'where' or 'cal' (radar cal start|go|retry|save|cancel|set|reset)")
     rest = args[1:]
     if not rest:
         return Command("radar", ("show",))
@@ -1017,6 +1024,8 @@ class CommandRunner:
         raise CommandError("unhandled track command")
 
     async def _radar(self, args: tuple[float | str, ...]) -> str:
+        if args[0] == "where":
+            return radar_where(self._server.state.radar, str(args[1]))
         routine = self.radar_cal
         match args[0]:
             case "show":

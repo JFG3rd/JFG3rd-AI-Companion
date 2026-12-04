@@ -72,6 +72,10 @@ PHRASES: dict[str, tuple[str, ...]] = {
              "wieviel uhr ist es", "uhrzeit", "uhr", "welcher tag ist heute", "was ist heute für ein tag",
              "welches datum haben wir", "datum", "welches datum ist heute"),
     "help": ("what can you do", "help", "commands", "voice commands", "was kannst du", "hilfe", "befehle"),
+    # Checking the radar (2026-12-04): what it sees, said aloud (radar/where.py).
+    "radar_where": ("where am i", "how far am i", "how far away am i", "how far am i away", "do you see me",
+                    "can you see me", "where do you see me", "wo bin ich", "wie weit bin ich weg",
+                    "wie weit bin ich entfernt", "siehst du mich", "wo siehst du mich"),
     # The body camera (2026-12-04): a picture to Claude, only when asked like this.
     "camera_what": ("what is this", "what's this", "whats this", "what is that", "what do you see",
                     "what can you see", "look at this", "what am i holding", "was ist das", "was siehst du",
@@ -159,6 +163,7 @@ class CommandContext:
     # (only in the claude reply mode: otherwise nothing leaves the Pi).
     tidy: Callable[[str, str], Awaitable[tuple[str, str] | None]] | None = None
     look: Callable[[str, str], Awaitable[str]] | None = None  # the body camera: ("what"|"scan", lang)
+    radar_where: Callable[[str], str] | None = None  # "where am I?": what the radar sees (lang)
 
 
 SPOKEN = {
@@ -172,9 +177,9 @@ SPOKEN = {
     "quieter": {"en": "Is this better?", "de": "Ist es so besser?"},
     "help": {
         "en": "You can say: stop, privacy on, follow me, stop following, look at me, louder, quieter, "
-        "calibrate the radar, remember that, and forget that.",
+        "calibrate the radar, where am I, remember that, and forget that.",
         "de": "Du kannst sagen: stopp, Privatsphäre an, folge mir, nicht folgen, schau mich an, lauter, "
-        "leiser, Radar kalibrieren, merk dir, und vergiss.",
+        "leiser, Radar kalibrieren, wo bin ich, merk dir, und vergiss.",
     },
     "thanks": {"en": "You're welcome.", "de": "Gern geschehen."},
     "remember": {"en": "Okay, I'll remember that.", "de": "Okay, das merke ich mir."},
@@ -226,6 +231,10 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
                 return None  # no camera: ordinary talk
             await ctx.look("what" if m.intent == "camera_what" else "scan", lang)
             return ""  # it says the answer itself
+        case "radar_where":
+            if ctx.radar_where is None:
+                return None
+            return ctx.radar_where(lang)
         case "privacy":
             if ctx.privacy_on is None:
                 return None

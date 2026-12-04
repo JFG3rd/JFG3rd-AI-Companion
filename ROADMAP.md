@@ -15,7 +15,7 @@ follow-up window: it listens 6 s after an answer) since 2026-12-04.
 Slice F (interrupting by voice; the echo cancelled on the body) and the body camera (*What is this?*, *Scan*)
 since 2026-12-04.
 Slice E (speaking behaviour: beats, blinks and eyes with the phrases) since 2026-12-04.
-**Next: the radar calibration by voice (step 5); then M1.4 logins, the Pi swap.**
+**Next: the Pi swap (2026-12-05, M12); the radar calibration by voice (step 5) later, when the user wants it; then M1.4 logins.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -98,6 +98,10 @@ Slice E (speaking behaviour: beats, blinks and eyes with the phrases) since 2026
    the 30 minutes it keeps a forecast (no Claude cost), if wanted.
 5. **Finish M2 on the unit, by voice** (after M5/M6): the ruler offsets for the radar (the walk at 70 cm saw
    the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
+   *Started 2026-12-04:* **"Where am I?"** says the distance from the head, the side and the radar's own
+   distance for each person (`radar where`). The log of the 70 cm walk shows the radar itself read 1.04–1.16 m
+   there (as at the 1 m line), and the guessed offsets (11 cm right, 24 cm in front) added to it: first a
+   distance check at measured spots, then the ruler values, a new walk, and the checks.
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
 7. **Later:** faster speech-to-text (whisper.cpp, a shorter window: base under 1 s); M1.4 login security; the
    Pi swap; the cameras: the body's 2 MP camera (pictures to Claude, faces) and the head's (eye
@@ -356,7 +360,15 @@ only on an explicit request and stay on the Pi, with retention limits and delete
 ## Milestone 12: Polish, Reliability and Deployment
 
 - [x] Pulled forward (2026-09-30): the companion as a systemd user service on the Pi (`tools/pi_setup.sh --service`), restart on failure, back after a reboot; devices find the Pi by its mDNS name
-- [ ] **Swap the two Pis (user, 2026-12-01; not yet):** the companion moves to the Pi 5 with the Hailo accelerator (it runs Scrypted today, which doesn't need the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. To make it painless: give the Hailo Pi the robot Pi's name and fixed address, so the head and the body need no change (they find the Pi by its mDNS name); install with `tools/deploy_pi.sh` and `tools/pi_setup.sh --service`, then the voices and the speech models (`get_voices.sh`, `get_stt_models.sh`, `get_wake_models.sh`); copy `pi-companion/state/` (looks, voice and listening settings, recordings) and `~/.config/companion.env` (the panel password) from the old Pi; remove the old Pi's entry from the router's device list first (the Fritz!Box answered for an old name once, see HARDWARE.md); then the Hailo can serve the camera (M9) and perhaps speech-to-text
+- [ ] **Swap the two Pis (user, 2026-12-01; planned for 2026-12-05):** the companion moves to the Pi 5 with the Hailo HAT+ (it runs Scrypted today, which doesn't use the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. Found 2026-12-04: the Hailo Pi starts from its SD card's boot partition with its system on a 1 TB NVMe on the HAT (a PCIe switch with the Hailo and the NVMe slot, `dtoverlay=pciex1-compat-pi5,no-mip,mmio-hi`), Scrypted in Docker with a fixed address on the Pi itself; the robot Pi runs wholly from its SD card (its 256 GB 2242 NVMe holds an old, unused install). Both run Raspberry Pi OS trixie, so the media move as they are:
+  1. Backups: the companion's `state/`, `config/`, `companion.env` and service files to the Mac (done 2026-12-04, `~/Backups/JFGPIRobot1-2026-12-05`); a fresh Scrypted backup from its dashboard.
+  2. The FRITZ!Box: delete both Pis' entries (it knows boards by MAC; it once answered for an old name, see HARDWARE.md), so the companion's new board doesn't get Scrypted's address or name.
+  3. On the companion: `sudo tools/pi_swap.sh prepare` (the HAT's PCIe line in, the Pironman overlays out, `pironman5` off; the original kept as `config.txt.pironman`), then power off. Power off the Hailo Pi.
+  4. Move: the companion's SD card into the Hailo Pi (its NVMe slot empty: it tries NVMe first, so not the old 256 GB drive); Scrypted's SD card **and** its 1 TB NVMe (2280) and the USB backup SSD to the Pironman 5 (the 256 GB drive comes out).
+  5. Companion: `tools/pi_swap.sh check`; `sudo tools/pi_swap.sh hailo`, reboot, `hailortcli fw-control identify`; head and body connect (they find `jfgpirobot1.local`), the panel opens; reserve its old address for its new MAC in the FRITZ!Box.
+  6. Scrypted: on its fixed address, cameras and recordings work, the backup SSD mounted; then the Pironman software (`pironman5`: fans, display, power button).
+  7. Back if needed: `sudo tools/pi_swap.sh undo` on the companion's card, the media back in their boards.
+  Later: the companion onto an NVMe on the HAT (the 256 GB drive if the slot takes 2242); the Hailo serves the cameras (M9) and perhaps speech-to-text.
 - [x] Pi reinstalled from scratch 2026-11-29 with the scripts (a `pi_setup.sh --service` bug fixed on the way); body and head updates over Wi-Fi both work
 - [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup

@@ -41,6 +41,7 @@ from companion.looks_memory import LooksMemory
 from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
+from companion.radar.where import describe as radar_where
 from companion.secret_store import SecretStore
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
@@ -189,6 +190,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         dismiss_card=cards.dismiss,
         show_clock=cards.clock,
         look=listen.look,
+        radar_where=lambda lang: radar_where(server.state.radar, lang),
     )
     radar_cal.ask = listen.ask_for_commands  # the calibration listens for start / save / again / cancel
     server.on_button = listen.on_button
