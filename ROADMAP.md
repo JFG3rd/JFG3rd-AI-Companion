@@ -14,7 +14,8 @@ Slice C (feelings and nods from Claude's answers) and umlauts on the body since 
 follow-up window: it listens 6 s after an answer) since 2026-12-04.
 Slice F (interrupting by voice; the echo cancelled on the body) and the body camera (*What is this?*, *Scan*)
 since 2026-12-04.
-**Next: E (speaking behaviour); the radar later.**
+Slice E (speaking behaviour: beats, blinks and eyes with the phrases) since 2026-12-04.
+**Next: the radar calibration by voice (step 5); then M1.4 logins, the Pi swap.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -84,7 +85,7 @@ since 2026-12-04.
      `emotion`/`gesture` to the head and the body as that sentence starts.
    - **D. Follow-up window** (done 2026-12-04; 6 s by default, set on the *Listening* card): after it finishes speaking it listens ~6 s (LEDs green, the face attentive);
      silence returns to waiting. Voice commands still work in the window.
-   - **E. Speaking behaviour** (M5): small head movements at sentence boundaries, looking at the person (radar)
+   - **E. Speaking behaviour** (M5; done 2026-12-04, `speech` start/phrase/stop): small head movements at sentence boundaries, looking at the person (radar)
      while speaking, blinks paced to the phrases, no constant bobbing. Lip-sync stays level 1 (loudness);
      level 2 (visemes) only if Piper's phoneme timing turns out cheap.
    - **F. Barge-in by voice** (M5; done 2026-12-04, works on the unit): echo cancellation **on the body** (speexdsp), with the

@@ -91,10 +91,25 @@ void test_unknown_type_is_not_an_error()
 void test_reserved_types()
 {
     Inbound in;
-    parseStr(R"({"v":1,"type":"speech","text":"hi"})", in);
-    TEST_ASSERT_EQUAL(InType::Reserved, in.type);
     parseStr(R"({"v":1,"type":"audio_chunk"})", in);
     TEST_ASSERT_EQUAL(InType::Reserved, in.type);
+}
+
+void test_parse_speech()  // M5 slice E: the robot speaks, a new sentence, it stops
+{
+    Inbound in;
+    parseStr(R"({"v":1,"type":"speech","state":"start"})", in);
+    TEST_ASSERT_EQUAL(InType::Speech, in.type);
+    TEST_ASSERT_TRUE(in.valid);
+    TEST_ASSERT_EQUAL(SpeechState::Start, in.speech);
+    parseStr(R"({"v":1,"type":"speech","state":"phrase"})", in);
+    TEST_ASSERT_EQUAL(SpeechState::Phrase, in.speech);
+    parseStr(R"({"v":1,"type":"speech","state":"stop"})", in);
+    TEST_ASSERT_EQUAL(SpeechState::Stop, in.speech);
+    parseStr(R"({"v":1,"type":"speech","state":"sing"})", in);
+    TEST_ASSERT_FALSE(in.valid);
+    parseStr(R"({"v":1,"type":"speech"})", in);
+    TEST_ASSERT_FALSE(in.valid);
 }
 
 void test_parse_mouth()
@@ -999,6 +1014,7 @@ int main(int, char**)
     RUN_TEST(test_unknown_fields_ignored);
     RUN_TEST(test_unknown_type_is_not_an_error);
     RUN_TEST(test_reserved_types);
+    RUN_TEST(test_parse_speech);
     RUN_TEST(test_parse_mouth);
     RUN_TEST(test_parse_gesture);
     RUN_TEST(test_parse_face_style);

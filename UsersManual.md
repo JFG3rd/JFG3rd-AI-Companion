@@ -627,6 +627,10 @@ it chats like a friend and asks questions back now and then. A change starts a n
 forgets it after 10 quiet minutes (**New conversation** starts over at once). Voice commands (stop, privacy
 on, louder...) still work and never go to Claude.
 
+**While it speaks** the head moves a little at the ends of sentences (a slight dip or turn, not at every
+sentence), blinks there rather than in the middle, and its eyes look at you (by radar), even with *Follow people*
+off.
+
 **Feelings on the face** (on by default; *Feelings on the face* on the *Claude* card, or `claude emotions
 on|off`): Claude marks how it feels before a sentence (happy, sad, surprised, curious, thinking, sleepy,
 excited, angry, neutral, also mild or strong), and when it agrees or says no. As that sentence starts to play,

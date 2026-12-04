@@ -429,6 +429,10 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             _mouth_at     = now;
             break;
 
+        case InType::Speech:  // slice E: the robot speaks; timed to the body's playback, no ack
+            if (in.valid) onSpeech(in.speech, now);
+            break;
+
         case InType::Gesture:
             if (!in.valid) {
                 sendAck(in, false, "invalid_fields", now);
@@ -754,7 +758,19 @@ void App::updateGaze(uint32_t now)
         return;
     }
     if (owner != MotionOwner::AutoTrack || !_track_enabled || _motion.gestureActive()) {
-        return;  // following is off (or a gesture plays): the head holds, the eyes idle
+        // Following is off (or a gesture plays): the head holds. While the robot speaks, its eyes
+        // still look at the person it talks to (slice E); otherwise they idle.
+        const attention::Output& a = _attention.output();
+        if (_speech_beh.speaking(now) && a.has_target && !_motion.selfTestActive()) {
+            const HeadPose dir  = GazeController::directionTo(a.x_mm, a.y_mm, _face_rise_mm);
+            const HeadPose head = _motion.hasCommanded()
+                                      ? _motion.commanded()
+                                      : HeadPose{config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG};
+            _eyes_steered = true;
+            _eye_x = std::clamp((dir.yaw_deg - head.yaw_deg) / config::GAZE_EYE_RANGE_YAW_DEG, -1.0f, 1.0f);
+            _eye_y = std::clamp((dir.pitch_deg - head.pitch_deg) / config::GAZE_EYE_RANGE_PITCH_DEG, -1.0f, 1.0f);
+        }
+        return;
     }
 
     const attention::Output& a = _attention.output();
@@ -1041,6 +1057,31 @@ bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now)
     return true;
 }
 
+// While the robot speaks (slice E): at a new phrase now and then a small beat of the head (a slight
+// dip or turn, back to where it was) and a blink. Never over another gesture, the self-test or a
+// limp head; the eyes look at the person meanwhile (updateGaze).
+void App::onSpeech(proto::SpeechState s, uint32_t now)
+{
+    switch (s) {
+        case proto::SpeechState::Start:
+            _speech_beh.start(now);
+            break;
+        case proto::SpeechState::Stop:
+            _speech_beh.stop(now);
+            break;
+        case proto::SpeechState::Phrase: {
+            const auto a = _speech_beh.phrase(now);
+            if (a.blink) _blink.trigger(now);
+            if (a.beat && !_motion.gestureActive() && !_motion.selfTestActive() && _motion.torqueEnabled() &&
+                _motion.hasCommanded()) {
+                const size_t n = _speech_beh.beatFrames(_beat_frames, 4);
+                if (n > 0 && _motion.startGesture(_beat_frames, n, now)) _gesture_kind = gestures::Gesture::Nod;
+            }
+            break;
+        }
+    }
+}
+
 // The 12 RGB LEDs on the head's sides: green while the Pi listens to a sentence,
 // otherwise the hair's colour (the helmet's shell for the robot helmet), off for a face
 // with neither. Written only when the colour changes (each write is an I2C transfer).
@@ -1205,7 +1246,8 @@ void App::applyMoodToLife()
         default:                    break;
     }
     _blink.setSleepy(_mixer.mood() == face::Mood::Sleepy);
-    _blink.setRate(blink);
+    // Talking: fewer blinks in the middle of a phrase (the phrase ends get theirs, onSpeech).
+    _blink.setRate(_speech_beh.speaking(millis()) ? blink * gestures::SpeechBehaviour::kTalkingBlinkRate : blink);
     _blink.setWinks(winks);
     _idle_gaze.setPace(pace);
 }

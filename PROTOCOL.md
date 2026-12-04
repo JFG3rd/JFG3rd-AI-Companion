@@ -57,7 +57,7 @@ Every message carries:
    - With no common version: `hello_ack.accepted = false`, `error: "protocol_mismatch"`, then close code 1002.
    - With an unknown `role`: `hello_ack.accepted = false`, `error: "unknown_role"`, then close code 1008.
 4. A **breaking change** (renaming or removing a field, changing semantics or units) requires a new protocol version, a schema update, a PROTOCOL.md update, and a CHANGELOG entry.
-5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `speech` and `audio_*` for now; it shows `emotion` on its basic face (since 2026-09-25). Audio does not use this link (see *Audio link*).
+5. Types a device does not implement yet are accepted and ignored. The head firmware ignores `audio_*`; it shows `emotion` on its basic face (since 2026-09-25). Audio does not use this link (see *Audio link*).
 6. A message type sent by the wrong role (for example `presence` from the body) is ignored by the Pi and logged once.
 
 ## Session sequence
@@ -353,6 +353,17 @@ typed values (`radar cal set …`).
  "offset_x_mm":-140,"offset_y_mm":35,"height_mm":110}
 ```
 
+### `speech`
+Pi → head (since 2026-12-04, M5 slice E): the robot speaks. `state`: `start` (the first sentence starts playing),
+`phrase` (the next sentence starts), `stop` (the speech ended or was stopped). Timed by the Pi to the body's
+playback, like `mouth`; not acked. At a new phrase the head now and then makes a small beat (a slight dip or turn of
+a few degrees, at most every 2.5 s, back to where it was) and blinks; between them it blinks less; while it speaks
+its eyes look at the person the radar sees, also with following off. With no `stop` for 20 s it counts as quiet.
+
+```json
+{"v":1,"type":"speech","seq":82,"t_ms":120100,"state":"phrase"}
+```
+
 ### `mouth`
 Lip-sync while the robot speaks (Milestone 4, level 1 of M5's lip-sync). How far the head's mouth is
 open, `open` 0..1, from the loudness of the speech the body plays at that moment. The Pi sends about 25 a
@@ -644,7 +655,6 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | `emotion` extensions | Pi → all | 3 / 6 | More continuous parameters (`attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
 | `gesture` names | Pi → head, body | 7 | More than `tantrum`, `thinking`, `nod`, `shake`: tilts, arm gestures on the body (small ones as offsets over the base pose) |
 | `display_show` cards | Pi → body | 6 / 11 | `weather` (now an `image` card the Pi draws), `diagram` |
-| `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` visemes | Pi → SC | 5 | Mouth shapes per sound (level 2), on top of today's `mouth` level |
 | raw radar mode | SC → Pi | later | Optional per-frame radar dump for diagnostics |
 

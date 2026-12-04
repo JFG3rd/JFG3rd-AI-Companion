@@ -24,8 +24,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"radar_view", InType::RadarView}, {"listen_state", InType::ListenState},
     {"top_touch", InType::TopTouch}, {"privacy", InType::Privacy},
     {"caption", InType::Caption},    {"cost", InType::Cost},         {"status_bar", InType::StatusBar},
-    // Reserved for later milestones: accepted and ignored by current firmware.
-    {"speech", InType::Reserved},
+    {"speech", InType::Speech},
 };
 
 // Indexed by the enum value; order must match Protocol.h.
@@ -173,6 +172,8 @@ const char* toString(InType t)
             return "cost";
         case InType::StatusBar:
             return "status_bar";
+        case InType::Speech:
+            return "speech";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -291,6 +292,22 @@ ParseResult parse(const char* json, size_t len, Inbound& out)
             float f   = 0.0f;
             out.valid = readFiniteFloat(obj["open"], f);
             out.mouth_open = out.valid ? clampf(f, 0.0f, 1.0f) : 0.0f;
+            break;
+        }
+        case InType::Speech: {
+            const char* st = obj["state"].as<const char*>();
+            out.valid      = st != nullptr;
+            if (out.valid) {
+                if (std::strcmp(st, "start") == 0) {
+                    out.speech = SpeechState::Start;
+                } else if (std::strcmp(st, "phrase") == 0) {
+                    out.speech = SpeechState::Phrase;
+                } else if (std::strcmp(st, "stop") == 0) {
+                    out.speech = SpeechState::Stop;
+                } else {
+                    out.valid = false;
+                }
+            }
             break;
         }
         case InType::DisplayShow:

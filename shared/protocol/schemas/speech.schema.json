@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:speech",
+  "title": "speech (Pi -> head)",
+  "description": "The robot speaks (M5 slice E): start, a new phrase (sentence) starts, stop. Timed by the Pi to the body's playback, like mouth. The head makes now and then a small beat of the head and a blink at a new phrase, blinks less in between, and its eyes look at the person while it speaks. Not acked.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "state"
+  ],
+  "properties": {
+    "type": {
+      "const": "speech"
+    },
+    "state": {
+      "enum": [
+        "start",
+        "phrase",
+        "stop"
+      ],
+      "description": "start: the first phrase plays; phrase: the next one; stop: the speech ended (or was stopped)"
+    }
+  }
+}

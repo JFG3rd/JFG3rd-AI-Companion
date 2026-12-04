@@ -1271,12 +1271,14 @@ class CommandRunner:
                         if first:
                             first = False
                             log.info("say: first audio after %.0f ms", (time.monotonic() - started) * 1000)
+                            if mouth:
+                                mouth.phrase()  # the head: speech starts (slice E)
                         yield pcm
 
                 if self.captions is not None:
                     await self.captions.robot(text)
                 # The head's mouth moves with the speech (when the head is there).
-                mouth = MouthTrack(self._send_mouth) if self._server.session(Role.HEAD) else None
+                mouth = self._mouth_track()
                 try:
                     seconds = await hub.play(chunks(), on_frame=mouth.add if mouth else None)
                 except BaseException:
@@ -1345,7 +1347,7 @@ class CommandRunner:
 
         async def run() -> None:
             maker = asyncio.get_running_loop().create_task(make())
-            mouth = MouthTrack(self._send_mouth) if self._server.session(Role.HEAD) else None
+            mouth = self._mouth_track()
             spoken: list[str] = []
 
             async def chunks() -> AsyncIterator[bytes]:
@@ -1358,6 +1360,8 @@ class CommandRunner:
                     if not spoken:
                         log.info("say: first sentence after %.0f ms", (time.monotonic() - started) * 1000)
                     spoken.append(sentence)
+                    if mouth:
+                        mouth.phrase()  # the head: a new phrase as this sentence starts playing
                     if self.captions is not None:
                         with contextlib.suppress(Exception):
                             await self.captions.robot(sentence)
@@ -1516,6 +1520,13 @@ class CommandRunner:
         path.write_bytes(wav_stereo(stereo))
         log.info("%s", report.describe())
         return f"{report.describe()} -> {path}"
+
+    def _mouth_track(self) -> MouthTrack | None:
+        """Lip-sync and the speech cues for the head (when the head is there)."""
+        return MouthTrack(self._send_mouth, self._send_speech) if self._server.session(Role.HEAD) else None
+
+    async def _send_speech(self, state: str) -> None:
+        await self._server.send(MsgType.SPEECH, to=Role.HEAD, state=state)
 
     async def _send_mouth(self, level: float) -> None:
         await self._server.send(MsgType.MOUTH, to=Role.HEAD, open=level)

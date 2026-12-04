@@ -44,17 +44,34 @@ def frame_level(pcm: bytes) -> float:
 class MouthTrack:
     """Collects (play time, level) and sends each level to the head on time."""
 
-    def __init__(self, send: Callable[[float], Awaitable[None]]) -> None:
+    def __init__(
+        self, send: Callable[[float], Awaitable[None]], cue: Callable[[str], Awaitable[None]] | None = None
+    ) -> None:
         self._send = send
-        self._queue: deque[tuple[float, float]] = deque()
+        # Slice E: `speech` start / phrase / stop for the head, at the play time of a phrase's first
+        # frame (beats and blinks at the ends of phrases).
+        self._cue = cue
+        self._next_phrase = False
+        self._started = False
+        self._queue: deque[tuple[float, float | str]] = deque()
         self._pending: list[float] = []
         self._pending_at = 0.0
         self._wake = asyncio.Event()
         self._done = False
         self._task = asyncio.get_running_loop().create_task(self._run())
 
+    def phrase(self) -> None:
+        """The next frame starts a new phrase (sentence): the head hears of it as it plays."""
+        self._next_phrase = True
+
     def add(self, pcm: bytes, play_at: float) -> None:
         """One frame the body will play at `play_at` (time.monotonic())."""
+        if self._next_phrase and self._cue is not None:
+            self._flush()
+            self._queue.append((play_at, "phrase" if self._started else "start"))
+            self._started = True
+            self._wake.set()
+        self._next_phrase = False
         if not self._pending:
             self._pending_at = play_at
         self._pending.append(frame_level(pcm))
@@ -81,6 +98,7 @@ class MouthTrack:
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
         await self._safe_send(0.0)
+        await self._safe_cue("stop")
 
     async def _run(self) -> None:
         last = -1.0
@@ -95,14 +113,28 @@ class MouthTrack:
             delay = at - time.monotonic()
             if delay > 0:
                 await asyncio.sleep(delay)
-            elif delay < -0.1:
+            elif delay < -0.1 and not isinstance(level, str):
                 continue  # already played: skip, don't let the mouth lag behind
+            if isinstance(level, str):
+                await self._safe_cue(level)
+                continue
             level = round(level, 2)
             if level != last:
                 await self._safe_send(level)
                 last = level
         await asyncio.sleep(FRAMES_PER_LEVEL * 0.02)
         await self._safe_send(0.0)
+        await self._safe_cue("stop")
+
+    async def _safe_cue(self, state: str) -> None:
+        if self._cue is None or not self._started:
+            return
+        if state == "stop":
+            self._started = False
+        try:
+            await self._cue(state)
+        except Exception as exc:
+            log.debug("speech cue: %s", exc)
 
     async def _safe_send(self, level: float) -> None:
         try:

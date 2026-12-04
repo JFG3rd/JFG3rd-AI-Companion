@@ -314,6 +314,41 @@ async def test_mouth_track_sends_on_time_and_closes():
     assert len(sent) == 2  # the level does not change in between: sent once
 
 
+async def test_speech_cues_come_at_each_phrase_and_stop():
+    """Slice E: the head hears `speech` start / phrase / stop as the body plays each sentence."""
+    pytest.importorskip("numpy")
+    from companion.audio.lipsync import MouthTrack
+
+    cues: list[tuple[float, str]] = []
+    t0 = time.monotonic()
+
+    async def send(level):
+        pass
+
+    async def cue(state):
+        cues.append((time.monotonic() - t0, state))
+
+    track = MouthTrack(send, cue)
+    frame = struct.pack("<320h", *(int(9000 * math.sin(i / 3)) for i in range(320)))
+    track.phrase()
+    for i in range(5):  # the first sentence from 100 ms on
+        track.add(frame, t0 + 0.1 + i * 0.02)
+    track.phrase()
+    for i in range(5):  # the second from 300 ms on
+        track.add(frame, t0 + 0.3 + i * 0.02)
+    await track.finish()
+    assert [c[1] for c in cues] == ["start", "phrase", "stop"]
+    assert cues[0][0] >= 0.09 and cues[1][0] >= 0.29  # not before the body plays them
+
+    stopped = MouthTrack(send, cue)  # a tap stops it mid-sentence: stop at once
+    cues.clear()
+    stopped.phrase()
+    stopped.add(frame, time.monotonic())
+    await asyncio.sleep(0.05)
+    await stopped.stop()
+    assert [c[1] for c in cues] == ["start", "stop"]
+
+
 async def test_say_moves_the_heads_mouth(server, fake, body_audio):
     pytest.importorskip("numpy")
     tts = FakeTts()

@@ -11,6 +11,7 @@
 #include "GazeController.h"
 #include "IdleBehaviour.h"
 #include "Gestures.h"
+#include "SpeechBehaviour.h"
 #include "MotionController.h"
 #include "Protocol.h"
 #include "RadarCalibration.h"
@@ -50,6 +51,7 @@ private:
     void pollTouch(uint32_t now);
     void updateLeds(uint32_t now);
     void applyTopTouch(int sensitivity, bool save);
+    void onSpeech(proto::SpeechState s, uint32_t now);
     bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
     void loadFaceStyle();
     void saveFaceStyle(const FaceStyle& st);
@@ -93,6 +95,8 @@ private:
     attention::SpatialAttention _attention;  // who to look at (fed once per radar frame)
     face::ExpressionMixer _mixer;
     face::BlinkEngine _blink;
+    gestures::SpeechBehaviour _speech_beh;  // beats and blinks while the robot speaks (slice E)
+    Keyframe _beat_frames[4];
     face::IdleGaze _idle_gaze;
     face::IdleBehaviour _idle;           // drowsy / asleep / waking when nobody interacts
     face::Mood _pi_mood   = face::Mood::Neutral;  // the mood the Pi last set (restored after waking)

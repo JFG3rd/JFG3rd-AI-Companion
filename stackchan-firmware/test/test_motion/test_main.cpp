@@ -7,6 +7,7 @@
 
 #include "GazeController.h"
 #include "Gestures.h"
+#include "SpeechBehaviour.h"
 #include "MotionController.h"
 #include "RateLimiter.h"
 
@@ -302,6 +303,54 @@ void test_nod_and_shake_are_small_and_return()
     }
 }
 
+// M5 slice E: beats at the ends of phrases are small and rare, and the head comes back.
+void test_speech_beats_are_small_rare_and_return()
+{
+    gestures::SpeechBehaviour sb(1234);
+    uint32_t now = 1000;
+    sb.start(now);
+    TEST_ASSERT_TRUE(sb.speaking(now));
+    int beats = 0, blinks = 0;
+    uint32_t last_beat = 0;
+    bool any = false;
+    for (int i = 0; i < 40; ++i, now += 1200) {  // a sentence every 1.2 s
+        const auto a = sb.phrase(now);
+        if (a.beat) {
+            if (any) TEST_ASSERT_TRUE(now - last_beat >= gestures::SpeechBehaviour::kMinBeatGapMs);
+            last_beat = now;
+            any       = true;
+            ++beats;
+        }
+        blinks += a.blink ? 1 : 0;
+    }
+    TEST_ASSERT_TRUE(beats >= 5 && beats <= 20);   // some, never every sentence
+    TEST_ASSERT_TRUE(blinks >= 10 && blinks <= 35);
+    sb.stop(now);
+    TEST_ASSERT_FALSE(sb.speaking(now));
+    sb.start(now);
+    TEST_ASSERT_FALSE(sb.speaking(now + gestures::SpeechBehaviour::kTimeoutMs + 1));  // no stop came
+
+    for (int k = 0; k < 20; ++k) {
+        Keyframe frames[4];
+        const size_t n = sb.beatFrames(frames, 4);
+        TEST_ASSERT_EQUAL(2, n);
+        const float most = std::max(std::fabs(frames[0].offset.yaw_deg), std::fabs(frames[0].offset.pitch_deg));
+        TEST_ASSERT_TRUE(most >= 2.5f && most < 4.0f);  // a few degrees
+        TEST_ASSERT_TRUE(frames[0].offset.yaw_deg == 0.0f || frames[0].offset.pitch_deg == 0.0f);
+        FakeActuator a;
+        MotionController m(a, testConfig());
+        uint32_t t = 0;
+        m.setOwner(MotionOwner::ManualHead);
+        m.submit(MotionOwner::ManualHead, {5.0f, 10.0f}, 0.5f);
+        runFor(m, a, t, 400);
+        TEST_ASSERT_TRUE(m.startGesture(frames, n, t));
+        runFor(m, a, t, 2000);
+        TEST_ASSERT_FALSE(m.gestureActive());
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, a.last.yaw_deg);  // back where it was
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, a.last.pitch_deg);
+    }
+}
+
 void test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin()
 {
     FakeActuator a;
@@ -357,6 +406,7 @@ int main(int, char**)
     RUN_TEST(test_command_cancels_gesture_and_returns_first);
     RUN_TEST(test_gesture_refused_during_selftest_and_frames_tell_the_eyes);
     RUN_TEST(test_nod_and_shake_are_small_and_return);
+    RUN_TEST(test_speech_beats_are_small_rare_and_return);
     RUN_TEST(test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin);
     RUN_TEST(test_thinking_turns_toward_the_eyes_within_everyday_limits);
     return UNITY_END();

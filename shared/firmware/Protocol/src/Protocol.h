@@ -31,7 +31,7 @@ constexpr float kDefaultIntensity = 0.7f;  // emotion without "intensity"
 
 enum class InType : uint8_t {
     Unknown,
-    Reserved,  // defined for a later milestone (speech)
+    Reserved,  // defined for a later milestone
     HelloAck,
     Ping,
     Pong,
@@ -56,7 +56,11 @@ enum class InType : uint8_t {
     Caption,       // body: a caption under the figure; read with parseCaption()
     Cost,          // body: what Claude has cost, for the status bar; read with parseCost()
     StatusBar,     // body: what the status bar shows, and the local time zone; read with parseStatusBar()
+    Speech,        // head: the robot starts speaking, a new sentence starts, it stops (Inbound::speech)
 };
+
+// speech (Pi -> head): timed to the body's playback, like `mouth`.
+enum class SpeechState : uint8_t { Start, Phrase, Stop };
 
 // Appended values only: the order is shared with the face and body enums.
 enum class Emotion : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited, Angry };
@@ -99,6 +103,7 @@ struct Inbound {
     float arousal     = 0.0f;  // 0..1
     // mouth: 0 closed .. 1 wide open (valid only with a number)
     float mouth_open = 0.0f;
+    SpeechState speech = SpeechState::Stop;  // speech: start | phrase | stop
     // display_show / display_clear: optional card id (empty = none; display_clear then clears any card)
     char card_id[kCardIdLen] = "";
 
