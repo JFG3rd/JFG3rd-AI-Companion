@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stackchan:protocol:v1:gesture",
   "title": "gesture (Pi -> every device)",
-  "description": "An expressive movement, broadcast to every embodiment device; each plays its own part (tantrum: the head shakes, then looks up at the ceiling, and the body huffs; thinking: the head turns about 15 degrees toward the thinking eyes). Acked when a request_id is present; ok:false with error 'busy' when the head cannot play it now (self-test, another gesture, OTA). Unknown names are acked with 'invalid_fields'.",
+  "description": "An expressive movement, broadcast to every embodiment device; each plays its own part (tantrum: the head shakes, then looks up at the ceiling, and the body huffs; thinking: the head turns about 15 degrees toward the thinking eyes; nod: two small dips, \"yes\"; shake: a calm turn to each side, \"no\"; the body plays only the tantrum's huff). Acked when a request_id is present; ok:false with error 'busy' when the head cannot play it now (self-test, another gesture, OTA). Unknown names are acked with 'invalid_fields'.",
   "allOf": [
     {
       "$ref": "urn:stackchan:protocol:v1:envelope"
@@ -20,7 +20,9 @@
     "name": {
       "enum": [
         "tantrum",
-        "thinking"
+        "thinking",
+        "nod",
+        "shake"
       ]
     },
     "intensity": {

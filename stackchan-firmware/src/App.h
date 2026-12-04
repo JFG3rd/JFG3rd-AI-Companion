@@ -104,6 +104,7 @@ private:
     uint32_t _mouth_render_ms = 0;
     attention::State _idle_seen = attention::State::NoTarget;  // attention state at the last idle update
     Keyframe _gesture_frames[gestures::kMaxFrames];
+    gestures::Gesture _gesture_kind = gestures::Gesture::Thinking;  // the one playing (or last played)
 
     RateLimiter _rate_radar_read;
     RateLimiter _rate_radar_process;

@@ -218,6 +218,7 @@ function showClaude(c) {
   }
   if (document.activeElement !== $("claudeSearch")) $("claudeSearch").checked = !!c.web_search;
   if (document.activeElement !== $("claudeSmallTalk")) $("claudeSmallTalk").checked = !!c.small_talk;
+  if (document.activeElement !== $("claudeEmotions")) $("claudeEmotions").checked = c.emotions !== false;
   if (document.activeElement !== $("claudeMode") && c.mode) $("claudeMode").value = c.mode;
   const sel = $("claudeModel"), key = JSON.stringify(c.models);
   if (sel.dataset.key !== key) {
@@ -246,6 +247,7 @@ function setupClaude() {
   $("claudeSearch").onchange = (e) => { send(`claude search ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
   $("claudeMode").onchange = (e) => { send(`claude mode ${e.target.value}`); e.target.blur(); };
   $("claudeSmallTalk").onchange = (e) => { send(`claude smalltalk ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
+  $("claudeEmotions").onchange = (e) => { send(`claude emotions ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
 }
 
 // ------------------------------------------------------------------ pages and the menu

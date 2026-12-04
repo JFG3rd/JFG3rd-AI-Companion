@@ -1,5 +1,7 @@
 #include "CaptionView.h"
 
+#include "BodyFonts.h"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -7,7 +9,7 @@ namespace {
 constexpr int32_t kPad       = 10;
 constexpr int32_t kBorder    = 3;
 constexpr int32_t kTail      = 24;  // the diamond's side
-const lv_font_t* const kFont = &lv_font_montserrat_24;
+const lv_font_t* const kFont = &body_font_24;
 
 void plainObj(lv_obj_t* o)
 {

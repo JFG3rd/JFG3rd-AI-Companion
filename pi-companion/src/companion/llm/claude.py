@@ -28,6 +28,7 @@ from typing import Any
 import yaml
 
 from companion.llm.costs import usage_cost
+from companion.llm.tags import TagFilter, strip_tags
 from companion.llm.weather import TOOL as WEATHER_TOOL
 from companion.secret_store import SecretStore, hint
 
@@ -198,7 +199,18 @@ SMALL_TALK_OFF = (
 )
 
 
-def system_prompt(personality: Mapping[str, Any], small_talk: bool = False) -> str:
+EMOTION_TAGS = (
+    "- Show how you feel: start each answer with one tag in square brackets, one of [happy], [sad], "
+    "[surprised], [curious], [thinking], [sleepy], [excited], [angry] or [neutral], with a strength from 0.1 "
+    "to 1 if it is mild or strong ([happy 0.4], [excited 0.9]). Add another tag before a later sentence only "
+    "when the feeling changes. Whenever you answer yes, agree or confirm, put [nod] right before that "
+    'sentence; whenever you answer no or disagree, put [shake]. Example: "[happy][nod] Yes, Boston is the '
+    'capital of Massachusetts." The tags are not spoken or shown: they move your face, body and head. Use '
+    "[angry] only playfully."
+)
+
+
+def system_prompt(personality: Mapping[str, Any], small_talk: bool = False, emotions: bool = True) -> str:
     """The fixed instructions (never changed while the companion runs: the cache depends on it)."""
     name = str(personality.get("name") or "StackChan")
     summary = " ".join(str(personality.get("summary") or "").split())
@@ -226,6 +238,7 @@ def system_prompt(personality: Mapping[str, Any], small_talk: bool = False) -> s
         "- The words come from speech recognition and may contain mistakes. Guess the likely meaning; if it "
         "makes no sense, ask briefly.",
         SMALL_TALK_ON if small_talk else SMALL_TALK_OFF,
+        *([EMOTION_TAGS] if emotions else []),
         "- Commands like stop, privacy on, follow me, louder or quieter are handled by the robot itself "
         "before you see the message.",
     ]
@@ -296,7 +309,10 @@ class ClaudeChat:
         self._last_question = ""
         with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
             self.small_talk = bool(json.loads(settings_path.read_text()).get("small_talk", False))
-        self.system = system_prompt(personality, self.small_talk)
+        self.emotions = True  # emotion and gesture tags (slice C)
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
+            self.emotions = bool(json.loads(settings_path.read_text()).get("emotions", True))
+        self.system = system_prompt(personality, self.small_talk, self.emotions)
         self.profile: Any = None  # Profile (profile.py), set by the companion
         self.weather: Any = None  # Weather (weather.py), the get_weather tool; set by the companion
         self.web_search = True
@@ -314,6 +330,7 @@ class ClaudeChat:
         self.messages: list[dict[str, Any]] = []
         self.log: Any = None  # ConversationLog (workspace.py): the workspace page shows it
         self.busy = False  # an answer is being written (one at a time)
+        self._shown = TagFilter()  # the answer for the workspace page, without its tags
         self._last_turn = 0.0
         self.last: dict[str, Any] | None = None  # timing and tokens of the last answer
         self.last_test: str | None = None
@@ -382,15 +399,24 @@ class ClaudeChat:
     def set_small_talk(self, on: bool) -> str:
         """Small talk on (asks back, chats on) or off (just answers); from a new conversation."""
         self.small_talk = on
-        self.system = system_prompt(self._personality, on)
+        self.system = system_prompt(self._personality, on, self.emotions)
         self._save_settings()
         self.forget()  # the system prompt is fixed for a conversation
         return "small talk on: it chats and asks back" if on else "small talk off: it just answers"
+
+    def set_emotions(self, on: bool) -> str:
+        """Claude tags its sentences with emotions and nods (on) or not; from a new conversation."""
+        self.emotions = on
+        self.system = system_prompt(self._personality, self.small_talk, on)
+        self._save_settings()
+        self.forget()
+        return "emotions on: the face and head follow the answer" if on else "emotions off"
 
     def _save_settings(self) -> None:
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
         data = {"model": self.model, "web_search": self.web_search, "small_talk": self.small_talk}
         data["mode"] = self.mode
+        data["emotions"] = self.emotions
         self._settings_path.write_text(json.dumps(data))
 
     def forget(self) -> str:
@@ -472,6 +498,7 @@ class ClaudeChat:
             "busy": self.busy,
             "web_search": self.web_search,
             "small_talk": self.small_talk,
+            "emotions": self.emotions,
             "mode": self.mode,
             "strong": self.strong(),
             "weather": self.weather is not None,
@@ -621,6 +648,7 @@ class ClaudeChat:
         max_tokens = MAX_TOKENS_SCREEN if typed == "screen" else MAX_TOKENS
         answer_id: int | None = None
         error: str | None = None
+        self._shown = TagFilter()  # the workspace page gets the answer without its tags
         if self.log is not None:
             self.log.question(text, source, attachments)
             answer_id = self.log.answer(self._conv_model)
@@ -711,6 +739,7 @@ class ClaudeChat:
             self._close_turn(start, final if done else None, "".join(pieces))
             self._last_turn = time.monotonic()
             if self.log is not None and answer_id is not None:
+                self.log.delta(answer_id, self._shown.flush())
                 self.log.done(
                     answer_id,
                     model=getattr(final, "model", None) or self._conv_model,
@@ -741,7 +770,7 @@ class ClaudeChat:
 
     def _logged(self, answer_id: int | None, piece: str) -> None:
         if self.log is not None and answer_id is not None:
-            self.log.delta(answer_id, piece)
+            self.log.delta(answer_id, self._shown.feed(piece))
 
     def _add_assistant(self, content: Any) -> None:
         """An assistant turn; a paused turn's continuation is added to it (its content extended)."""
@@ -771,7 +800,7 @@ class ClaudeChat:
     async def reply(self, text: str, lang: str) -> str:
         """The whole answer at once (slice A; slice B speaks it sentence by sentence), with a cost
         warning after it once a day."""
-        answer = "".join([piece async for piece in self.stream(text, lang)]).strip()
+        answer = strip_tags("".join([piece async for piece in self.stream(text, lang)])).strip()
         notice = self.take_notice()
         return f"{answer} {notice}".strip() if notice else answer
 

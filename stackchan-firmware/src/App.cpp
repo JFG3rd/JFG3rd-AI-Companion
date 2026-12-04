@@ -51,6 +51,7 @@ const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic"
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
+static_assert(static_cast<int>(gestures::Gesture::Shake) == static_cast<int>(proto::Gesture::Shake), "gesture order");
 static_assert(static_cast<int>(FaceShape::Helmet) == static_cast<int>(proto::FaceShape::Helmet), "face shapes");
 static_assert(static_cast<int>(HairStyle::Spiky) == static_cast<int>(proto::HairStyle::Spiky), "hair styles");
 static_assert(static_cast<int>(NoseShape::Round) == static_cast<int>(proto::NoseShape::Round), "nose shapes");
@@ -1019,11 +1020,23 @@ void App::saveRadarCal()
 
 bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now)
 {
-    const size_t n = gestures::headFrames(g, intensity, _gesture_frames, gestures::kMaxFrames);
-    if (n == 0 || !_motion.startGesture(_gesture_frames, n, now)) {
-        ESP_LOGW(TAG, "gesture refused (self-test, another gesture, or OTA)");
+    // The thinking turn (while the Pi thinks, ~4.5 s) only ponders: a nod or a shake that comes with
+    // the first sentence of the answer takes over from it (2026-12-04: the nods were refused).
+    const bool replace = _motion.gestureActive() && _gesture_kind == gestures::Gesture::Thinking &&
+                         g != gestures::Gesture::Thinking;
+    if (_motion.gestureActive() && !replace) {
+        ESP_LOGW(TAG, "gesture %d refused: gesture %d still playing", static_cast<int>(g),
+                 static_cast<int>(_gesture_kind));
         return false;
     }
+    const size_t n = gestures::headFrames(g, intensity, _gesture_frames, gestures::kMaxFrames);
+    const bool ok  = n > 0 && (replace ? _motion.replaceGesture(_gesture_frames, n, now)
+                                       : _motion.startGesture(_gesture_frames, n, now));
+    if (!ok) {
+        ESP_LOGW(TAG, "gesture refused (self-test or OTA)");
+        return false;
+    }
+    _gesture_kind = g;
     return true;
 }
 

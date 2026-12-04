@@ -41,7 +41,9 @@ python3 tools/list_p4_ports.py                                # which USB port i
   (`BodyModel`), the fixed layout (body top left under the head, cards beside it or full screen)
   and pose-aware hit-testing for both orientations (`BodyLayout`), card lifetime
   (`CardModel`), LED colours (`StatusLeds`).
-- `src/AudioLink` — the `/audio` WebSocket: speech into a PSRAM jitter buffer, played by its own task via
+- `src/AudioLink` — the `/audio` WebSocket (the microphone goes in 60 ms messages and pauses while the
+  speaker plays: a send that waits on busy Wi-Fi holds the client's lock and stalls the speech coming in):
+  speech into a PSRAM jitter buffer, played by its own task via
   `components/audio_io` (ES8311 + amp); volume (shared with the Pi), speaker mute, a pause for uploads.
 - `src/RadarBridge` — the LD2450 on J1 (UART1): frames checked and forwarded to the head over UDP, the
   latest kept for the plots; finds the radar's baud rate by itself; paused during an upload.
@@ -67,7 +69,10 @@ python3 tools/list_p4_ports.py                                # which USB port i
 6. **httpd:** the default `max_uri_handlers` (8) silently drops routes; set explicitly. The wildcard
    matcher also stops query strings from 404ing.
 7. **`EMBED_TXTFILES` is broken under PlatformIO**: hence generated C arrays for the web assets.
-8. **Fonts:** Montserrat has ASCII/Latin-1 only; use `LV_SYMBOL_*`, not Unicode symbols.
+8. **Fonts:** LVGL's built-in Montserrat has ASCII, ° and the `LV_SYMBOL_*` icons only (umlauts showed as
+   boxes). Use `body_font_NN` (`src/BodyFonts.h`): generated add-on fonts with umlauts, accents, €, quotes
+   and dashes that fall back to the built-in font for the rest. `python3 tools/gen_fonts.py` regenerates
+   `src/BodyFonts.c` (Pillow; commit the output); a new size also needs `CONFIG_LV_FONT_MONTSERRAT_NN`.
 9. **Growing `body_settings_t`** changes the NVS blob size: the device boots on defaults once. Expected.
 10. **The bootloader must stay below 0x6000 bytes** (partition table at 0x8000); WARN log level keeps it
     small.

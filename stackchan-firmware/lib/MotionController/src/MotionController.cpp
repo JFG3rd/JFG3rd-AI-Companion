@@ -128,6 +128,22 @@ bool MotionController::startGesture(const Keyframe* frames, size_t count, uint32
     return true;
 }
 
+bool MotionController::replaceGesture(const Keyframe* frames, size_t count, uint32_t now_ms)
+{
+    if (!gestureActive()) {
+        return startGesture(frames, count, now_ms);
+    }
+    if (frames == nullptr || count == 0 || selfTestActive() || _suspended) {
+        return false;
+    }
+    _gesture         = frames;  // origin and the owner to return to stay those of the first gesture
+    _gesture_count   = count;
+    _gesture_step    = 0;
+    _gesture_step_at = now_ms;
+    submitGestureStep();
+    return true;
+}
+
 const Keyframe* MotionController::gestureFrame() const
 {
     return (_gesture && _gesture_step < _gesture_count) ? &_gesture[_gesture_step] : nullptr;

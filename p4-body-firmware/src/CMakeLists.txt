@@ -16,6 +16,7 @@ idf_component_register(
         "OtaView.cpp"
         "RadarPlot.cpp"
         "CardFetcher.cpp"
+        "BodyFonts.c"
     INCLUDE_DIRS
         "."
         "../include"

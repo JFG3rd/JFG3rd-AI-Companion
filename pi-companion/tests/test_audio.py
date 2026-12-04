@@ -329,3 +329,19 @@ async def test_say_moves_the_heads_mouth(server, fake, body_audio):
     levels = [m["open"] for m in fake.fake.received if m.get("type") == "mouth"]
     assert levels and max(levels) > 0.8
     assert levels[-1] == 0.0
+
+
+async def test_mic_messages_with_several_frames_are_split(server):
+    """The body sends 60 ms of microphone at once (2026-12-04); listeners get 20 ms frames."""
+    server.audio = AudioHub(lead_s=0.2)
+    got: list[bytes] = []
+    server.audio.on_mic = got.append
+    async with connect(f"ws://127.0.0.1:{server.port}/audio") as ws:
+        await ws.send(encode(Kind.HELLO, 0, b"body-test"))
+        await ws.send(encode(Kind.MIC_PCM, 1, bytes(range(256)) * 7 + bytes(128)))  # 1920 bytes
+        await ws.send(encode(Kind.MIC_PCM, 2, b"\x01\x00" * (FRAME_BYTES // 2)))  # an old body's 20 ms
+        for _ in range(50):
+            if len(got) >= 4:
+                break
+            await asyncio.sleep(0.02)
+    assert [len(g) for g in got] == [FRAME_BYTES] * 4

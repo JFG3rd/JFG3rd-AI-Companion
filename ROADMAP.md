@@ -10,7 +10,8 @@ and notes by voice (T1); the weather and web search as tools (T2); costs counted
 budgets and Haiku at the limit, shown on the panel and on the body's status bar (with status bar layouts); a
 weather card and a clock card drawn by the Pi and fetched by the body, closed by a tap or "thanks" (T3); the
 time and the date as a voice command. Since 2026-12-03 the robot speaks each sentence as soon as Claude has written it (slice B). The archive (T4) and the workspace page (T5) since 2026-12-03.
-**Next: C (emotion tags); the radar later.**
+Slice C (feelings and nods from Claude's answers) and umlauts on the body since 2026-12-04.
+**Next: D (follow-up window); the radar later.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -74,7 +75,8 @@ time and the date as a voice command. Since 2026-12-03 the robot speaks each sen
      soon as it is complete, so the first sentence plays while Claude still writes the rest; captions per
      sentence; a tap stops the stream, the speech and the mouth together and listens. Target: first sound
      ≤ 2 s after you stop talking (Whisper ~1.7–3 s today is the bigger part; faster STT stays on the list).
-   - **C. Emotion without delay** (M6 metadata): Claude starts a sentence with a short tag (`[happy]`,
+   - **C. Emotion without delay** (done 2026-12-04, Pi tests 323; on the unit: `[sleepy 0.5]` shown as the
+     first sentence started; new head gestures nod and shake) (M6 metadata): Claude starts a sentence with a short tag (`[happy]`,
      `[curious]`, `[thinking]`, a gesture such as `[nod]`); a stream parser strips it before Piper and sends
      `emotion`/`gesture` to the head and the body as that sentence starts.
    - **D. Follow-up window:** after it finishes speaking it listens ~6 s (LEDs green, the face attentive);

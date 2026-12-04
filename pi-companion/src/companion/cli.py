@@ -57,7 +57,8 @@ listen              hear one sentence from the body's microphone (until you paus
 claude              Claude (M6): status; claude key KEY|remove (the Anthropic API key, kept on the Pi),
                     claude test, claude model ID (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5),
                     claude forget (a new conversation), claude ask [en|de] TEXT (answer as text),
-                    claude search on|off (Claude may search the web), claude smalltalk on|off
+                    claude search on|off (Claude may search the web), claude emotions on|off
+                    (the face and head follow the answer's feelings), claude smalltalk on|off
                     (it chats and asks back, or just answers; also in the body's menu),
                     claude mode fixed|haiku|auto (always the model; Haiku and "think harder";
                     Haiku handing hard questions on itself)
@@ -113,6 +114,7 @@ from companion.audio.voices import find as find_voice
 from companion.captions import Captions
 from companion.llm.claude import ClaudeChat, ClaudeError
 from companion.llm.costs import CostBook
+from companion.llm.tags import EMOTION_INTENSITY, Tag, implied_gesture, split_tags
 from companion.llm.weather import Weather
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
@@ -167,6 +169,7 @@ _BODY_SUBCOMMANDS = (
     "shift",
 )
 _ROTATIONS = (0, 90, 180, 270)
+CALM_AFTER_S = 2.5  # after an answer with a feeling, the face goes back to neutral
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
 _ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
 _RADAR_CAL_ACTIONS = ("go", "next", "retry", "save", "cancel")  # "next" = "go" (older habits)
@@ -203,14 +206,15 @@ def _parse_claude(line: str, raw_args: list[str]) -> Command:
         return Command("claude", ("search", raw_args[1].lower()))
     if sub == "mode" and len(raw_args) == 2 and raw_args[1].lower() in ("fixed", "haiku", "auto"):
         return Command("claude", ("mode", raw_args[1].lower()))
-    if sub == "smalltalk" and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
-        return Command("claude", ("smalltalk", raw_args[1].lower()))
+    if sub in ("smalltalk", "emotions") and len(raw_args) == 2 and raw_args[1].lower() in ("on", "off"):
+        return Command("claude", (sub, raw_args[1].lower()))
     if sub == "ask" and len(raw_args) >= 2:
         has_lang = len(raw_args) > 2 and raw_args[1].lower() in ("en", "de")
         words = line.strip().split(None, 3 if has_lang else 2)
         return Command("claude", ("ask", raw_args[1].lower() if has_lang else "en", words[-1]))
     raise CommandError(
         "claude [status] | key KEY|remove | test | model ID | forget | search on|off | smalltalk on|off"
+        " | emotions on|off"
         " | mode fixed|haiku|auto | ask [en|de] TEXT"
     )
 
@@ -684,6 +688,8 @@ class CommandRunner:
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
         self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
+        self._calm: asyncio.Task[None] | None = None  # back to neutral after an answer (slice C)
+        self._moody = False  # an answer's tag set an emotion
         self._recorder: MicRecorder | None = None
         self.radar_cal = radar_cal or RadarCalRoutine(server)
         self.looks = looks or LooksMemory()  # sizes per body figure (in memory unless a file is given)
@@ -989,6 +995,8 @@ class CommandRunner:
                 return c.set_web_search(args[1] == "on")
             case "smalltalk":
                 return c.set_small_talk(args[1] == "on")
+            case "emotions":
+                return c.set_emotions(args[1] == "on")
             case "mode":
                 return c.set_mode(str(args[1]))
             case "forget":
@@ -1078,6 +1086,53 @@ class CommandRunner:
                 return p.remove_note(a[1])
         return p.describe()
 
+    def nod_on_yes(self) -> bool:
+        """Feelings on the face are on (Claude's emotion tags, and the nod for a yes)."""
+        return bool(self.claude is not None and getattr(self.claude, "emotions", False))
+
+    async def express(self, tags: list[Tag]) -> None:
+        """Show emotion and gesture tags on the head and the body (slice C); the mood goes back to
+        neutral a little after the answer (calm_later)."""
+        if self._calm and not self._calm.done():
+            self._calm.cancel()
+        for tag in tags:
+            with contextlib.suppress(Exception):
+                if tag.kind == "emotion":
+                    await self._server.broadcast(MsgType.EMOTION, **emotion_fields(tag.name, tag.intensity))
+                    self._moody = tag.name != "neutral"
+                else:
+                    fields = gesture_fields(tag.name, tag.intensity)
+                    await self._server.broadcast(MsgType.GESTURE, roles=(Role.BODY,), **fields)
+                    # The head says whether it played it (it refuses while another gesture plays).
+                    asyncio.get_running_loop().create_task(self._head_gesture(fields))
+                log.info("express: %s %s %.1f", tag.kind, tag.name, tag.intensity)
+
+    async def _head_gesture(self, fields: dict[str, Any]) -> None:
+        try:
+            reply = await self._server.request(MsgType.GESTURE, 3.0, to=Role.HEAD, **fields)
+        except NotConnectedError:
+            return
+        except Exception as exc:  # a timeout: the head is busy or gone
+            log.info("express: the head did not answer the %s (%s)", fields.get("name"), exc)
+            return
+        if not reply.get("ok", False):
+            log.warning("express: the head refused the %s (%s)", fields.get("name"), reply.get("error"))
+
+    def calm_later(self, delay_s: float = CALM_AFTER_S) -> None:
+        """After an answer that showed a feeling: back to neutral in a moment (unless another starts)."""
+        if not self._moody:
+            return
+        if self._calm and not self._calm.done():
+            self._calm.cancel()
+
+        async def calm() -> None:
+            await asyncio.sleep(delay_s)
+            self._moody = False
+            with contextlib.suppress(Exception):
+                await self._server.broadcast(MsgType.EMOTION, **emotion_fields("neutral", EMOTION_INTENSITY))
+
+        self._calm = asyncio.get_running_loop().create_task(calm())
+
     async def stop_speaking(self) -> None:
         """Stop the speech now (a Talk tap while it speaks)."""
         if self._speaking and not self._speaking.done():
@@ -1149,12 +1204,23 @@ class CommandRunner:
         if self._speaking and not self._speaking.done():
             self._speaking.cancel()
         started = time.monotonic()
-        ready: asyncio.Queue[tuple[str, bytes] | None] = asyncio.Queue(maxsize=2)
+        ready: asyncio.Queue[tuple[str, bytes, list[Tag]] | None] = asyncio.Queue(maxsize=2)
 
         async def make() -> None:
-            """Sentences -> Piper, one ahead of the playback."""
+            """Sentences -> Piper, one ahead of the playback. Emotion tags are taken out here and
+            shown when their sentence starts to play (slice C)."""
+            waiting: list[Tag] = []  # a tag on its own waits for the next sentence
+            first = True
             try:
-                async for sentence in sentences:
+                async for raw in sentences:
+                    sentence, tags = split_tags(raw)
+                    waiting += tags
+                    if not sentence.strip(" .,!?"):
+                        continue
+                    tags, waiting = waiting, []
+                    if first and self.nod_on_yes() and (nod := implied_gesture(sentence, tags)):
+                        tags.append(nod)  # "Yes, ..." without a [nod]: nod anyway
+                    first = False
                     made = time.monotonic()
                     pcm = b"".join([chunk async for chunk in self.tts.speak(sentence, lang)])
                     if ready.empty():  # the voice waits for this one: how long Piper took
@@ -1163,7 +1229,9 @@ class CommandRunner:
                             time.monotonic() - made,
                             len(pcm) / 32000,
                         )
-                    await ready.put((sentence, pcm))
+                    await ready.put((sentence, pcm, tags))
+                if waiting:  # tags after the last sentence: shown when it has been played
+                    await ready.put(("", b"", waiting))
             finally:
                 await ready.put(None)
 
@@ -1174,7 +1242,11 @@ class CommandRunner:
 
             async def chunks() -> AsyncIterator[bytes]:
                 while (item := await ready.get()) is not None:
-                    sentence, pcm = item
+                    sentence, pcm, tags = item
+                    if tags:
+                        await self.express(tags)
+                    if not pcm:
+                        continue
                     if not spoken:
                         log.info("say: first sentence after %.0f ms", (time.monotonic() - started) * 1000)
                     spoken.append(sentence)
@@ -1187,6 +1259,7 @@ class CommandRunner:
                 seconds = await hub.play(chunks(), on_frame=mouth.add if mouth else None)
                 if mouth:
                     await mouth.finish()
+                self.calm_later()
                 log.info("say (%s): %.1f s of speech in %d sentences", lang, seconds, len(spoken))
             except BaseException:
                 if mouth:

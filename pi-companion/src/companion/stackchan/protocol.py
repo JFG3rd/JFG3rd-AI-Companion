@@ -83,6 +83,8 @@ EMOTIONS = ("neutral", "happy", "sad", "surprised", "curious", "thinking", "slee
 GESTURES = (
     "tantrum",  # head: shakes, then looks up at the ceiling; body: the huff
     "thinking",  # head: turns ~15 degrees toward the thinking eyes (up, robot's left), then back
+    "nod",  # head: two small dips ("yes")
+    "shake",  # head: a calm turn to each side ("no")
 )
 CARD_KINDS = ("text", "prompt")  # reserved: weather, image, diagram
 CARD_MAX_ACTIONS = 3

@@ -274,6 +274,9 @@ is present: `ok:false, error:"busy"` when the head cannot play it now (self-test
 - `name`: `thinking`: the head turns about 15° toward where the thinking eyes look (up and to the robot's
   left), lingers ~4 s, then comes back; within the everyday limits. The body keeps its thinking pose.
   `emotion thinking` plays it too.
+- `name`: `nod`: three calm dips of the head ("yes", ~2 s; 12° at full intensity). `shake`: a calm turn
+  to each side, twice, fading ("no", ~2 s; 14°). Within the everyday limits; the body accepts both and plays
+  nothing (2026-12-04, for the emotion tags in Claude's answers).
 - `intensity`: 0…1 (default 1.0 from the Pi): the size of the movements.
 - A head command arriving mid-gesture cancels it; the head returns to the start pose first.
 
@@ -602,7 +605,7 @@ and the 1 KB JSON limit stays: `ws://<pi-host>:8765/audio`. The body connects as
 |---|---|---|
 | 1 `hello` | body → Pi | the body's `device_id` (UTF-8) |
 | 2 `speaker_pcm` | Pi → body | PCM to play: 16 kHz, mono, 16-bit LE; normally 20 ms = 640 bytes, the last one shorter |
-| 3 `mic_pcm` | body → Pi | captured PCM, same format (slice B; only while capturing **and** privacy is off) |
+| 3 `mic_pcm` | body → Pi | captured PCM, same format (slice B; only while capturing **and** privacy is off). Since 2026-12-04 the body sends 60 ms (three 20 ms frames, 1920 bytes) per message and nothing while its speaker plays; the Pi splits any payload into 20 ms frames, so 20 ms messages still work |
 | 4 `speaker_end` | Pi → body | none: the utterance is complete; play out what is buffered, then the amp goes off |
 | 5 `speaker_stop` | Pi → body | none: stop at once and drop what is buffered |
 | 6 `capture_start` / 7 `capture_stop` | Pi → body | none: start/stop sending `mic_pcm` (the body refuses while privacy is on) |
@@ -621,7 +624,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | Type | Direction | Milestone | Purpose (draft) |
 |---|---|---|---|
 | `emotion` extensions | Pi → all | 3 / 6 | More continuous parameters (`attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
-| `gesture` names | Pi → head, body | 7 | More than `tantrum`: nods, tilts, arm gestures on the body (small ones as offsets over the base pose) |
+| `gesture` names | Pi → head, body | 7 | More than `tantrum`, `thinking`, `nod`, `shake`: tilts, arm gestures on the body (small ones as offsets over the base pose) |
 | `display_show` cards | Pi → body | 6 / 11 | `weather` (now an `image` card the Pi draws), `diagram` |
 | `speech` | Pi → SC | 5 | `{state: "start"|"stop"}`: speaking state for the face and attention |
 | `mouth` visemes | Pi → SC | 5 | Mouth shapes per sound (level 2), on top of today's `mouth` level |

@@ -622,6 +622,15 @@ it chats like a friend and asks questions back now and then. A change starts a n
 forgets it after 10 quiet minutes (**New conversation** starts over at once). Voice commands (stop, privacy
 on, louder...) still work and never go to Claude.
 
+**Feelings on the face** (on by default; *Feelings on the face* on the *Claude* card, or `claude emotions
+on|off`): Claude marks how it feels before a sentence (happy, sad, surprised, curious, thinking, sleepy,
+excited, angry, neutral, also mild or strong), and when it agrees or says no. As that sentence starts to play,
+the face and the body show the feeling and the head **nods** or **shakes** (an answer that starts with "yes",
+"that's right", "genau" … always nods, one that starts with "no" or "nein" shakes); a moment after the answer the face
+is calm again. You never hear or read the marks (not in the captions, the workspace or the archive). A change
+starts a new conversation. *Nod* and *Shake* are also buttons on the *Head* card (`gesture nod`, `gesture
+shake`).
+
 *Model* chooses Claude's stronger model: **Opus 5.5** (the default, the smartest) or **Sonnet 5.5**; **Haiku 5.5**
 is the fast and cheap one (about 1/40 of Opus). *Which model answers*:
 

@@ -1,5 +1,7 @@
 #include "MenuView.h"
 
+#include "BodyFonts.h"
+
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -110,7 +112,7 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_set_scrollable(_root, false);
 
     logo(_root, m, 8, 56);
-    lv_obj_t* title = label(_root, &lv_font_montserrat_36, 0xFFFFFF, "Body menu");
+    lv_obj_t* title = label(_root, &body_font_36, 0xFFFFFF, "Body menu");
     lv_obj_set_pos(title, m + 56 + 16, 14);
     _close = button(_root, LV_SYMBOL_CLOSE "  Close", 170, 52);
     lv_obj_set_pos(_close, w - m - 170, 10);
@@ -167,7 +169,7 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_t* bar = plain(controls);
     lv_obj_set_size(bar, LV_PCT(100), 48);
     row(bar, 16);
-    lv_obj_set_width(label(bar, &lv_font_montserrat_16, kText, "Status bar"), 110);
+    lv_obj_set_width(label(bar, &body_font_16, kText, "Status bar"), 110);
     _status_bar = lv_dropdown_create(bar);
     // The same order as proto::StatusLayout.
     lv_dropdown_set_options(_status_bar,
@@ -180,7 +182,7 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_dropdown_set_dir(_status_bar, landscape ? LV_DIR_TOP : LV_DIR_BOTTOM);
     lv_obj_set_flex_grow(_status_bar, 1);
     lv_obj_set_height(_status_bar, 44);
-    lv_obj_set_style_text_font(_status_bar, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(_status_bar, &body_font_16, 0);
     lv_obj_add_event_cb(_status_bar, onEvent, LV_EVENT_VALUE_CHANGED, this);
 
     lv_obj_t* cal = plain(controls);
@@ -197,13 +199,13 @@ lv_obj_t* MenuView::section(lv_obj_t* parent, const char* title)
     lv_obj_t* box = plain(parent);
     lv_obj_set_size(box, LV_PCT(100), LV_SIZE_CONTENT);
     column(box, 2);
-    label(box, &lv_font_montserrat_14, kHeading, title);
+    label(box, &body_font_14, kHeading, title);
     return box;
 }
 
 lv_obj_t* MenuView::line(lv_obj_t* parent)
 {
-    lv_obj_t* l = label(parent, &lv_font_montserrat_16, kText);
+    lv_obj_t* l = label(parent, &body_font_16, kText);
     lv_obj_set_width(l, LV_PCT(100));
     lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     return l;
@@ -214,7 +216,7 @@ lv_obj_t* MenuView::sliderRow(lv_obj_t* parent, const char* name, int32_t min, i
     lv_obj_t* r = plain(parent);
     lv_obj_set_size(r, LV_PCT(100), 48);
     row(r, 16);
-    lv_obj_t* n = label(r, &lv_font_montserrat_16, kText, name);
+    lv_obj_t* n = label(r, &body_font_16, kText, name);
     lv_obj_set_width(n, 110);
 
     lv_obj_t* sl = lv_slider_create(r);
@@ -228,7 +230,7 @@ lv_obj_t* MenuView::sliderRow(lv_obj_t* parent, const char* name, int32_t min, i
     lv_obj_set_ext_click_area(sl, 16);
     lv_obj_add_event_cb(sl, onEvent, LV_EVENT_VALUE_CHANGED, this);
 
-    *value = label(r, &lv_font_montserrat_16, 0xFFFFFF, "");
+    *value = label(r, &body_font_16, 0xFFFFFF, "");
     lv_obj_set_width(*value, 64);
     return sl;
 }
@@ -240,7 +242,7 @@ lv_obj_t* MenuView::switchRow(lv_obj_t* parent, const char* name)
     lv_obj_set_style_bg_color(sw, lv_color_hex(kGrid), LV_PART_MAIN);
     lv_obj_set_style_bg_color(sw, lv_color_hex(0xD04040), static_cast<lv_style_selector_t>(LV_PART_INDICATOR) | LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, onEvent, LV_EVENT_VALUE_CHANGED, this);
-    label(parent, &lv_font_montserrat_16, kText, name);
+    label(parent, &body_font_16, kText, name);
     return sw;
 }
 
@@ -252,7 +254,7 @@ lv_obj_t* MenuView::button(lv_obj_t* parent, const char* text, int32_t w, int32_
     lv_obj_set_style_bg_color(b, lv_color_hex(0x30363E), LV_STATE_DISABLED);
     lv_obj_set_style_radius(b, 10, 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
-    lv_obj_t* l = label(b, &lv_font_montserrat_16, 0xFFFFFF, text);
+    lv_obj_t* l = label(b, &body_font_16, 0xFFFFFF, text);
     lv_obj_center(l);
     lv_obj_add_event_cb(b, onEvent, LV_EVENT_CLICKED, this);
     return b;

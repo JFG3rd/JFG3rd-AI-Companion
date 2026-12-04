@@ -125,6 +125,11 @@
       <label><input type="checkbox" id="claudeSmallTalk"> Small talk
         <small>(it chats and asks back; off: it just answers and asks only when it must; also in the body's menu)</small></label>
     </div>
+    <div class="row">
+      <label><input type="checkbox" id="claudeEmotions"> Feelings on the face
+        <small>(Claude marks how it feels and when it nods or shakes its head; the face, the body and the head show it as
+        each sentence is spoken)</small></label>
+    </div>
     <div class="row inline-inputs">
       <label for="weatherKeep">Keep the weather for</label>
       <input type="number" id="weatherKeep" min="1" max="180" step="1"> <span>minutes</span>
@@ -340,6 +345,8 @@
       <button data-cmd="gesture tantrum 1" data-confirm="Play the tantrum? The head shakes and then looks all the way up at the ceiling. Hold the StackChan.">Tantrum</button>
       <button data-cmd="gesture tantrum 0.5">Small tantrum</button>
       <button data-cmd="gesture thinking 1" data-needs-head disabled>Thinking</button>
+      <button data-cmd="gesture nod 1" data-needs-head disabled>Nod</button>
+      <button data-cmd="gesture shake 1" data-needs-head disabled>Shake</button>
     </div>
   </section>
 

@@ -47,6 +47,10 @@ public:
     // previous owner gets the head back. setOwner() (a new command) cancels it,
     // returning to the start pose first so the head is never left stranded.
     bool startGesture(const Keyframe* frames, size_t count, uint32_t now_ms);
+    // Like startGesture, but a running gesture is replaced instead of refusing: the new one starts
+    // from the same origin (where the first one began) and returns there. `frames` may be the
+    // running gesture's own buffer (it is read from step 0 again).
+    bool replaceGesture(const Keyframe* frames, size_t count, uint32_t now_ms);
     bool gestureActive() const { return _gesture != nullptr; }
     // The step being played, or nullptr (also nullptr while returning).
     const Keyframe* gestureFrame() const;

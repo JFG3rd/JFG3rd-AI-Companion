@@ -2,6 +2,9 @@
 //   pio test -e native -f test_motion
 #include <unity.h>
 
+#include <algorithm>
+#include <cmath>
+
 #include "GazeController.h"
 #include "Gestures.h"
 #include "MotionController.h"
@@ -271,6 +274,57 @@ void test_thinking_turns_toward_the_eyes_within_everyday_limits()
     TEST_ASSERT_TRUE(frames[0].offset.yaw_deg > -10.0f && frames[0].offset.yaw_deg < 0.0f);
 }
 
+void test_nod_and_shake_are_small_and_return()
+{
+    for (const auto g : {gestures::Gesture::Nod, gestures::Gesture::Shake}) {
+        FakeActuator a;
+        MotionController m(a, testConfig());
+        uint32_t now = 0;
+        m.setOwner(MotionOwner::ManualHead);
+        m.submit(MotionOwner::ManualHead, {0.0f, 0.0f}, 0.5f);
+        runFor(m, a, now, 200);
+        Keyframe frames[gestures::kMaxFrames];
+        const size_t n = gestures::headFrames(g, 1.0f, frames, gestures::kMaxFrames);
+        TEST_ASSERT_TRUE(n >= 5);  // long enough to read as a nod or a shake
+        float most = 0.0f;
+        for (size_t i = 0; i < n; ++i) {
+            const float v = g == gestures::Gesture::Nod ? frames[i].offset.pitch_deg : frames[i].offset.yaw_deg;
+            most = std::max(most, std::fabs(v));
+            // A nod only dips, a shake only turns.
+            TEST_ASSERT_EQUAL_FLOAT(0.0f, g == gestures::Gesture::Nod ? frames[i].offset.yaw_deg : frames[i].offset.pitch_deg);
+        }
+        TEST_ASSERT_TRUE(most >= 10.0f && most <= 15.0f);
+        TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+        runFor(m, a, now, 6000);
+        TEST_ASSERT_FALSE(m.gestureActive());
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, a.last.yaw_deg);  // back where it was
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, a.last.pitch_deg);
+    }
+}
+
+void test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {0.0f, 0.0f}, 0.5f);
+    runFor(m, a, now, 200);
+    Keyframe thinking[gestures::kMaxFrames], nod[gestures::kMaxFrames];
+    const size_t nt = gestures::headFrames(gestures::Gesture::Thinking, 1.0f, thinking, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(m.startGesture(thinking, nt, now));
+    runFor(m, a, now, 1000);  // turned toward the thinking eyes
+    TEST_ASSERT_TRUE(a.last.yaw_deg < -5.0f);
+    const size_t nn = gestures::headFrames(gestures::Gesture::Nod, 1.0f, nod, gestures::kMaxFrames);
+    TEST_ASSERT_FALSE(m.startGesture(nod, nn, now));  // the plain start still refuses
+    TEST_ASSERT_TRUE(m.replaceGesture(nod, nn, now));
+    runFor(m, a, now, 6000);
+    TEST_ASSERT_FALSE(m.gestureActive());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, a.last.yaw_deg);  // back where the thinking turn began
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, a.last.pitch_deg);
+    TEST_ASSERT_TRUE(m.owner() == MotionOwner::ManualHead);
+}
+
 void test_gesture_refused_during_selftest_and_frames_tell_the_eyes()
 {
     FakeActuator a;
@@ -302,6 +356,8 @@ int main(int, char**)
     RUN_TEST(test_everyday_limit_still_applies_outside_gestures);
     RUN_TEST(test_command_cancels_gesture_and_returns_first);
     RUN_TEST(test_gesture_refused_during_selftest_and_frames_tell_the_eyes);
+    RUN_TEST(test_nod_and_shake_are_small_and_return);
+    RUN_TEST(test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin);
     RUN_TEST(test_thinking_turns_toward_the_eyes_within_everyday_limits);
     return UNITY_END();
 }

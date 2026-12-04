@@ -134,6 +134,10 @@ void test_parse_gesture()
     TEST_ASSERT_TRUE(gestureFromString("thinking", g));
     TEST_ASSERT_EQUAL(static_cast<int>(Gesture::Thinking), static_cast<int>(g));
     TEST_ASSERT_EQUAL_STRING("thinking", toString(g));
+    TEST_ASSERT_TRUE(gestureFromString("nod", g));
+    TEST_ASSERT_TRUE(g == Gesture::Nod);
+    TEST_ASSERT_TRUE(gestureFromString("shake", g));
+    TEST_ASSERT_EQUAL_STRING("shake", toString(g));
     TEST_ASSERT_FALSE(gestureFromString(nullptr, g));
 }
 

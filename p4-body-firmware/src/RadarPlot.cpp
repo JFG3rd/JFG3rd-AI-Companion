@@ -1,5 +1,7 @@
 #include "RadarPlot.h"
 
+#include "BodyFonts.h"
+
 #include <cstdio>
 
 namespace {
@@ -56,7 +58,7 @@ void RadarPlot::create(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_
         lv_obj_set_style_border_width(ring, 1, 0);
         lv_obj_set_style_border_color(ring, lv_color_hex(kGrid), 0);
         lv_obj_t* label = lv_label_create(_root);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+        lv_obj_set_style_text_font(label, &body_font_12, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0x506070), 0);
         char t[12];
         std::snprintf(t, sizeof(t), "%.1f m", static_cast<double>(r / 1000.0f));
@@ -98,7 +100,7 @@ void RadarPlot::create(lv_obj_t* parent, int32_t x, int32_t y, int32_t w, int32_
         lv_obj_set_hidden(_targets[i], true);
     }
     _caption = lv_label_create(_root);
-    lv_obj_set_style_text_font(_caption, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(_caption, &body_font_14, 0);
     lv_obj_set_style_text_color(_caption, lv_color_hex(0x8090A0), 0);
     lv_obj_set_pos(_caption, 12, 8);
     lv_label_set_text(_caption, "");

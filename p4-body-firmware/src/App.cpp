@@ -7,6 +7,7 @@
 #include <cstring>
 #include <ctime>
 
+#include "BodyFonts.h"
 #include "Config.h"
 #include "Credentials.h"
 #include "log_ring.h"
@@ -254,6 +255,7 @@ void App::initDisplay()
     bsp_display_brightness_set(_settings.brightness);
 
     lvgl_port_lock(0);
+    body_fonts_init();  // the add-on letters (umlauts) get the built-in fonts' line spacing
     buildUi();
     const int32_t w = lv_display_get_horizontal_resolution(_disp);
     const int32_t h = lv_display_get_vertical_resolution(_disp);

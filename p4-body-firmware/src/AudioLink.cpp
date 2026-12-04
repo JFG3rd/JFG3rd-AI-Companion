@@ -12,6 +12,8 @@ namespace {
 const char* TAG = "audio_link";
 constexpr size_t kBufferSamples  = audio::kSampleRate * 4;      // 4 s of speech
 constexpr size_t kPrefillSamples = audio::kSampleRate * 3 / 20; // 150 ms before playback starts
+constexpr size_t kMicFramesPerSend    = 3;    // 60 ms of microphone per message (1920 bytes)
+constexpr uint32_t kMicQuietAfterPlayMs = 400;  // no microphone while the speaker plays, and this long after
 constexpr uint32_t kAmpOffAfterMs = 300;                        // idle this long: amplifier off
 }  // namespace
 
@@ -82,20 +84,30 @@ void AudioLink::captureEntry(void* arg) { static_cast<AudioLink*>(arg)->captureL
 // The microphone, 20 ms at a time. It is always read (so the I2S DMA never runs
 // stale), and sent to the Pi only while the Pi asked for it, privacy is off and
 // the link is up. Privacy is enforced here: no frame leaves while it is on.
+// Sent kMicFramesPerSend frames to a message (fewer, larger Wi-Fi packets), and
+// not at all while the speaker plays: the Pi does not listen then, and a send that
+// waits on a busy Wi-Fi would hold up the speech coming in (2026-12-04: the voice
+// stuttered and the link dropped ~35 times an hour on a busy morning).
 void AudioLink::captureLoop()
 {
-    uint8_t frame[audio::kHeaderBytes + audio::kFrameSamples * sizeof(int16_t)];
-    auto* pcm       = reinterpret_cast<int16_t*>(frame + audio::kHeaderBytes);
+    static_assert(kMicFramesPerSend * audio::kFrameSamples * sizeof(int16_t) <= audio::kMaxPayload,
+                  "a microphone message must fit the audio frame payload");
+    uint8_t msg[audio::kHeaderBytes + kMicFramesPerSend * audio::kFrameSamples * sizeof(int16_t)];
+    auto* batch     = reinterpret_cast<int16_t*>(msg + audio::kHeaderBytes);
+    size_t have     = 0;  // frames in the batch
     uint16_t seq    = 0;
     uint16_t peak   = 0;
     TickType_t peak_since = xTaskGetTickCount();
     for (;;) {
+        int16_t* pcm    = batch + have * audio::kFrameSamples;
         const size_t got = audio_io_capture(pcm, audio::kFrameSamples, pdMS_TO_TICKS(100));
         if (got != audio::kFrameSamples) {
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
-        if (!_capture.load() || _privacy.load() || !_connected.load()) {
+        const bool speaking = xTaskGetTickCount() - _sound_at.load() < pdMS_TO_TICKS(kMicQuietAfterPlayMs);
+        if (!_capture.load() || _privacy.load() || !_connected.load() || speaking) {
+            have = 0;
             continue;
         }
         for (size_t i = 0; i < got; ++i) {
@@ -107,11 +119,14 @@ void AudioLink::captureLoop()
             peak       = 0;
             peak_since = xTaskGetTickCount();
         }
+        if (++have < kMicFramesPerSend) {
+            continue;
+        }
         audio::Header h;
         h.kind   = audio::Kind::MicPcm;
         h.seq    = seq++;
-        h.length = static_cast<uint16_t>(got * sizeof(int16_t));
-        audio::encodeHeader(frame, h);
+        h.length = static_cast<uint16_t>(have * audio::kFrameSamples * sizeof(int16_t));
+        audio::encodeHeader(msg, h);
         int sent = -1;
         {
             std::lock_guard<std::mutex> lock(_client_mutex);
@@ -119,15 +134,17 @@ void AudioLink::captureLoop()
                 // A send that times out makes the client close the whole link (2026-12-01: the
                 // wake-phrase mode dropped it after 9 s at 20 ms). Waiting longer only costs a few
                 // microphone frames if Wi-Fi stalls; the I2S DMA keeps the newest.
-                sent = esp_websocket_client_send_bin(_client, reinterpret_cast<const char*>(frame),
-                                                     static_cast<int>(sizeof(frame)), pdMS_TO_TICKS(1000));
+                sent = esp_websocket_client_send_bin(_client, reinterpret_cast<const char*>(msg),
+                                                     static_cast<int>(audio::kHeaderBytes + h.length),
+                                                     pdMS_TO_TICKS(1000));
             }
         }
         if (sent > 0) {
-            _mic_frames.fetch_add(1);
+            _mic_frames.fetch_add(static_cast<uint32_t>(have));
         } else {
-            _mic_dropped.fetch_add(1);
+            _mic_dropped.fetch_add(static_cast<uint32_t>(have));
         }
+        have = 0;
     }
 }
 
@@ -143,6 +160,9 @@ void AudioLink::playbackLoop()
         const bool sound = _jb->pop(frame, audio::kFrameSamples);
         xSemaphoreGive(_lock);
         _playing.store(sound);
+        if (sound) {
+            _sound_at.store(xTaskGetTickCount());
+        }
         if (sound && _muted.load()) {
             // Muted: play out silence at the same pace, with the amplifier off.
             if (amp) {

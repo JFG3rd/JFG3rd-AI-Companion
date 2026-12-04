@@ -1,5 +1,7 @@
 #include "CardView.h"
 
+#include "BodyFonts.h"
+
 void CardView::create(lv_obj_t* screen)
 {
     _panel = lv_obj_create(screen);
@@ -18,14 +20,14 @@ void CardView::create(lv_obj_t* screen)
     _title = lv_label_create(_panel);
     lv_obj_set_width(_title, LV_PCT(100));
     lv_label_set_long_mode(_title, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_font(_title, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(_title, &body_font_24, 0);
     lv_obj_set_style_text_color(_title, lv_color_hex(0xFFFFFF), 0);
 
     _text = lv_label_create(_panel);
     lv_obj_set_width(_text, LV_PCT(100));
     lv_label_set_long_mode(_text, LV_LABEL_LONG_WRAP);
     // 24 px: readable across a room. body::cardFits() assumes this font.
-    lv_obj_set_style_text_font(_text, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(_text, &body_font_24, 0);
     lv_obj_set_style_text_color(_text, lv_color_hex(0xDFE6EE), 0);
     lv_obj_set_style_text_line_space(_text, 4, 0);
 
@@ -45,7 +47,7 @@ void CardView::create(lv_obj_t* screen)
         lv_obj_set_clickable(b, false);  // the screen hit-tests touches
         lv_obj_set_scrollable(b, false);
         lv_obj_t* label = lv_label_create(b);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_24, 0);
+        lv_obj_set_style_text_font(label, &body_font_24, 0);
         lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
         lv_obj_center(label);
         _buttons[i]       = b;

@@ -82,7 +82,10 @@ class AudioHub:
                 except ValueError:
                     continue
                 if f.kind == Kind.MIC_PCM and self.on_mic is not None:
-                    self.on_mic(f.payload)
+                    # The body sends several 20 ms frames at once (fewer Wi-Fi packets); the listeners
+                    # count each call as 20 ms.
+                    for i in range(0, len(f.payload), FRAME_BYTES):
+                        self.on_mic(f.payload[i : i + FRAME_BYTES])
         except ConnectionClosed:
             pass
         finally:

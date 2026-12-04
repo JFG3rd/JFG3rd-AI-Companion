@@ -1,5 +1,7 @@
 #include "StatusOverlay.h"
 
+#include "BodyFonts.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -48,13 +50,13 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_clickable(_bar, false);
     lv_obj_set_scrollable(_bar, false);
 
-    _left = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
+    _left = makeLabel(_bar, &body_font_16, 0xC8D2DC);
     lv_obj_set_width(_left, (l.status.w - body::kMenuButtonW - body::kTalkButtonW) * 50 / 100);
     lv_label_set_long_mode(_left, LV_LABEL_LONG_DOT);
     lv_obj_align(_left, LV_ALIGN_LEFT_MID, 0, 0);
-    _right = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);
-    _cost  = makeLabel(_bar, &lv_font_montserrat_16, 0xC8D2DC);  // left of the right text
-    _voice = makeLabel(_bar, &lv_font_montserrat_16, 0xFFFFFF);  // just left of the Talk button
+    _right = makeLabel(_bar, &body_font_16, 0xC8D2DC);
+    _cost  = makeLabel(_bar, &body_font_16, 0xC8D2DC);  // left of the right text
+    _voice = makeLabel(_bar, &body_font_16, 0xFFFFFF);  // just left of the Talk button
     lv_obj_align(_voice, LV_ALIGN_RIGHT_MID, -(body::kMenuButtonW + body::kButtonGap + body::kTalkButtonW - 4), 0);
 
     // The Menu button (a tap is hit-tested by the app with body::menuHit()).
@@ -66,7 +68,7 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_style_bg_color(menu, lv_color_hex(0x2B5C99), 0);
     lv_obj_set_clickable(menu, false);
     lv_obj_set_scrollable(menu, false);
-    lv_obj_t* menu_label = makeLabel(menu, &lv_font_montserrat_16, 0xFFFFFF);
+    lv_obj_t* menu_label = makeLabel(menu, &body_font_16, 0xFFFFFF);
     lv_label_set_text(menu_label, LV_SYMBOL_LIST "  Menu");
     lv_obj_center(menu_label);
 
@@ -79,7 +81,7 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_style_bg_color(talk, lv_color_hex(0x2E7D4F), 0);
     lv_obj_set_clickable(talk, false);
     lv_obj_set_scrollable(talk, false);
-    lv_obj_t* talk_label = _talk_label = makeLabel(talk, &lv_font_montserrat_16, 0xFFFFFF);
+    lv_obj_t* talk_label = _talk_label = makeLabel(talk, &body_font_16, 0xFFFFFF);
     lv_label_set_text(talk_label, LV_SYMBOL_AUDIO "  Talk");
     lv_obj_center(talk_label);
 
@@ -96,7 +98,7 @@ void StatusOverlay::create(lv_obj_t* screen, const body::BodyLayout& l)
     lv_obj_set_style_pad_all(_setup, 20, 0);
     lv_obj_set_clickable(_setup, false);
     lv_obj_set_scrollable(_setup, false);
-    _setup_text = makeLabel(_setup, &lv_font_montserrat_16, 0xFFFFFF);
+    _setup_text = makeLabel(_setup, &body_font_16, 0xFFFFFF);
     lv_obj_set_width(_setup_text, LV_PCT(100));
     lv_label_set_long_mode(_setup_text, LV_LABEL_LONG_WRAP);
     lv_obj_set_hidden(_setup, true);

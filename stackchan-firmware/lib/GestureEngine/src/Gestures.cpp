@@ -43,6 +43,37 @@ size_t headFrames(Gesture g, float intensity, Keyframe* out, size_t cap)
             out[1] = {{yaw * 1.1f, pitch * 1.15f}, 0.15f, 1400, 0.0f};  // a slow drift while pondering
             return n;
         }
+        case Gesture::Nod: {
+            constexpr size_t n = 6;
+            if (out == nullptr || cap < n) {
+                return 0;
+            }
+            // "Yes": three calm dips, about two seconds (2026-12-04: the first version, two dips in
+            // ~0.4 s, was too quick and too short to read as a nod).
+            const float dip = 5.0f + 7.0f * k;  // degrees down
+            out[0] = {{0.0f, -dip}, 0.5f, 340, 0.0f};
+            out[1] = {{0.0f, dip * 0.15f}, 0.5f, 280, 0.0f};
+            out[2] = {{0.0f, -dip * 0.85f}, 0.5f, 320, 0.0f};
+            out[3] = {{0.0f, dip * 0.1f}, 0.5f, 280, 0.0f};
+            out[4] = {{0.0f, -dip * 0.6f}, 0.5f, 300, 0.0f};
+            out[5] = {{0.0f, 0.0f}, 0.45f, 260, 0.0f};
+            return n;
+        }
+        case Gesture::Shake: {
+            constexpr size_t n = 5;
+            if (out == nullptr || cap < n) {
+                return 0;
+            }
+            // "No": a calm turn to each side, twice, fading; about two seconds (the tantrum's shake
+            // is faster and wider).
+            const float turn = 6.0f + 8.0f * k;  // degrees each side
+            out[0] = {{+turn, 0.0f}, 0.5f, 380, 0.0f};
+            out[1] = {{-turn, 0.0f}, 0.5f, 420, 0.0f};
+            out[2] = {{+turn * 0.8f, 0.0f}, 0.5f, 380, 0.0f};
+            out[3] = {{-turn * 0.6f, 0.0f}, 0.5f, 360, 0.0f};
+            out[4] = {{0.0f, 0.0f}, 0.45f, 260, 0.0f};
+            return n;
+        }
     }
     return 0;
 }

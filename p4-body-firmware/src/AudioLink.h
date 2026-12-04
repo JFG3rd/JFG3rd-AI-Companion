@@ -81,6 +81,7 @@ private:
     std::atomic<bool> _dropped{false};  // set by the client task; the link task rebuilds the client
     std::atomic<bool> _capture{false};
     std::atomic<bool> _playing{false};
+    std::atomic<TickType_t> _sound_at{0};  // when the speaker last had sound (the microphone pauses)
     std::atomic<uint8_t> _volume{70};
     std::atomic<uint8_t> _volume_changed{0xFF};
     std::atomic<uint32_t> _frames_in{0};

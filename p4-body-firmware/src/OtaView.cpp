@@ -1,5 +1,7 @@
 #include "OtaView.h"
 
+#include "BodyFonts.h"
+
 #include <cstdio>
 
 void OtaView::create(lv_obj_t* layer, int32_t w, int32_t h)
@@ -17,7 +19,7 @@ void OtaView::create(lv_obj_t* layer, int32_t w, int32_t h)
     lv_obj_set_style_pad_row(_root, 24, 0);
 
     _title = lv_label_create(_root);
-    lv_obj_set_style_text_font(_title, &lv_font_montserrat_36, 0);
+    lv_obj_set_style_text_font(_title, &body_font_36, 0);
     lv_obj_set_style_text_color(_title, lv_color_hex(0xFFFFFF), 0);
 
     _bar = lv_bar_create(_root);
@@ -30,11 +32,11 @@ void OtaView::create(lv_obj_t* layer, int32_t w, int32_t h)
     lv_obj_set_style_radius(_bar, 14, LV_PART_INDICATOR);
 
     _pct = lv_label_create(_root);
-    lv_obj_set_style_text_font(_pct, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_font(_pct, &body_font_48, 0);
     lv_obj_set_style_text_color(_pct, lv_color_hex(0xFFFFFF), 0);
 
     _note = lv_label_create(_root);
-    lv_obj_set_style_text_font(_note, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(_note, &body_font_24, 0);
     lv_obj_set_style_text_color(_note, lv_color_hex(0xC8D2DC), 0);
     lv_obj_set_style_text_align(_note, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_width(_note, w * 8 / 10);

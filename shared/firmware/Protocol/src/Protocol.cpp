@@ -31,7 +31,7 @@ constexpr TypeEntry kInboundTypes[] = {
 // Indexed by the enum value; order must match Protocol.h.
 constexpr const char* kEmotionNames[] = {"neutral", "happy",    "sad",    "surprised", "curious",
                                          "thinking", "sleepy",  "excited", "angry"};
-constexpr const char* kPlayGestureNames[] = {"tantrum", "thinking"};  // `gesture` message (touch gestures below)
+constexpr const char* kPlayGestureNames[] = {"tantrum", "thinking", "nod", "shake"};  // `gesture` message (touch gestures below)
 constexpr const char* kScreenNames[]  = {"body", "card", "setup"};
 constexpr const char* kNetNames[]     = {nullptr, "wifi", "eth", "ap"};
 constexpr const char* kGestureNames[] = {"tap", "long_press", "swipe_left", "swipe_right"};

@@ -38,6 +38,7 @@ from companion.audio.replies import REPLY_MODES, reply_for
 from companion.audio.stt import SttUnavailable, Transcript, WhisperStt
 from companion.llm.claude import SPOKEN_ERRORS, ClaudeError
 from companion.llm.sentences import sentences
+from companion.llm.tags import implied_gesture, split_tags, strip_tags
 from companion.stackchan.protocol import MsgType, Role, display_text_fields
 from companion.stackchan.websocket import DeviceServer, NotConnectedError
 from companion.workspace import describe
@@ -46,6 +47,7 @@ log = logging.getLogger(__name__)
 
 MODES = ("tap", "wake", "always")
 CARD_ID = "listen"
+CALM_WRITTEN_S = 6.0  # a written answer (workspace): the feeling stays a little longer, then neutral
 WAKE_THRESHOLD = 0.7  # 0.5 let a phone call trigger it (0.80 once, 2026-12-01)
 WAKE_HITS = 2  # ... in this many 80 ms chunks in a row: a deliberate phrase scores high for longer
 WAKE_CHUNK = 1280  # samples: openWakeWord's 80 ms
@@ -154,6 +156,8 @@ class ListenService:
         self.brain: Any = None  # ClaudeChat (llm/claude.py) for the claude mode; set by the companion
         self.cards: Any = None  # CardShow (cards/show.py): the weather card after a weather answer
         self.archive: Any = None  # Archive (archive.py): Claude's answers kept on the Pi (T4)
+        self.express: Callable[[list[Any]], Awaitable[None]] | None = None  # emotion tags (slice C)
+        self.calm_later: Callable[[float], None] | None = None  # back to neutral after them
         self._source = "voice"  # where the next question comes from (voice, or typed: listen hear)
         # Words likely now, for Whisper (e.g. "thanks" while a card waits to be closed); set by the companion.
         self.expect: Callable[[], str | None] | None = None
@@ -693,8 +697,16 @@ class ListenService:
         gen = self._claude_sentences(question, lang, "workspace", extra, prompt=text)
         if speak and self.say_stream is not None and await self.say_stream(gen, lang):
             return  # it speaks (the rest runs on; a Talk tap or Stop ends it)
-        async for _ in gen:  # written on the page only (or no voice to speak with)
-            pass
+        first = True
+        async for sentence in gen:  # written on the page only (or no voice to speak with)
+            clean, tags = split_tags(sentence)
+            if first and getattr(self.brain, "emotions", False) and (nod := implied_gesture(clean, tags)):
+                tags.append(nod)
+            first = False
+            if tags and self.express is not None:
+                await self.express(tags)
+        if self.calm_later is not None:
+            self.calm_later(CALM_WRITTEN_S)
 
     async def _claude_sentences(
         self,
@@ -718,9 +730,9 @@ class ListenService:
                     if not said:
                         self.state, self.asking = "idle", False
                         log.info("claude: first sentence written after %.1f s", time.monotonic() - asked)
-                    said.append(sentence)
-                    answer.append(sentence)
-                    yield sentence
+                    said.append(strip_tags(sentence))
+                    answer.append(said[-1])
+                    yield sentence  # with its tags: they are shown when it is spoken
             except ClaudeError as exc:
                 self.last_error = f"Claude: {exc}"
                 said.append(SPOKEN_ERRORS.get(exc.kind, SPOKEN_ERRORS["other"])[lang])
