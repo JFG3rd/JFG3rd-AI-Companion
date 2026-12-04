@@ -78,8 +78,10 @@ python3 tools/list_p4_ports.py                                # which USB port i
 9. **Growing `body_settings_t`** changes the NVS blob size: the device boots on defaults once. Expected.
 10. **The bootloader must stay below 0x6000 bytes** (partition table at 0x8000); WARN log level keeps it
     small.
-11. **Camera SCCB shares the touch I2C pads (GPIO 7/8)**: starting the camera kills touch until the pads
-    are reclaimed. Relevant when the camera is added (deferred).
+11. **Camera SCCB shares the board I2C pads (GPIO 7/8)**: starting the camera kills touch *and* the ES8311
+    codec's control (volume) until the pads are reclaimed (`i2c_param_config()` after the deinit); esp_video
+    2.3.0 starts the camera only once per boot; `VIDIOC_DQBUF` cannot be interrupted. All solved or worked
+    around in SpectraLab-P4's `qr_scan`: start from it (M9, see `components/README.md`).
 12. **Keycap handlers** run in the button component's timer task: post to the app queue only, never
     block, never touch LVGL, or the 2 s restart hold stops working.
 13. **Panel has no hardware `swap_xy`**: portrait is LVGL software rotation (`sw_rotate`); LVGL rotates

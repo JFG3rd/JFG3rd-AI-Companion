@@ -307,8 +307,20 @@ detection on the device): the camera for pictures. The **head camera** (CoreS3 G
 and moves with the head: low resolution, but it sees where the robot looks, for eye contact.
 
 **Body camera (P4, 2 MP MIPI-CSI; the EV board kit's, likely SC2336, to confirm):**
-- Bring-up: CSI + ISP (esp_video / esp_cam_sensor), the sensor confirmed; its SCCB shares the touch I2C pads
-  (GPIO 7/8, body CLAUDE.md gotcha 11), so touch must keep working.
+- Bring-up **from SpectraLab-P4's `components/qr_scan`** (user, 2026-12-04: the camera already works there,
+  on the P4X too): esp_video 2.3.x (2.2.0 fixed streaming on P4 rev 3) with esp_cam_sensor, both sensors
+  auto-detected (SC2336 1280×720 or OV5647 800×800); the V4L2 open / format / mmap / stream code; the ISP
+  device kept up for the whole boot; `tools/generate_esp_ipa_config.py` (sc2336 tuning per silicon revision)
+  and the `CMakeLists.txt` strip of esp_ipa's dummy tuning table (else STREAMON fails; check
+  `firmware.map`); the I2C pad reclaim; the preview downscale from its Wi-Fi screen. Not the quirc QR part.
+- **Three limits found there, to solve first** (they decide what the body camera can do):
+  1. The camera's SCCB takes GPIO 7/8, the pads of the board I2C that serves **touch and the ES8311 codec**
+     (legacy driver, BSP 3.0.1): while it runs, touch and volume changes are dead. Short captures with the
+     reclaim are fine; continuous face detection needs one shared bus (the board I2C moved to the
+     `i2c_master` driver and handed to esp_video, `init_sccb = false`).
+  2. esp_video 2.3.0 can start the camera **only once per boot** (`/dev/video0` stays registered): so the
+     camera stays open, or a newer esp_video fixes it (check first).
+  3. `VIDIOC_DQBUF` cannot be interrupted, and the capture task must stay below LVGL's priority (4).
 - **Pictures on request:** "what do you see?", "look at this", "lies mir das vor" by voice, and *Take a
   picture* in the workspace: a JPEG to the Pi and to Claude as a picture in the same conversation (the T5
   `Attachment` path), kept in the archive with the answer; shown on the body and the panel.

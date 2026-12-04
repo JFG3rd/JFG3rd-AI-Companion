@@ -26,5 +26,11 @@ files (then trimmed by the build), `sdkconfig.defaults` (reduced), `web/`
 Not copied: the DSP, audio source, AGC, spectrum/settings/file screens, QR
 scan, screenshots, SD card handling and the splash.
 
+**For the camera (M9, not copied yet):** SpectraLab-P4's `components/qr_scan`
+(the capture half: esp_video init with the ISP device kept up, V4L2 stream,
+I2C pad reclaim), `tools/generate_esp_ipa_config.py`, the esp_ipa strip in its
+`CMakeLists.txt`, the preview downscale in `display_ui/src/screen_wifi.c`, and
+the `esp_video` (~2.3.0) dependency. See ROADMAP.md, Milestone 9.
+
 The hardware gotchas that cost SpectraLab debugging sessions and still apply
 here are summarised in `../CLAUDE.md`.
