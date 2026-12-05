@@ -137,6 +137,7 @@ private:
     uint32_t _status_until_ms = 0;
     bool _status_shown        = false;
     uint32_t _loop_us_max     = 0;  // slowest main-loop pass since the last log
+    uint32_t _runlog_ms = 0;  // the last RunLog breadcrumb
     // Following people (the `track` setting, saved in NVS). Off until switched on.
     bool _track_enabled       = false;
     int16_t _face_rise_mm     = 0;      // set from Config / NVS in loadTrackSettings()

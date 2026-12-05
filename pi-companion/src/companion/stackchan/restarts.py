@@ -1,0 +1,62 @@
+"""Why the head restarted (2026-12-05): it hung overnight and left nothing to go on.
+
+When the head starts a session within a few minutes of booting, the Pi asks its page
+(``GET http://<head>/api/status``) and logs what the firmware's RunLog kept: the reset reason, the
+previous run (how long, Wi-Fi and the link at the end) and the last crash dump (task, program counter,
+backtrace: decode on the Mac with the firmware's ELF and ``xtensa-esp32s3-elf-addr2line``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import urllib.error
+import urllib.request
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+FRESH_START_MS = 5 * 60 * 1000  # a session this soon after boot: the head restarted
+
+
+def describe(status: dict[str, Any]) -> str | None:
+    """One log line from the head's status, or None if it has been up a while (just a reconnect)."""
+    uptime = status.get("uptime_ms")
+    if not isinstance(uptime, int) or uptime > FRESH_START_MS:
+        return None
+    text = f"the head restarted: {status.get('reset_reason', 'unknown reason')}"
+    prev = status.get("previous_run")
+    if isinstance(prev, dict):
+        hours = (prev.get("uptime_s") or 0) / 3600
+        link = "up" if prev.get("link") else f"down {round((prev.get('link_down_s') or 0) / 60)} min"
+        text += (
+            f"; the previous run lasted {hours:.1f} h (Wi-Fi {'up' if prev.get('wifi') else 'down'}, "
+            f"Pi link {link}, rssi {prev.get('rssi')}, least free heap {prev.get('min_heap')})"
+        )
+    crash = status.get("crash_dump")
+    if isinstance(crash, dict):
+        text += (
+            f"; last crash dump: task {crash.get('task')} at {crash.get('pc')}, backtrace "
+            f"{' '.join(crash.get('backtrace') or [])} (build {crash.get('elf_sha')})"
+        )
+    return text
+
+
+def _get(url: str) -> dict[str, Any] | None:
+    try:
+        with urllib.request.urlopen(url, timeout=4.0) as resp:
+            data = json.loads(resp.read(64_000))
+            return data if isinstance(data, dict) else None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+async def log_head_start(host: str, port: int = 80) -> None:
+    status = await asyncio.to_thread(_get, f"http://{host}:{port}/api/status")
+    if status is None:
+        return
+    text = describe(status)
+    if text:
+        expected = status.get("reset_reason") in ("power on", "software restart")
+        log.log(logging.INFO if expected else logging.WARNING, "%s", text)

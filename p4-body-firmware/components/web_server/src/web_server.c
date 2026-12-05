@@ -32,7 +32,7 @@ static const char *TAG = "web_server";
 
 #define SAVEWIFI_MAX_BODY   256
 #define SETTINGS_MAX_BODY   512
-#define STATUS_MAX_BYTES    1024
+#define STATUS_MAX_BYTES    4096  /* ~1.1 KB in 2026-12; 1024 overflowed (500) as counters grew */
 #define SAVEWIFI_MIN_INTERVAL_US  (500 * 1000)
 #define SETTINGS_MIN_INTERVAL_US  (250 * 1000)   /* throttle flash-writing PUTs */
 #define TIME_MAX_BODY             256
@@ -174,6 +174,7 @@ static esp_err_t status_get(httpd_req_t *req)
     if (!buf) return httpd_resp_send_500(req);
     size_t n = s_cb.status ? s_cb.status(buf, STATUS_MAX_BYTES) : 0;
     if (n == 0) {
+        ESP_LOGE(TAG, "/api/status: the status did not fit in %d bytes", STATUS_MAX_BYTES);
         free(buf);
         return httpd_resp_send_500(req);
     }

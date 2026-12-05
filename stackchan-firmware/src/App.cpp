@@ -15,6 +15,7 @@
 #include "Config.h"
 #include "Credentials.h"
 #include "HardwareInit.h"
+#include "RunLog.h"
 
 static const char* TAG = "App";
 
@@ -120,6 +121,7 @@ App::App()
 
 void App::begin()
 {
+    runlog::begin();  // why it restarted, before anything else can go wrong
     hw::begin();
 
     const uint64_t mac = ESP.getEfuseMac();
@@ -208,6 +210,7 @@ void App::begin()
 #else
     ESP_LOGI(TAG, "servos idle (torque off) until the first command");
 #endif
+    runlog::watchLoop();  // from here a main loop stuck for 30 s is a panic with a crash dump
 }
 
 void App::tick()
@@ -227,6 +230,11 @@ void App::tick()
     handleOta(now);
     handleNetworkEvents(now);
     _portal.tick(_bridge);
+    if (now - _runlog_ms >= 1000) {
+        _runlog_ms = now;
+        const BridgeStatus bs = _bridge.status();
+        runlog::note(now, bs.wifi_connected, _session, static_cast<int8_t>(bs.rssi), ESP.getFreeHeap());
+    }
 
     if (_rate_radar_read.due(now)) {
         _radar.poll(now);
@@ -858,6 +866,34 @@ void App::portalStatus(JsonDocument& doc)
     doc["idle"]      = face::toString(_idle.state());
     doc["uptime_ms"] = millis();
     doc["free_heap"] = ESP.getFreeHeap();
+    doc["min_free_heap"] = ESP.getMinFreeHeap();
+    doc["reset_reason"]  = runlog::resetReason();
+    doc["net_rejoins"]   = _bridge.status().rejoins;
+    if (runlog::previous().valid) {
+        const runlog::Previous& p = runlog::previous();
+        JsonObject prev  = doc["previous_run"].to<JsonObject>();
+        prev["uptime_s"]  = p.uptime_s;
+        prev["wifi"]      = p.wifi;
+        prev["link"]      = p.ws;
+        prev["link_down_s"] = p.ws_down_s;
+        prev["rssi"]      = p.rssi;
+        prev["min_heap"]  = p.min_heap;
+    }
+    if (runlog::crash().valid) {
+        const runlog::Crash& c = runlog::crash();
+        JsonObject crash = doc["crash_dump"].to<JsonObject>();
+        crash["task"]    = c.task;
+        char hex[12];
+        std::snprintf(hex, sizeof(hex), "0x%08lx", static_cast<unsigned long>(c.pc));
+        crash["pc"]      = hex;
+        JsonArray bt     = crash["backtrace"].to<JsonArray>();
+        for (uint8_t i = 0; i < c.depth; ++i) {
+            std::snprintf(hex, sizeof(hex), "0x%08lx", static_cast<unsigned long>(c.bt[i]));
+            bt.add(hex);
+        }
+        crash["corrupted"] = c.corrupted;
+        crash["elf_sha"]   = c.elf_sha;
+    }
 
     const RadarSnapshot& s = _radar.snapshot();
     JsonObject radar       = doc["radar"].to<JsonObject>();

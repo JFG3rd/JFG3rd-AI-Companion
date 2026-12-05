@@ -5,6 +5,8 @@
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 #include <esp_log.h>
+#include <esp_system.h>
+#include <esp_task_wdt.h>
 
 #include "WifiStore.h"
 
@@ -23,6 +25,12 @@ constexpr uint32_t kTrySeenMs       = 15000;  // a network the scan saw: time to
 constexpr uint32_t kTryUnseenMs     = 8000;   // one the scan didn't see (hidden, or missed)
 constexpr uint32_t kNoNetworkWaitMs = 15000;  // none joined: scan again after this
 constexpr uint32_t kNoListWaitMs    = 30000;  // nothing saved at all
+// Self-repair (2026-12-05: the head stayed off the Pi for 9 h overnight with Wi-Fi "up"): the Pi link
+// down this long while Wi-Fi says connected: leave the network and join it afresh (scan, DHCP, DNS).
+constexpr uint32_t kRejoinAfterMs   = 5UL * 60 * 1000;
+// ... and still no link after this long: restart the head (the Pi may simply be off; a restart
+// every hour then is harmless: the servos start limp and come up slowly).
+constexpr uint32_t kRestartAfterMs  = 60UL * 60 * 1000;
 
 IPAddress toIp(uint32_t host_order)
 {
@@ -250,10 +258,36 @@ void WebSocketBridge::taskLoop()
     bool wifi_prev          = false;
     uint32_t status_refresh = 0;
     uint32_t backoff_mark   = millis();
+    uint32_t link_mark      = millis();  // the Pi link was last up (or the task started)
+    uint32_t rejoin_mark    = millis();  // the last self-repair rejoin
+
+    // The task watchdog (30 s, set up by the app): a network task stuck in a call becomes a panic
+    // with a crash dump and a restart. ArduinoOTA's transfer blocks here: onProgress feeds it.
+    if (esp_task_wdt_add(nullptr) != ESP_OK) ESP_LOGE(TAG, "task watchdog: net task not added");
 
     for (;;) {
+        esp_task_wdt_reset();
         const uint32_t now = millis();
         const bool wifi    = WiFi.status() == WL_CONNECTED;
+
+        if (_ws_connected.load() || _status.ota_active) {
+            link_mark   = now;
+            rejoin_mark = now;
+        } else if (wifi && now - rejoin_mark >= kRejoinAfterMs) {
+            rejoin_mark = now;
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                ++_status.rejoins;
+            }
+            ESP_LOGW(TAG, "no Pi link for %lu min with Wi-Fi up: joining the network afresh",
+                     static_cast<unsigned long>((now - link_mark) / 60000));
+            WiFi.disconnect();  // the loop sees Wi-Fi down and runs joinStep (scan, join, DHCP)
+        }
+        if (now - link_mark >= kRestartAfterMs) {
+            ESP_LOGE(TAG, "no Pi link for %lu min: restarting", static_cast<unsigned long>((now - link_mark) / 60000));
+            delay(200);
+            esp_restart();
+        }
 
         if (wifi != wifi_prev) {
             wifi_prev = wifi;
@@ -371,6 +405,7 @@ void WebSocketBridge::startOta()
         ESP_LOGW(TAG, "OTA start");
     });
     ArduinoOTA.onProgress([this](unsigned int done, unsigned int total) {
+        esp_task_wdt_reset();  // the transfer runs inside ArduinoOTA.handle(), in this task
         std::lock_guard<std::mutex> lock(_mutex);
         _status.ota_progress = total ? static_cast<uint8_t>(done * 100 / total) : 0;
     });

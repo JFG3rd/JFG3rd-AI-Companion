@@ -43,6 +43,7 @@ from companion.stackchan.protocol import (
     negotiate,
     role_from_hello,
 )
+from companion.stackchan.restarts import log_head_start
 from companion.stackchan.session import REPLY_TYPES, DeviceSession, NotConnectedError, role_label
 from companion.stackchan.state import BodyState, DeviceInfo, DeviceState, StackChanState
 
@@ -70,6 +71,7 @@ class DeviceServer:
         self.states: dict[Role, DeviceState] = states
         self._latency = latency or LatencyTracker(enabled=False)
         self._server: Server | None = None
+        self._background: set[asyncio.Task[None]] = set()  # fire-and-forget tasks, kept referenced
         self._sessions: dict[Role, DeviceSession] = {}
         self._ready = {role: asyncio.Event() for role in Role}
         self._request_ids = itertools.count(1)
@@ -322,6 +324,11 @@ class DeviceServer:
             version,
             ",".join(info.caps),
         )
+        if role is Role.HEAD and conn.remote_address:
+            # A fresh start: log why (reset reason, previous run, crash dump; restarts.py).
+            task = asyncio.create_task(log_head_start(str(conn.remote_address[0])))
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
         return session
 
     async def _reject(self, conn: ServerConnection, error: str, close_code: int, **fields: Any) -> None:

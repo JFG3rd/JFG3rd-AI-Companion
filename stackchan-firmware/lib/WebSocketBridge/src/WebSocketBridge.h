@@ -60,6 +60,7 @@ struct BridgeStatus {
     uint32_t tx_dropped   = 0;
     uint32_t rx_dropped   = 0;
     uint32_t reconnect_interval_ms = 0;
+    uint32_t rejoins      = 0;  // self-repairs: Wi-Fi left and joined afresh (no Pi link for 5 min)
     bool ota_enabled      = false;
     bool ota_active       = false;
     uint8_t ota_progress  = 0;

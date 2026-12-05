@@ -1,5 +1,7 @@
 #include "ScreenTask.h"
 
+#include "RunLog.h"
+
 #include <esp_log.h>
 #include <esp_timer.h>
 
@@ -64,7 +66,9 @@ void ScreenTask::run()
     Request req;
     FaceStyle style;
     bool last_status = true;  // the first face frame is drawn in full
+    runlog::watchTask();      // a screen task stuck for 30 s (a lock never released): panic, dump
     for (;;) {
+        runlog::feed();
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
         bool have = false, restyle = false;
         xSemaphoreTake(_mutex, portMAX_DELAY);
