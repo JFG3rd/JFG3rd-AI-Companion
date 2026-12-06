@@ -157,8 +157,13 @@ void BodyModel::update(uint32_t now_ms)
     _breath_phase += dt * _breaths_per_min / 60.0f;
     _breath_phase -= std::floor(_breath_phase);
 
-    _pose.heart_scale = 1.0f + kBeatAmplitude * beatPulse(_beat_phase);
-    _pose.breath      = _breath_depth * 0.5f * (1.0f - std::cos(2.0f * kPi * _breath_phase));
+    // Sleepy: the body holds still (the user, 2026-12-05); the heart only glows, dimly.
+    const float still_target = (_mood == Mood::Sleepy && !_huff_active) ? _intensity : 0.0f;
+    _still = lerp(_still, still_target, easeFactor(dt, kStillEaseTauS));
+    const float move = 1.0f - _still;
+
+    _pose.heart_scale = 1.0f + kBeatAmplitude * move * beatPulse(_beat_phase);
+    _pose.breath      = move * _breath_depth * 0.5f * (1.0f - std::cos(2.0f * kPi * _breath_phase));
 }
 
 }  // namespace body

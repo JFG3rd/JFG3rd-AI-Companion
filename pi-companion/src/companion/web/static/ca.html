@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- http://<pi>:8080/ca : the robot's own certificate authority, to install once per computer or phone
+     (M1.4). Served over plain HTTP on purpose (before the CA is trusted); compare the fingerprint. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trust the robot's certificate</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 680px;
+         margin: 0 auto; padding: 24px; }
+  code { font-size: .85rem; word-break: break-all; }
+  .fp { padding: 10px 12px; border: 1px solid #8884; border-radius: 10px; }
+  a.btn { display: inline-block; margin: 6px 8px 6px 0; padding: 10px 14px; border-radius: 10px;
+          background: #1f8f63; color: #fff; text-decoration: none; font-weight: 600; }
+  li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>Trust the robot's certificate</h1>
+<p>Companion Control, the head's page and the body's page use HTTPS with certificates from the robot's own
+certificate authority. Install it once on each computer and phone you use; afterwards the three pages open
+without a warning. It can only vouch for private network addresses and <code>.local</code> names, never for
+other websites.</p>
+<p>Before installing, check that this fingerprint matches the one on Companion Control
+(<i>Settings → Login &amp; security</i>) or on the body's menu screen:</p>
+<p class="fp"><code>SHA-256 __FINGERPRINT__</code></p>
+
+<h2>iPhone and iPad</h2>
+<p><a class="btn" href="/ca.mobileconfig">Download the profile</a></p>
+<ol>
+  <li>Tap <i>Allow</i>, then open <i>Settings</i>: <i>Profile Downloaded</i> → <i>Install</i>.</li>
+  <li><i>Settings → General → About → Certificate Trust Settings</i>: switch on <i>JFG3rd Robot CA</i>.</li>
+</ol>
+
+<h2>Mac</h2>
+<p><a class="btn" href="/ca.crt">Download the certificate</a></p>
+<ol>
+  <li>Open the downloaded file; <i>Keychain Access</i> adds it to the <i>login</i> keychain.</li>
+  <li>Double-click <i>JFG3rd Robot CA</i> → <i>Trust</i> → <i>When using this certificate: Always Trust</i>.</li>
+  <li>Firefox keeps its own list: <i>Settings → Privacy &amp; Security → Certificates → View Certificates →
+      Authorities → Import</i>.</li>
+</ol>
+
+<h2>Then</h2>
+<p><a class="btn" href="/">Open Companion Control</a></p>
+</body>
+</html>

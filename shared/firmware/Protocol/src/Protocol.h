@@ -57,6 +57,9 @@ enum class InType : uint8_t {
     Cost,          // body: what Claude has cost, for the status bar; read with parseCost()
     StatusBar,     // body: what the status bar shows, and the local time zone; read with parseStatusBar()
     Speech,        // head: the robot starts speaking, a new sentence starts, it stops (Inbound::speech)
+    CameraKey,     // body: the key the camera routes require; read with parseCameraKey()
+    Cert,          // head, body (M1.4): the device's certificate from the robot CA; parseCert()
+    AuthConfig,    // head, body (M1.4): the one login of the three pages; parseAuthConfig()
 };
 
 // speech (Pi -> head): timed to the body's playback, like `mouth`.
@@ -84,6 +87,7 @@ struct Inbound {
     // hello_ack
     bool accepted = false;
     int proto     = 0;
+    bool pairing  = false;  // not accepted: "pairing" (M1.4), the CA is in "ca" (parsePairingCa())
     // pong
     uint32_t echo_t_ms = 0;
     // look: normalized gaze target, x -1 left .. +1 right, y -1 down .. +1 up
@@ -270,6 +274,42 @@ bool parseTopTouch(const char* json, size_t len, int& sensitivity);
 // body's red key. True only for {"on": true}.
 bool parsePrivacyRequest(const char* json, size_t len);
 
+// camera_key (Pi -> body, acked): the key every camera route requires (header X-Camera-Key), 32
+// lowercase hex digits. Copies it into out (kCameraKeyLen + 1); false if missing or malformed.
+constexpr size_t kCameraKeyLen = 32;
+bool parseCameraKey(const char* json, size_t len, char* out, size_t cap);
+
+// ---------------------------------------------------------------- pairing and logins (M1.4)
+// Certificates travel as base64 DER (a device message is at most kMaxMessage bytes).
+constexpr size_t kDerMax = 1024;  // a certificate's DER (the robot's are ~450-550 bytes)
+
+// hello_ack {accepted:false, error:"pairing", ca}: the robot CA (DER) to pin and to work out the
+// pairing code with. False if missing or malformed.
+bool parsePairingCa(const char* json, size_t len, uint8_t* der, size_t cap, size_t& der_len);
+
+// cert {kind:"device", der}: the device's own certificate (its HTTPS page, its client certificate).
+bool parseCert(const char* json, size_t len, uint8_t* der, size_t cap, size_t& der_len);
+
+// auth_config: the login settings (hex as sent) and the three page addresses ("" when absent).
+constexpr size_t kPeerUrlLen = 64;
+struct AuthConfig {
+    uint32_t gen = 0;
+    char key[65]  = "";
+    char salt[65] = "";
+    uint32_t rounds = 0;
+    char hash[65] = "";
+    char peer_panel[kPeerUrlLen] = "";
+    char peer_head[kPeerUrlLen]  = "";
+    char peer_body[kPeerUrlLen]  = "";
+    int64_t now = 0;  // the Pi's clock (Unix seconds), for a device whose clock is not set
+};
+bool parseAuthConfig(const char* json, size_t len, AuthConfig& out);
+
+// base64 (standard alphabet, padding optional) -> bytes; false if malformed or too long.
+bool base64Decode(const char* in, size_t in_len, uint8_t* out, size_t cap, size_t& out_len);
+// bytes -> base64 with padding and a NUL; false if out is too small.
+bool base64Encode(const uint8_t* in, size_t in_len, char* out, size_t cap);
+
 // caption (Pi -> body): what the robot says, or what it heard ("you"), under the body figure.
 // At most 200 bytes (longer is refused, never cut); empty clears; ttl_s 1..60 (default 8).
 constexpr size_t kCaptionLen = 201;
@@ -326,6 +366,8 @@ struct HelloInfo {
     const char* const* caps      = nullptr;
     size_t caps_count            = 0;
     const char* role             = nullptr;  // "head" | "body"; nullptr leaves it out (= head)
+    const char* name             = nullptr;  // M1.4: the device's network name (its .local name)
+    const char* csr              = nullptr;  // M1.4: base64 DER signing request (pairing); nullptr: none
 };
 
 struct TargetReport {
@@ -436,7 +478,8 @@ struct BodyStateReport {
 };
 
 enum class TouchGesture : uint8_t { Tap, LongPress, SwipeLeft, SwipeRight };
-enum class TouchRegion : uint8_t { Heart, Torso, ArmLeft, ArmRight, Card, None };
+// Face: a poke on the head's screen (the head sends touch too; M4, 2026-12-05).
+enum class TouchRegion : uint8_t { Heart, Torso, ArmLeft, ArmRight, Card, None, Face };
 enum class ButtonKey : uint8_t { Talk, Privacy };
 enum class ButtonAction : uint8_t { Click, LongPress };
 

@@ -56,6 +56,14 @@ void AudioLink::setVolume(uint8_t volume)
     audio_io_set_volume(volume);
 }
 
+void AudioLink::setCredentials(const PiCreds& creds)
+{
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    *_creds         = creds;
+    _target_changed = true;
+    xSemaphoreGive(_lock);
+}
+
 void AudioLink::setTarget(const char* host, uint16_t port)
 {
     xSemaphoreTake(_lock, portMAX_DELAY);
@@ -442,7 +450,6 @@ void AudioLink::linkLoop()
         xSemaphoreTake(_lock, portMAX_DELAY);
         const bool changed = _target_changed;
         _target_changed    = false;
-        std::snprintf(uri, sizeof(uri), "ws://%s:%u/audio", _host, static_cast<unsigned>(_port));
         const bool have_target = _host[0] != '\0' && _port != 0;
         xSemaphoreGive(_lock);
 
@@ -460,12 +467,28 @@ void AudioLink::linkLoop()
             if (want) ESP_LOGW(TAG, "%s; retrying in 3 s", hung ? "no connection" : "link dropped");
         }
         if (!_client && want && static_cast<int32_t>(now - next_try) >= 0) {
+            xSemaphoreTake(_lock, portMAX_DELAY);
+            *_conn_creds   = *_creds;  // the client keeps pointers into this copy
+            const bool tls = _conn_creds->usable();
+            std::snprintf(uri, sizeof(uri), "%s://%s:%u/audio", tls ? "wss" : "ws", _host,
+                          static_cast<unsigned>(tls ? _port + 1 : _port));
+            xSemaphoreGive(_lock);
             esp_websocket_client_config_t cfg = {};
             cfg.uri                    = uri;
             cfg.disable_auto_reconnect = true;  // see above
             cfg.network_timeout_ms     = 5000;
             cfg.buffer_size          = 1024;
             cfg.task_stack           = 4096;
+            if (_conn_creds->usable()) {
+                cfg.task_stack       = 8192;  // the TLS handshake
+                cfg.cert_pem         = reinterpret_cast<const char*>(_conn_creds->ca);
+                cfg.cert_len         = _conn_creds->ca_len;
+                cfg.client_cert      = reinterpret_cast<const char*>(_conn_creds->cert);
+                cfg.client_cert_len  = _conn_creds->cert_len;
+                cfg.client_key       = reinterpret_cast<const char*>(_conn_creds->key);
+                cfg.client_key_len   = _conn_creds->key_len;
+                cfg.cert_common_name = kPiCertName;
+            }
             {
                 std::lock_guard<std::mutex> lock(_client_mutex);
                 _client = esp_websocket_client_init(&cfg);

@@ -69,6 +69,10 @@ class MsgType(StrEnum):
     CAPTION = "caption"  # captions under the body figure: what the robot says and what it heard
     COST = "cost"  # what Claude has cost, for the body's status bar
     STATUS_BAR = "status_bar"  # what the body's status bar shows, and the local time zone
+    CAMERA_KEY = "camera_key"  # the key the body's camera routes require (acked; never logged)
+    # Pi -> paired head and body (M1.4; only over the TLS link, never logged)
+    CERT = "cert"  # the robot CA or the device's own certificate (base64 DER)
+    AUTH_CONFIG = "auth_config"  # the login: password hash, signing key, the three page addresses
     # Pi -> every embodiment device (broadcast)
     EMOTION = "emotion"
     GESTURE = "gesture"

@@ -34,6 +34,10 @@ class StackChanConfig:
     request_timeout_s: float = 2.0
     presence_stale_s: float = 3.0
     hello_timeout_s: float = 5.0
+    # M1.4: the TLS device port (client certificates from pairing); the plain port above is only for
+    # the simulators on this Pi, and for devices with older firmware while allow_plain is on.
+    tls_port: int = 8766
+    allow_plain: bool = False
 
 
 @dataclass
@@ -68,6 +72,9 @@ class WebConfig:
     # Required to open the page. None: a random one is generated at start and
     # logged (set COMPANION_WEB__PASSWORD or web.password to keep it stable).
     password: str | None = None
+    # M1.4: HTTPS with the robot's own CA on tls_port; listen_port then only redirects and offers the CA.
+    tls: bool = True
+    tls_port: int = 8443
     state_interval_s: float = 0.5  # live state pushed to open pages
 
 

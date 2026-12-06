@@ -120,6 +120,10 @@ constexpr uint32_t MANUAL_RELEASE_MS     = 60000;
 // --- Idle behaviour (Milestone 3): the face gets drowsy, then sleeps, when nobody interacts ---
 constexpr uint32_t IDLE_DROWSY_AFTER_MS  = 5u * 60u * 1000u;
 constexpr uint32_t IDLE_ASLEEP_AFTER_MS  = 15u * 60u * 1000u;
+// Sleepy (the Pi's sleepy emotion, or drowsy/asleep): the head holds still; a poke on its screen (or the
+// body's) wakes it with a surprised look this long, then the mood the Pi last set (2026-12-05).
+constexpr uint32_t WAKE_SURPRISE_MS        = 1500;
+constexpr float WAKE_SURPRISE_INTENSITY    = 0.8f;
 
 // ------------------------------------------------------------------ networking
 constexpr const char* WS_PATH             = "/stackchan";
@@ -134,7 +138,7 @@ constexpr int NET_TASK_CORE               = 0;      // Arduino loop() runs on co
 constexpr int SCREEN_TASK_CORE            = 0;      // drawing runs beside the loop, not inside it
 constexpr uint32_t SCREEN_TASK_STACK      = 8192;
 constexpr uint32_t SCREEN_TASK_PRIORITY   = 2;      // below the network task (3)
-constexpr uint32_t NET_TASK_STACK         = 8192;
+constexpr uint32_t NET_TASK_STACK         = 12288;  // TLS to the Pi (M1.4)
 constexpr uint32_t NET_TASK_PRIORITY      = 3;
 constexpr uint16_t OTA_PORT               = 3232;
 

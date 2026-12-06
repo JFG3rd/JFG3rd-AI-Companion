@@ -13,25 +13,27 @@ let nextId = 1;
 
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(window.SESSION_TOKEN)}`);
+  ws = new WebSocket(`${proto}://${location.host}/ws`);  // the login cookie comes along (M1.4)
+  ws.binaryType = "blob";  // binary messages: the camera's live view frames (JPEG)
   let opened = false;
   ws.onopen = () => {
     opened = true;
     refusals = 0;
     pill("pillLink", "panel connected", "ok");
   };
-  ws.onclose = () => {
-    // Refused before opening: after a companion restart this page's session
-    // token is stale. Reloading fetches the page (and a new token) again.
-    if (!opened && ++refusals >= 2) {
-      pill("pillLink", "reloading…", "bad");
-      setTimeout(() => location.reload(), 1000);
+  ws.onclose = (ev) => {
+    // Logged out (everywhere), or refused before opening (the login ended): to the login page.
+    if (ev.code === 4001 || (!opened && ++refusals >= 2)) {
+      pill("pillLink", "log in again…", "bad");
+      setTimeout(() => location.assign(`/login?next=${encodeURIComponent(location.pathname + location.hash)}`), 800);
       return;
     }
+    if (camLiveOn) camLiveStop(false);  // the view went with the link
     pill("pillLink", "panel reconnecting…", "bad");
     setTimeout(connect, 1500);
   };
   ws.onmessage = (ev) => {
+    if (typeof ev.data !== "string") { camLiveFrame(ev.data); return; }
     const msg = JSON.parse(ev.data);
     if (msg.type === "result" && pending.has(msg.id)) {  // a question the page asked itself (ask)
       const cb = pending.get(msg.id);
@@ -41,8 +43,20 @@ function connect() {
     }
     if (msg.type === "state") showState(msg);
     if (msg.type === "chat") onChat(msg);
+    if (msg.type === "camera_live" && !msg.on && camLiveOn) {
+      camLiveStop(false);
+      $("camState").textContent = msg.why || "the live view ended";
+    }
     if (msg.type === "result") logLine(msg.cmd || "", msg.text, msg.ok);
   };
+}
+
+// A typed message (not a console line) whose result the page reads itself.
+function typed(payload, cb) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { cb({ ok: false, text: "not connected to the Pi" }); return; }
+  const id = nextId++;
+  pending.set(id, cb);
+  ws.send(JSON.stringify({ ...payload, id }));
 }
 
 // A console line whose answer the page reads itself instead of logging it.
@@ -112,14 +126,28 @@ function setupQuick() {
 }
 
 // The body camera's buttons: the menu's, the workspace's (2026-12-04).
+// The live view comes through the Pi (2026-12-05): JPEGs as binary messages on this page's WebSocket;
+// the camera's key never reaches the browser.
 let camLiveOn = false;
-let camStreamUrl = null;
+let camFrameUrl = null;
 
-function camLiveStop() {
+function camLiveFrame(blob) {
+  if (!camLiveOn) return;
+  const url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: "image/jpeg" }));
+  const v = $("camView");
+  v.src = url;
+  v.hidden = false;
+  if (camFrameUrl) URL.revokeObjectURL(camFrameUrl);
+  camFrameUrl = url;
+}
+
+function camLiveStop(tell = true) {
+  if (tell && camLiveOn && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "camera_live", on: false }));
   camLiveOn = false;
   const v = $("camView");
-  v.removeAttribute("src");  // closes the stream: the body sees the client go
+  v.removeAttribute("src");
   v.hidden = true;
+  if (camFrameUrl) { URL.revokeObjectURL(camFrameUrl); camFrameUrl = null; }
   $("camLive").textContent = "▶ Live view";
 }
 
@@ -129,7 +157,6 @@ function showCamera(cam, privacy) {
   $("camState").textContent = !cam || !cam.available ? "no camera" : privacy ? "privacy on: off"
     : `${cam.sensor} · ${cam.pictures} photo${cam.pictures === 1 ? "" : "s"} this run`;
   if (!ok && camLiveOn) camLiveStop();
-  camStreamUrl = cam && cam.stream_url;
   const sel = $("camSize");
   const sizes = (cam && cam.sizes) || [];
   if (sel.dataset.key !== sizes.join(",")) {
@@ -178,12 +205,10 @@ function setupCamera() {
   };
   $("camLive").onclick = () => {
     if (camLiveOn) { camLiveStop(); return; }
-    if (!camStreamUrl) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     camLiveOn = true;
-    const v = $("camView");
-    v.onerror = () => { if (camLiveOn) { camLiveStop(); $("camState").textContent = "live view ended (privacy, or two viewers already)"; } };
-    v.src = `${camStreamUrl}?t=${Date.now()}`;
-    v.hidden = false;
+    ws.send(JSON.stringify({ type: "camera_live", on: true }));
+    $("camState").textContent = "live view starting…";
     $("camLive").textContent = "■ Stop live view";
   };
   window.addEventListener("pagehide", camLiveStop);
@@ -211,6 +236,7 @@ function showState(s) {
   pill("pillBody", s.connected.body ? `body ${b.rtt_ms ?? "–"} ms` : "body offline", s.connected.body ? "ok" : "bad");
 
   showPages(s.pages || {});
+  showSecurity(s.security);
   showQuick(s.connected.body, b);
   showCamera(s.camera, !!b.privacy);
   const idle = h.idle && h.idle !== "awake" ? ` · ${h.idle}` : "";
@@ -1121,6 +1147,76 @@ function setupVoice() {
   $("voiceSpeed").onchange = (e) => { send(`voice speed ${$("sayLang").value} ${e.target.value}`); e.target.blur(); };
 }
 
+// ------------------------------------------------------------------ login & security (M1.4)
+
+function showSecurity(sec) {
+  if (!sec) return;
+  $("caFp").textContent = sec.ca_fingerprint;
+  $("caLink").href = `http://${location.hostname}:8080/ca`;
+  $("pairPill").hidden = !sec.pending.length;
+  const reqs = $("pairRequests");
+  const key = JSON.stringify(sec.pending.map((r) => [r.device_id, r.code]));
+  if (reqs.dataset.key !== key) {
+    reqs.dataset.key = key;
+    reqs.replaceChildren();
+    for (const r of sec.pending) {
+      const box = document.createElement("div");
+      box.className = "pair-request";
+      const what = document.createElement("p");
+      what.innerHTML = `<b></b> wants to join: <span></span><br>Code <b class="code"></b> — accept only if the same code is on its screen.`;
+      what.querySelector("b").textContent = r.role === "head" ? "The head" : r.role === "body" ? "The body" : r.role;
+      what.querySelector("span").textContent = `${r.name} (${r.device_id}, ${r.address})`;
+      what.querySelector(".code").textContent = r.code;
+      const yes = document.createElement("button");
+      yes.textContent = "Accept";
+      yes.onclick = () => typed({ type: "pair", device_id: r.device_id, accept: true }, (m) => logLine("pair", m.text, m.ok));
+      const no = document.createElement("button");
+      no.textContent = "Reject";
+      no.onclick = () => typed({ type: "pair", device_id: r.device_id, accept: false }, (m) => logLine("pair", m.text, m.ok));
+      box.append(what, yes, no);
+      reqs.append(box);
+    }
+  }
+  const list = $("pairedList");
+  const pkey = JSON.stringify(sec.paired);
+  if (list.dataset.key !== pkey) {
+    list.dataset.key = pkey;
+    list.replaceChildren();
+    if (!sec.paired.length) list.innerHTML = "<li>none yet: devices ask to pair when they connect</li>";
+    for (const p of sec.paired) {
+      const li = document.createElement("li");
+      li.textContent = `${p.role}: ${p.name} (${p.device_id}) `;
+      const forget = document.createElement("button");
+      forget.textContent = "Forget";
+      forget.title = "It gets no secrets any more and has to pair again";
+      forget.onclick = () => {
+        if (confirm(`Forget ${p.name}? It has to pair again (with the code on its screen).`)) {
+          typed({ type: "forget_device", device_id: p.device_id }, (m) => logLine("forget", m.text, m.ok));
+        }
+      };
+      li.append(forget);
+      list.append(li);
+    }
+  }
+}
+
+function setupSecurity() {
+  $("pwSave").onclick = () => {
+    const cur = $("pwCurrent").value, a = $("pwNew").value, b = $("pwNew2").value;
+    if (a !== b) { $("pwState").textContent = "the two new passwords differ"; return; }
+    $("pwState").textContent = "changing…";
+    typed({ type: "login_password", current: cur, new: a }, (m) => {
+      $("pwState").textContent = m.text;
+      if (m.ok) for (const id of ["pwCurrent", "pwNew", "pwNew2"]) $(id).value = "";
+    });
+  };
+  $("logoutAll").onclick = () => {
+    if (confirm("Log out everywhere? Every login on all three pages ends, here too.")) {
+      typed({ type: "logout_all" }, () => {});
+    }
+  };
+}
+
 // ------------------------------------------------------------------ device pages
 
 function showPages(pages) {
@@ -1599,6 +1695,7 @@ setupArchive();
 setupChat();
 setupPages();
 setupTheme();
+setupSecurity();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

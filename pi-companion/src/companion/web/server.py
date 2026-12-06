@@ -1,7 +1,10 @@
 """Control panel: a web page for trying and debugging the robot.
 
-    http://<pi>:8080/        the page (HTTP Basic auth; any user name, the configured password)
-    ws://<pi>:8080/ws        the page's live channel (session token from the page)
+    https://<pi>:8443/       the page (M1.4: a login, one for all three robot pages; web/auth.py)
+    wss://<pi>:8443/ws       the page's live channel (the login cookie)
+    wss://<pi>:8443/auth     the login form's password (this server takes GET only), a ticket back
+    https://<pi>:8443/sso/…  passing the login to and from the head's and the body's pages
+    http://<pi>:8080/ca      the robot CA to install; everything else on 8080 redirects to HTTPS
 
 The page sends console command lines ({"id": n, "cmd": "head 15 0 0.3"}), which
 run through the same parser and CommandRunner as the terminal console, so the
@@ -16,18 +19,15 @@ only and password protected, as ARCHITECTURE.md requires for the Pi website.
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
-import hmac
 import json
 import logging
 import mimetypes
 import re
-import secrets
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
@@ -36,11 +36,14 @@ from websockets.http11 import Request, Response
 
 from companion.audio.tts import VOICES
 from companion.audio.voices import CATALOGUE
+from companion.camera_live import LiveRelay, Viewer
 from companion.cli import CommandError, CommandRunner, parse_command, redact_secret
 from companion.config import WebConfig
 from companion.llm.claude import ClaudeError
+from companion.secret_store import SecretStore
 from companion.stackchan.protocol import Role
 from companion.stackchan.websocket import DeviceServer
+from companion.web.auth import WebAuth, cookie_value, host_of, safe_next, set_cookie, ticket_url
 from companion.workspace import MAX_TEXT, check_attachments, guess_lang
 
 log = logging.getLogger(__name__)
@@ -50,89 +53,165 @@ MAX_COMMAND_BYTES = 600  # a body card is at most ~480 bytes of text
 MAX_MESSAGE_BYTES = 48_000_000  # a workspace message with pictures and documents (base64)
 PAGES = {"/", "/index.html", "/workspace"}  # the panel (the workspace is one of its pages)
 _BLOCKED = {"quit", "help"}  # quit would stop nothing useful; help is the console's
-_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/l/I
+OPEN_FILES = {"/login", "/login.html", "/style.css"}  # served before a login
 
 
 class WebPanel:
-    def __init__(self, cfg: WebConfig, devices: DeviceServer, runner: CommandRunner) -> None:
+    def __init__(
+        self, cfg: WebConfig, devices: DeviceServer, runner: CommandRunner, security: Any = None
+    ) -> None:
         self._cfg = cfg
         self._devices = devices
         self._runner = runner
-        # Generated passwords are letters and digits only: easy to type, and
-        # nothing a copy-paste can mangle (a leading "-", "_" at a line end).
-        self._password = cfg.password or "".join(secrets.choice(_ALPHABET) for _ in range(12))
-        self._generated = not cfg.password
-        self._token = secrets.token_urlsafe(24)  # handed out by the authenticated page
+        # M1.4: the login (web/auth.py); with security (security.py) also HTTPS, pairing, the CA.
+        # Without it (tests): plain HTTP and a login kept in memory.
+        self._security = security
+        self._auth: WebAuth = (
+            security.auth if security is not None else WebAuth(SecretStore(None), cfg.password)
+        )
+        self._conns: set[ServerConnection] = set()
+        self._plain: Server | None = None  # with TLS: port 8080, the CA page and redirects
+        # The camera's live view, relayed (camera_live.py): one body stream for every viewer.
+        self._live = LiveRelay(
+            lambda: cam.live_target() if (cam := self._runner.camera) is not None else None
+        )
+        self._viewers: dict[ServerConnection, Viewer] = {}
         self._server: Server | None = None
         self._chat_task: asyncio.Task[None] | None = None  # the workspace's question being answered
 
     @property
-    def password(self) -> str:
-        return self._password
+    def auth(self) -> WebAuth:
+        return self._auth
 
     @property
     def port(self) -> int:
-        """The bound port (useful with listen_port 0 in tests)."""
+        """The bound port of the page (useful with port 0 in tests)."""
         assert self._server is not None
         return self._server.sockets[0].getsockname()[1]
 
+    @property
+    def plain_port(self) -> int:
+        assert self._plain is not None
+        return self._plain.sockets[0].getsockname()[1]
+
     async def start(self) -> None:
+        tls = self._security is not None
         self._server = await serve(
             self._handle,
             self._cfg.listen_host,
-            self._cfg.listen_port,
+            self._cfg.tls_port if tls else self._cfg.listen_port,
             process_request=self._process_request,
             max_size=MAX_MESSAGE_BYTES,
+            ssl=self._security.panel_ssl() if tls else None,
         )
-        where = f"http://{self._cfg.listen_host}:{self._cfg.listen_port}/"
-        if self._generated:
-            log.warning("control panel on %s (password for this run: %s)", where, self._password)
+        if tls:
+            self._plain = await serve(
+                self._handle,
+                self._cfg.listen_host,
+                self._cfg.listen_port,
+                process_request=self._plain_request,
+            )
+        where = (
+            f"https://{self._cfg.listen_host}:{self._cfg.tls_port}/ (the CA: http://<pi>:{self._cfg.listen_port}/ca)"
+            if tls
+            else f"http://{self._cfg.listen_host}:{self._cfg.listen_port}/"
+        )
+        if self._auth.generated:
+            # Letters and digits only: easy to type, nothing a copy-paste can mangle. Kept (as a hash)
+            # until changed on the panel.
+            log.warning("control panel on %s (a password was made: %s)", where, self._auth.generated)
         else:
             log.info("control panel on %s", where)
 
     async def stop(self) -> None:
-        if self._server:
-            self._server.close()
-            await self._server.wait_closed()
+        await self._live.stop()
+        for srv in (self._server, self._plain):
+            if srv:
+                srv.close()
+                await srv.wait_closed()
 
     # ------------------------------------------------------------------ HTTP
+    def _peers(self) -> dict[str, str]:
+        return self._security.peers() if self._security is not None else {}
 
-    def _authorized(self, headers: Headers) -> bool:
-        value = headers.get("Authorization", "")
-        if not value.startswith("Basic "):
-            return False
-        try:
-            _, _, password = base64.b64decode(value[6:]).decode().partition(":")
-        except ValueError:
-            return False
-        # Surrounding whitespace is never intended: it arrives with copy-paste.
-        return hmac.compare_digest(password.strip().encode(), self._password.strip().encode())
+    async def _plain_request(self, connection: ServerConnection, request: Request) -> Response:
+        """Port 8080 with TLS on: the robot CA to install, everything else to HTTPS."""
+        assert self._security is not None
+        path = urlsplit(request.path).path
+        ca = self._security.ca
+        if path == "/ca.crt":
+            return _response(
+                HTTPStatus.OK,
+                ca.pem,
+                "application/x-x509-ca-cert",
+                {"Content-Disposition": 'attachment; filename="JFG3rd-Robot-CA.crt"'},
+            )
+        if path == "/ca.mobileconfig":
+            return _response(
+                HTTPStatus.OK,
+                ca.mobileconfig(),
+                "application/x-apple-aspen-config",
+                {"Content-Disposition": 'attachment; filename="JFG3rd-Robot.mobileconfig"'},
+            )
+        if path == "/ca":
+            page = (STATIC_DIR / "ca.html").read_text().replace("__FINGERPRINT__", ca.fingerprint)
+            return _response(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
+        host = request.headers.get("Host", "").rsplit(":", 1)[0] or "localhost"
+        port = self._cfg.tls_port
+        return _redirect(f"https://{host}{'' if port == 443 else f':{port}'}{safe_next(request.path)}", 301)
 
     async def _process_request(self, connection: ServerConnection, request: Request) -> Response | None:
         url = urlsplit(request.path)
-        if url.path == "/ws":
-            token = parse_qs(url.query).get("token", [""])[0]
-            if not hmac.compare_digest(token.encode(), self._token.encode()):
-                return _response(HTTPStatus.FORBIDDEN, b"reload the page", "text/plain")
+        path = url.path
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        host = request.headers.get("Host", "")
+        logged_in = self._auth.valid_session(cookie_value(request.headers.get("Cookie")))
+        nxt = safe_next(query.get("next"))
+
+        if path == "/auth":
+            return None  # the login form's WebSocket (_login_ws)
+        if path == "/ws":
+            if not logged_in or not _same_origin(request):
+                return _response(HTTPStatus.FORBIDDEN, b"log in again", "text/plain")
             return None  # continue with the WebSocket handshake
-        if not self._authorized(request.headers):
-            return _response(
-                HTTPStatus.UNAUTHORIZED,
-                b"password required",
-                "text/plain",
-                {"WWW-Authenticate": 'Basic realm="JFG3rd AI Companion", charset="UTF-8"'},
-            )
-        if m := re.fullmatch(r"/archive-file/(\d+)/(\d+)", url.path):
+        if path in OPEN_FILES:
+            return self._static("login.html" if path.startswith("/login") else path.lstrip("/"))
+        if path == "/sso/ping":
+            return _response(HTTPStatus.NO_CONTENT, b"", "text/plain", {"Access-Control-Allow-Origin": "*"})
+        if path == "/sso/peers":
+            info = {"self": "panel", "peers": self._peers(), "login": "ws", "shared": True}
+            return _response(HTTPStatus.OK, json.dumps(info).encode(), "application/json")
+        if path == "/sso/accept":
+            if self._auth.accept_ticket(query.get("t"), host):
+                return _redirect(nxt, extra={"Set-Cookie": set_cookie(self._auth.session())})
+            return _redirect(f"/login?failed=1&next={quote(nxt)}")
+        if path in ("/sso/go", "/sso/check"):
+            peer = self._peers().get(query.get("to") if path == "/sso/go" else query.get("back", ""), "")
+            if not peer:
+                return _response(HTTPStatus.NOT_FOUND, b"that page is not connected", "text/plain")
+            if logged_in:
+                return _redirect(ticket_url(peer, self._auth.ticket(host_of(peer)), nxt))
+            if path == "/sso/go":
+                return _redirect(f"/login?next={quote(nxt)}")
+            tried = ",".join(filter(None, [query.get("tried", ""), "panel"]))
+            return _redirect(f"{peer}/login?tried={quote(tried)}&next={quote(nxt)}")
+        if path == "/logout":
+            return _redirect("/login?out=1", extra={"Set-Cookie": set_cookie(None)})
+        if not logged_in:
+            if path in PAGES:
+                return _redirect(f"/login?next={quote(path)}")
+            return _response(HTTPStatus.UNAUTHORIZED, b"log in first", "text/plain")
+        if m := re.fullmatch(r"/archive-file/(\d+)/(\d+)", path):
             return self._archive_file(int(m.group(1)), int(m.group(2)))
-        name = "index.html" if url.path in PAGES else url.path.lstrip("/")
+        return self._static("index.html" if path in PAGES else path.lstrip("/"))
+
+    @staticmethod
+    def _static(name: str) -> Response:
         path = (STATIC_DIR / name).resolve()
         if STATIC_DIR.resolve() not in path.parents or not path.is_file():
             return _response(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
-        body = path.read_bytes()
-        if name == "index.html":
-            body = body.replace(b"__SESSION_TOKEN__", self._token.encode())
         content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        return _response(HTTPStatus.OK, body, content_type)
+        return _response(HTTPStatus.OK, path.read_bytes(), content_type)
 
     def _archive_file(self, entry_id: int, n: int) -> Response:
         """A picture or document kept with an archive entry (behind the panel's password)."""
@@ -147,7 +226,32 @@ class WebPanel:
 
     # ------------------------------------------------------------------ WebSocket
 
+    async def _login_ws(self, conn: ServerConnection) -> None:
+        """The login form: one message {"password"}; {"ok", "ticket"} or {"ok": false, "why"} back."""
+        try:
+            raw = await asyncio.wait_for(conn.recv(), 30)
+            msg = json.loads(raw)
+            password = str(msg.get("password", ""))[:200] if isinstance(msg, dict) else ""
+        except (TimeoutError, ConnectionClosed, ValueError):
+            return
+        result = await asyncio.to_thread(self._auth.check_password, password)
+        if result == "ok":
+            host = conn.request.headers.get("Host", "") if conn.request else ""
+            log.info(
+                "control panel: logged in from %s", conn.remote_address[0] if conn.remote_address else "?"
+            )
+            await _send(conn, {"ok": True, "ticket": self._auth.ticket(host)})
+        else:
+            await asyncio.sleep(0.5)
+            await _send(conn, {"ok": False, "why": result})
+        with contextlib.suppress(ConnectionClosed):
+            await conn.close()
+
     async def _handle(self, conn: ServerConnection) -> None:
+        if conn.request is not None and urlsplit(conn.request.path).path == "/auth":
+            await self._login_ws(conn)
+            return
+        self._conns.add(conn)
         log.info("control panel opened from %s", conn.remote_address[0] if conn.remote_address else "?")
         pusher = asyncio.create_task(self._push_state(conn))
         # The conversation (workspace): everything so far, then each change, in order.
@@ -163,8 +267,11 @@ class WebPanel:
         except ConnectionClosed:
             pass
         finally:
+            self._conns.discard(conn)
             if unlisten:
                 unlisten()
+            if (viewer := self._viewers.pop(conn, None)) is not None:
+                await self._live.leave(viewer)
             for task in (pusher, chat):
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -185,8 +292,14 @@ class WebPanel:
         if msg.get("type") in ("chat", "chat_stop"):
             await self._on_chat(conn, msg)
             return
+        if msg.get("type") == "camera_live":  # the Camera card's live view, through the Pi
+            await self._on_camera_live(conn, bool(msg.get("on")))
+            return
         if msg.get("type") == "camera_snap":  # the workspace page's "Take a picture"
             await self._on_camera_snap(conn, req_id)
+            return
+        if msg.get("type") in ("login_password", "logout_all", "pair", "forget_device"):
+            await self._on_security(conn, msg, req_id)
             return
         if len(line.encode()) > MAX_COMMAND_BYTES:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": "command too long"})
@@ -258,6 +371,66 @@ class WebPanel:
 
         self._chat_task = asyncio.create_task(ask())
 
+    async def _on_security(self, conn: ServerConnection, msg: dict[str, Any], req_id: Any) -> None:
+        """The Login & security card: the password, log out everywhere, pairing requests, paired devices."""
+
+        async def result(ok: bool, text: str) -> None:
+            await _send(conn, {"type": "result", "id": req_id, "ok": ok, "text": text})
+
+        kind = msg["type"]
+        if kind == "login_password":
+            why = await asyncio.to_thread(
+                self._auth.change_password, str(msg.get("current", ""))[:200], str(msg.get("new", ""))[:200]
+            )
+            await result(why is None, why or "password changed (on all three pages)")
+            return
+        if kind == "logout_all":
+            self._auth.rotate()
+            await result(True, "logged out everywhere")
+            for other in list(self._conns):
+                with contextlib.suppress(ConnectionClosed):
+                    await other.close(4001, "logged out")
+            return
+        if self._security is None:
+            await result(False, "no pairing without HTTPS")
+            return
+        device_id = str(msg.get("device_id", ""))
+        if kind == "pair":
+            accept = bool(msg.get("accept"))
+            ok = self._security.pairing.decide(device_id, accept)
+            await result(ok, ("paired " if accept else "refused ") + device_id if ok else "no such request")
+            return
+        ok = self._security.pairing.forget(device_id)
+        if ok:
+            for session in self._devices.sessions():
+                if session.info.device_id == device_id:
+                    with contextlib.suppress(ConnectionClosed):
+                        await session.conn.close(1008, "forgotten")
+        await result(ok, f"forgot {device_id}" if ok else "no such device")
+
+    def _live_target(self) -> tuple[str, int, str, Any] | None:
+        cam = self._runner.camera
+        return cam.live_target() if cam is not None else None
+
+    async def _on_camera_live(self, conn: ServerConnection, on: bool) -> None:
+        """Start or stop this page's live view: JPEGs as binary messages, then camera_live off + why."""
+        viewer = self._viewers.pop(conn, None)
+        if viewer is not None:
+            await self._live.leave(viewer)
+        if not on:
+            return
+
+        async def send(frame: bytes) -> None:
+            with contextlib.suppress(ConnectionClosed):
+                await conn.send(frame)
+
+        async def ended(why: str) -> None:
+            self._viewers.pop(conn, None)
+            await _send(conn, {"type": "camera_live", "on": False, "why": why})
+
+        self._viewers[conn] = self._live.watch(send, ended)
+        log.info("panel: camera live view on (%d viewer(s))", self._live.viewers)
+
     async def _on_camera_snap(self, conn: ServerConnection, req_id: Any) -> None:
         """A picture from the body camera for the message being written (the page attaches it)."""
         from companion.camera import CameraError
@@ -315,7 +488,7 @@ class WebPanel:
                     "available": cam.available,
                     "sensor": cam.sensor,
                     "pictures": cam.pictures,
-                    "stream_url": cam.stream_url(),
+                    "live": self._live.viewers,  # viewers of the relayed live view
                     "sizes": cam.sizes,
                     "size": cam.size,
                     "countdown": cam.countdown,
@@ -328,12 +501,18 @@ class WebPanel:
             "voice": self._voice(),
             "body": {**body.snapshot(), "detail": body.last_body_state},
             "connected": {role.value: self._devices.session(role) is not None for role in Role},
-            # Each device's own web page (its address as seen by the device server).
+            # Each device's own web page: through /sso/go, so the login comes along (M1.4); a device on
+            # the old plain link (older firmware): its plain address.
             "pages": {
-                role.value: f"http://{session.peer[0]}/"
+                role.value: (
+                    f"/sso/go?to={role.value}"
+                    if session.trusted and self._security is not None
+                    else f"http://{session.peer[0]}/"
+                )
                 for role in Role
                 if (session := self._devices.session(role)) is not None and session.peer
             },
+            "security": self._security.view() if self._security is not None else None,
         }
 
     def _voice(self) -> dict[str, Any]:
@@ -358,6 +537,20 @@ class WebPanel:
             if tts
             else [],
         }
+
+
+def _redirect(location: str, status: int = 302, extra: dict[str, str] | None = None) -> Response:
+    headers = Headers(
+        {"Location": location, "Content-Length": "0", "Cache-Control": "no-store", **(extra or {})}
+    )
+    phrase = "Moved Permanently" if status == 301 else "Found"
+    return Response(status, phrase, headers, b"")
+
+
+def _same_origin(request: Request) -> bool:
+    """A browser's WebSocket from another site carries that site's Origin: refused."""
+    origin = request.headers.get("Origin")
+    return origin is None or host_of(origin) == request.headers.get("Host", "")
 
 
 def _response(

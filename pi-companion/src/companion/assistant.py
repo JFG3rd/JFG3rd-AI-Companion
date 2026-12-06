@@ -43,10 +43,12 @@ from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
 from companion.radar.where import describe as radar_where
 from companion.secret_store import SecretStore
+from companion.security import Security
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
 from companion.stackchan.protocol import MsgType, Role
 from companion.stackchan.state import BodyState, StackChanState
+from companion.stackchan.wake import WakeOnPoke
 from companion.stackchan.websocket import DeviceServer
 from companion.status_bar import announce_status
 from companion.web.server import WebPanel
@@ -68,7 +70,14 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         Role.HEAD: StackChanState(radar=TargetState(stale_after_s=cfg.stackchan.presence_stale_s)),
         Role.BODY: BodyState(),
     }
-    server = DeviceServer(cfg.stackchan, states, latency)
+    secret_store = SecretStore(cfg.resolve("state/secrets.json"))  # one instance: one writer of the file
+    # M1.4: the robot's CA, paired devices, the one login of the three pages (TLS where cfg.web.tls).
+    security = (
+        Security(cfg.resolve("state"), secret_store, cfg.web.password, cfg.web, cfg.stackchan)
+        if cfg.web.tls
+        else None
+    )
+    server = DeviceServer(cfg.stackchan, states, latency, security)
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -104,7 +113,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     runner.listen = listen
     # Claude (M6): the API key from the panel (state/secrets.json) or ANTHROPIC_API_KEY.
     claude = ClaudeChat(
-        SecretStore(cfg.resolve("state/secrets.json")),
+        secret_store,
         cfg.resolve("state/claude.json"),
         cfg.resolve(cfg.personality_file),
         config_model=cfg.llm.model,
@@ -137,7 +146,14 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     claude.log = conversation
     runner.workspace = conversation
 
-    camera = BodyCamera(server, cfg.resolve("state/camera.json"))  # what is this? / scan (2026-12-04)
+    # What is this? / scan (2026-12-04); its key goes to the body on every body session (2026-12-05).
+    camera = BodyCamera(server, cfg.resolve("state/camera.json"), secret_store=secret_store)
+    if security is not None:  # only a paired body (TLS) gets the key
+
+        async def send_camera_key(_session: object) -> None:
+            await camera.send_key()
+
+        security.hooks[Role.BODY].append(send_camera_key)
     listen.camera = camera
     runner.camera = camera
     looking: set[asyncio.Task[str]] = set()
@@ -195,12 +211,13 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     radar_cal.ask = listen.ask_for_commands  # the calibration listens for start / save / again / cancel
     server.on_button = listen.on_button
     server.on_privacy = listen.on_privacy
+    server.on_touch = WakeOnPoke(server).on_touch  # a poke on either screen wakes a sleepy robot
     listen.start()
     status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
     camera_task = asyncio.create_task(_watch_camera(camera))  # whether the body has a camera
-    panel = WebPanel(cfg.web, server, runner) if cfg.web.enabled else None
+    panel = WebPanel(cfg.web, server, runner, security) if cfg.web.enabled else None
     if panel:
         await panel.start()
     cli_task = asyncio.create_task(interactive(runner, stop)) if use_cli else None
@@ -237,12 +254,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=None, help="config file (default: config/config.yaml)")
     parser.add_argument("--no-cli", action="store_true", help="run without the interactive console")
     parser.add_argument("--log-level", default=None, help="override logging.level")
+    parser.add_argument(
+        "--reset-web-password",
+        action="store_true",
+        help="forget the login password set on the panel (stop the companion first); the next start "
+        "uses web.password / COMPANION_WEB__PASSWORD, or makes one and logs it",
+    )
+    parser.add_argument(
+        "--web-ca", action="store_true", help="show the robot CA's fingerprint and file, then exit"
+    )
     args = parser.parse_args(argv)
 
     try:
         cfg = load_config(args.config)
     except ConfigError as exc:
         parser.error(str(exc))
+    if args.reset_web_password:
+        from companion.web.auth import HASH_NAME
+
+        removed = SecretStore(cfg.resolve("state/secrets.json")).remove(HASH_NAME)
+        print(
+            "login password forgotten: start the companion; it uses web.password / COMPANION_WEB__PASSWORD "
+            "(or makes one and logs it)"
+            if removed
+            else "no password was set on the panel: nothing to reset"
+        )
+        return 0
+    if args.web_ca:
+        from companion.web.certs import RobotCA
+
+        ca = RobotCA(cfg.resolve("state/ca"))
+        print(f"robot CA: {ca.folder / 'ca.crt'}\nSHA-256 {ca.fingerprint}")
+        return 0
     setup_logging(args.log_level or cfg.logging.level, cfg.resolve(cfg.logging.dir))
     log.info(
         "pi-companion %s (llm model: %s, audio in=%s out=%s)",

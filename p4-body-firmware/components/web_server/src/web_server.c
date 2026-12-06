@@ -17,6 +17,8 @@
 #include "esp_check.h"
 #include "esp_timer.h"
 #include "esp_http_server.h"
+#include "esp_https_server.h"
+#include "webauth_httpd.h"
 #include "esp_system.h"
 #include "cJSON.h"
 #include "net_mgr.h"
@@ -38,7 +40,8 @@ static const char *TAG = "web_server";
 #define TIME_MAX_BODY             256
 #define TIME_MIN_INTERVAL_US      (500 * 1000)
 
-static httpd_handle_t s_server;
+static httpd_handle_t s_server;  /* HTTPS (443); the pages */
+static httpd_handle_t s_http;    /* plain HTTP (80): redirects, and the setup access point's portal */
 static int64_t s_last_savewifi_us;
 static int64_t s_last_settings_us;
 static web_callbacks_t s_cb;
@@ -75,6 +78,7 @@ static esp_err_t style_get(httpd_req_t *req)
 { return send_asset(req, "text/css", style_css, style_css_len); }
 static esp_err_t app_js_get(httpd_req_t *req)
 { return send_asset(req, "application/javascript", app_js, app_js_len); }
+
 
 /* ── WiFi endpoints (contract of wifi-setup.html) ─────────────── */
 
@@ -799,9 +803,55 @@ static esp_err_t log_get(httpd_req_t *req)
     return r;
 }
 
+/* ── the camera key ───────────────────────────────────────────── */
+
+static char s_camera_key[33];  /* 32 hex digits + NUL; empty = no key yet */
+static portMUX_TYPE s_camera_key_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void web_server_set_camera_key(const char *key)
+{
+    char copy[33] = {0};
+    if (key && strlen(key) == 32) memcpy(copy, key, 32);
+    taskENTER_CRITICAL(&s_camera_key_lock);
+    memcpy(s_camera_key, copy, sizeof(s_camera_key));
+    taskEXIT_CRITICAL(&s_camera_key_lock);
+}
+
+bool web_server_camera_locked(void)
+{
+    taskENTER_CRITICAL(&s_camera_key_lock);
+    const bool set = s_camera_key[0] != '\0';
+    taskEXIT_CRITICAL(&s_camera_key_lock);
+    return set;
+}
+
+/* The request's X-Camera-Key matches (compared in constant time); no key set: never. */
+static bool camera_key_ok(httpd_req_t *req)
+{
+    char want[33];
+    taskENTER_CRITICAL(&s_camera_key_lock);
+    memcpy(want, s_camera_key, sizeof(want));
+    taskEXIT_CRITICAL(&s_camera_key_lock);
+    char got[40] = {0};
+    if (want[0] == '\0' || httpd_req_get_hdr_value_str(req, "X-Camera-Key", got, sizeof(got)) != ESP_OK ||
+        strlen(got) != 32) {
+        return false;
+    }
+    unsigned diff = 0;
+    for (int i = 0; i < 32; ++i) diff |= (unsigned)(got[i] ^ want[i]);
+    return diff == 0;
+}
+
+static esp_err_t camera_refused(httpd_req_t *req)
+{
+    ESP_LOGW(TAG, "camera: %s refused (no or wrong X-Camera-Key)", req->uri);
+    return ota_reply(req, "401 Unauthorized", "the camera needs its key");
+}
+
 /* GET /api/camera.jpg: a picture from the body camera, for the Pi (what is this? / scan). */
 static esp_err_t camera_get(httpd_req_t *req)
 {
+    if (!camera_key_ok(req)) return camera_refused(req);
     if (!s_cb.camera_take) return ota_reply(req, "404 Not Found", "no camera");
     const uint8_t *jpeg = NULL;
     size_t len = 0;
@@ -825,6 +875,7 @@ static esp_err_t camera_get(httpd_req_t *req)
 /* GET /api/camera/size?set=1920x1080: the photo resolution. */
 static esp_err_t camera_size_get(httpd_req_t *req)
 {
+    if (!camera_key_ok(req)) return camera_refused(req);
     if (!s_cb.camera_size) return ota_reply(req, "404 Not Found", "no camera");
     char query[32], val[16];
     int w = 0, h = 0;
@@ -851,7 +902,6 @@ static void live_task(void *arg)
     if (buf) {
         httpd_resp_set_type(req, "multipart/x-mixed-replace; boundary=frame");
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-        httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
         while (esp_timer_get_time() < until) {
             size_t len = 0;
             const int r = s_cb.live_frame(buf, LIVE_FRAME_MAX, &len, &seq, 1000);
@@ -877,6 +927,7 @@ static void live_task(void *arg)
 
 static esp_err_t live_get(httpd_req_t *req)
 {
+    if (!camera_key_ok(req)) return camera_refused(req);
     if (!s_cb.live_begin) return ota_reply(req, "404 Not Found", "no camera");
     const int code = s_cb.live_begin();
     if (code == 403) return ota_reply(req, "403 Forbidden", "privacy is on");
@@ -894,60 +945,200 @@ static esp_err_t live_get(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* ── the login (M1.4): shared/firmware/WebAuth/webauth_httpd ──── */
+
+static bool s_auth_ready;
+
+static bool site_is_https(httpd_req_t *req) { return s_server && req->handle == s_server; }
+static bool site_https_up(void) { return s_server != NULL; }
+
+static bool site_ap_mode(void)
+{
+    char ssid[NET_SSID_MAX];
+    return net_mgr_get_link_state(ssid, sizeof(ssid)) == NET_LINK_AP_UP;
+}
+
+/* Their own check: the camera key (the Pi), the OTA password (tools/body_ota.sh). */
+static bool site_open_route(const char *uri)
+{
+    return strncmp(uri, "/api/camera", 11) == 0 || strcmp(uri, "/api/ota") == 0;
+}
+
+static bool same_secret(const char *a, const char *b);
+
+/* tools/body_ota.sh and the like: the upload, the log and the status with the OTA password in the header
+ * (X-OTA-Password), over plain HTTP too, as the upload always worked. Wrong passwords count for the
+ * upload's lockout. */
+static bool site_maintenance(httpd_req_t *req)
+{
+    const char *want = s_cb.ota_password;
+    if (!want || !want[0]) return false;
+    if (strcmp(req->uri, "/api/ota") != 0 && strncmp(req->uri, "/api/log", 8) != 0 &&
+        strncmp(req->uri, "/api/status", 11) != 0) {
+        return false;
+    }
+    char given[65] = "";
+    return httpd_req_get_hdr_value_str(req, "X-OTA-Password", given, sizeof(given)) == ESP_OK &&
+           same_secret(given, want);
+}
+
+void web_server_auth_init(const char *ota_password)
+{
+    s_auth_ready = true;
+    const wa_site_t site = {
+        .self = "body", .login_html = login_html, .login_html_len = login_html_len,
+        .is_https = site_is_https, .https_up = site_https_up, .ap_mode = site_ap_mode,
+        .open_route = site_open_route, .maintenance = site_maintenance,
+    };
+    wa_init(&site, ota_password);
+}
+
+bool web_server_set_auth(uint32_t gen, const char *key_hex, const char *salt_hex, uint32_t rounds,
+                         const char *hash_hex)
+{
+    return wa_set_auth(gen, key_hex, salt_hex, rounds, hash_hex);
+}
+
+void web_server_set_peers(const char *panel, const char *head, const char *body) { wa_set_peers(panel, head, body); }
+bool web_server_auth_shared(void) { return wa_shared(); }
+
+static esp_err_t pair_forget_post(httpd_req_t *req)
+{
+    if (!s_cb.forget_pi) return ota_reply(req, "404 Not Found", "not available");
+    s_cb.forget_pi();
+    return ota_reply(req, "200 OK", "Forgot the Pi: the body asks to pair again (accept it on Companion Control).");
+}
+
 /* ── server ───────────────────────────────────────────────────── */
+
+static uint8_t *s_tls_cert, *s_tls_key;
+static size_t s_tls_cert_len, s_tls_key_len;
+
+static const httpd_uri_t s_routes[] = {
+    { .uri = "/",                .method = HTTP_GET,  .user_ctx = index_get },
+    { .uri = "/index.html",      .method = HTTP_GET,  .user_ctx = index_get },
+    { .uri = "/wifi-setup.html", .method = HTTP_GET,  .user_ctx = wifi_setup_get },
+    { .uri = "/style.css",       .method = HTTP_GET,  .user_ctx = style_get },
+    { .uri = "/app.js",          .method = HTTP_GET,  .user_ctx = app_js_get },
+    { .uri = "/login",           .method = HTTP_GET,  .user_ctx = NULL },  /* wa_guard answers these */
+    { .uri = "/login",           .method = HTTP_POST, .user_ctx = NULL },
+    { .uri = "/logout",          .method = HTTP_GET,  .user_ctx = NULL },
+    { .uri = "/sso/*",           .method = HTTP_GET,  .user_ctx = NULL },
+    { .uri = "/scanWifi",        .method = HTTP_GET,  .user_ctx = scan_wifi_get },
+    { .uri = "/wifiScanResults", .method = HTTP_GET,  .user_ctx = scan_results_get },
+    { .uri = "/saveWiFi",        .method = HTTP_POST, .user_ctx = save_wifi_post },
+    { .uri = "/api/status",      .method = HTTP_GET,  .user_ctx = status_get },
+    { .uri = "/api/settings",    .method = HTTP_GET,  .user_ctx = settings_get },
+    { .uri = "/api/settings",    .method = HTTP_PUT,  .user_ctx = settings_put },
+    { .uri = "/api/network",     .method = HTTP_GET,  .user_ctx = network_get },
+    { .uri = "/api/network/ip",  .method = HTTP_POST, .user_ctx = network_ip_post },
+    { .uri = "/api/network/mode",.method = HTTP_POST, .user_ctx = network_mode_post },
+    { .uri = "/api/network/order", .method = HTTP_POST, .user_ctx = network_order_post },
+    { .uri = "/api/network/forget", .method = HTTP_POST, .user_ctx = network_forget_post },
+    { .uri = "/api/pair/forget", .method = HTTP_POST, .user_ctx = pair_forget_post },
+    { .uri = "/api/time",        .method = HTTP_POST, .user_ctx = time_post },
+    { .uri = "/reboot",          .method = HTTP_POST, .user_ctx = reboot_post },
+    { .uri = "/api/ota",         .method = HTTP_POST, .user_ctx = ota_post },
+    { .uri = "/api/log",         .method = HTTP_GET,  .user_ctx = log_get },
+    { .uri = "/api/camera.jpg",  .method = HTTP_GET,  .user_ctx = camera_get },
+    { .uri = "/api/camera.mjpg", .method = HTTP_GET,  .user_ctx = live_get },
+    { .uri = "/api/camera/size", .method = HTTP_GET,  .user_ctx = camera_size_get },
+    /* MUST stay last — see catch_all_get(). */
+    { .uri = "/*",               .method = HTTP_GET,  .user_ctx = catch_all_get },
+};
+#define ROUTES (sizeof(s_routes) / sizeof(s_routes[0]))
+
+static esp_err_t register_routes(httpd_handle_t server)
+{
+    for (size_t i = 0; i < ROUTES; i++) {
+        httpd_uri_t r = s_routes[i];
+        r.handler = wa_guard;
+        esp_err_t err = httpd_register_uri_handler(server, &r);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t start_https(void)
+{
+    if (!s_tls_cert || !s_tls_key) return ESP_ERR_INVALID_STATE;
+    httpd_ssl_config_t cfg = HTTPD_SSL_CONFIG_DEFAULT();
+    cfg.httpd.max_open_sockets = 5;
+    cfg.httpd.max_uri_handlers = ROUTES + 2;
+    cfg.httpd.stack_size       = 8192;  /* TLS and PBKDF2 on top of the handlers; internal RAM is scarce */
+    cfg.httpd.lru_purge_enable = true;
+    cfg.httpd.uri_match_fn     = httpd_uri_match_wildcard;
+    cfg.servercert             = s_tls_cert;
+    cfg.servercert_len         = s_tls_cert_len;
+    cfg.prvtkey_pem            = s_tls_key;
+    cfg.prvtkey_len            = s_tls_key_len;
+    cfg.port_insecure          = 0;  /* plain HTTP is our own server (s_http) */
+    cfg.transport_mode         = HTTPD_SSL_TRANSPORT_SECURE;
+    esp_err_t err = httpd_ssl_start(&s_server, &cfg);
+    if (err != ESP_OK) {
+        s_server = NULL;
+        ESP_LOGE(TAG, "HTTPS did not start: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = register_routes(s_server);
+    if (err != ESP_OK) {
+        httpd_ssl_stop(s_server);
+        s_server = NULL;
+    }
+    return err;
+}
+
+esp_err_t web_server_set_tls(const uint8_t *cert, size_t cert_len, const uint8_t *key, size_t key_len)
+{
+    uint8_t *c = malloc(cert_len), *k = malloc(key_len);
+    if (!c || !k || !cert_len || !key_len) {
+        free(c);
+        free(k);
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(c, cert, cert_len);
+    memcpy(k, key, key_len);
+    const bool running = s_server != NULL;
+    if (running) {
+        httpd_ssl_stop(s_server);
+        s_server = NULL;
+    }
+    free(s_tls_cert);
+    free(s_tls_key);
+    s_tls_cert = c, s_tls_cert_len = cert_len;
+    s_tls_key = k, s_tls_key_len = key_len;
+    if (running) {
+        ESP_LOGI(TAG, "HTTPS restarts with the new certificate");
+        return start_https();
+    }
+    return ESP_OK;
+}
 
 esp_err_t web_server_start(const web_callbacks_t *callbacks)
 {
-    if (s_server) return ESP_OK;
+    if (s_http) return ESP_OK;
     if (callbacks) s_cb = *callbacks;
+    if (!s_auth_ready) web_server_auth_init(s_cb.ota_password);
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.max_open_sockets  = 7;
-    cfg.max_uri_handlers  = 30;   /* default 8 silently drops routes past #8 */
-    cfg.stack_size        = 8192;
+    cfg.max_open_sockets  = 4;
+    cfg.max_uri_handlers  = ROUTES + 2;  /* default 8 silently drops routes past #8 */
+    cfg.stack_size        = 6144;  /* mostly redirects (all of it only in the setup AP); internal RAM is scarce */
     cfg.lru_purge_enable  = true;
+    cfg.ctrl_port         = ESP_HTTPD_DEF_CTRL_PORT + 2;  /* the HTTPS server has its own */
     /* Wildcard matching for the "/*" catch-all; it also ignores query
      * strings, which the default matcher would 404. */
     cfg.uri_match_fn      = httpd_uri_match_wildcard;
 
-    ESP_RETURN_ON_ERROR(httpd_start(&s_server, &cfg), TAG, "httpd_start failed");
-
-    const httpd_uri_t uris[] = {
-        { .uri = "/",                .method = HTTP_GET,  .handler = index_get },
-        { .uri = "/index.html",      .method = HTTP_GET,  .handler = index_get },
-        { .uri = "/wifi-setup.html", .method = HTTP_GET,  .handler = wifi_setup_get },
-        { .uri = "/style.css",       .method = HTTP_GET,  .handler = style_get },
-        { .uri = "/app.js",          .method = HTTP_GET,  .handler = app_js_get },
-        { .uri = "/scanWifi",        .method = HTTP_GET,  .handler = scan_wifi_get },
-        { .uri = "/wifiScanResults", .method = HTTP_GET,  .handler = scan_results_get },
-        { .uri = "/saveWiFi",        .method = HTTP_POST, .handler = save_wifi_post },
-        { .uri = "/api/status",      .method = HTTP_GET,  .handler = status_get },
-        { .uri = "/api/settings",    .method = HTTP_GET,  .handler = settings_get },
-        { .uri = "/api/settings",    .method = HTTP_PUT,  .handler = settings_put },
-        { .uri = "/api/network",     .method = HTTP_GET,  .handler = network_get },
-        { .uri = "/api/network/ip",  .method = HTTP_POST, .handler = network_ip_post },
-        { .uri = "/api/network/mode",.method = HTTP_POST, .handler = network_mode_post },
-        { .uri = "/api/network/order", .method = HTTP_POST, .handler = network_order_post },
-        { .uri = "/api/network/forget", .method = HTTP_POST, .handler = network_forget_post },
-        { .uri = "/api/time",        .method = HTTP_POST, .handler = time_post },
-        { .uri = "/reboot",          .method = HTTP_POST, .handler = reboot_post },
-        { .uri = "/api/ota",         .method = HTTP_POST, .handler = ota_post },
-        { .uri = "/api/log",         .method = HTTP_GET,  .handler = log_get },
-        { .uri = "/api/camera.jpg",  .method = HTTP_GET,  .handler = camera_get },
-        { .uri = "/api/camera.mjpg", .method = HTTP_GET,  .handler = live_get },
-        { .uri = "/api/camera/size", .method = HTTP_GET,  .handler = camera_size_get },
-        /* MUST stay last — see catch_all_get(). */
-        { .uri = "/*",               .method = HTTP_GET,  .handler = catch_all_get },
-    };
-    for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
-        esp_err_t err = httpd_register_uri_handler(s_server, &uris[i]);
-        if (err != ESP_OK) {
-            httpd_stop(s_server);
-            s_server = NULL;
-            ESP_RETURN_ON_ERROR(err, TAG, "uri handler registration failed");
-        }
+    ESP_RETURN_ON_ERROR(httpd_start(&s_http, &cfg), TAG, "httpd_start failed");
+    esp_err_t err = register_routes(s_http);
+    if (err != ESP_OK) {
+        httpd_stop(s_http);
+        s_http = NULL;
+        ESP_RETURN_ON_ERROR(err, TAG, "uri handler registration failed");
     }
+    if (start_https() != ESP_OK) ESP_LOGW(TAG, "no HTTPS: the plain page serves everything");
 
-    ESP_LOGI(TAG, "web server up (%u routes)", (unsigned)(sizeof(uris) / sizeof(uris[0])));
+    ESP_LOGI(TAG, "web server up (%u routes, HTTPS %s)", (unsigned)ROUTES, s_server ? "on" : "off");
     return ESP_OK;
 }

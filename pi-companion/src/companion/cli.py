@@ -52,6 +52,8 @@ mute on|off         the body's speaker mute (saved on the body)
 camera what|scan [en|de]  the body camera: Claude says what it sees / reads a document (text on the
                     Workspace page, a summary spoken); camera snap: a picture into state/recordings/;
                     camera size WxH (the photo resolution, e.g. 1920x1080), camera countdown off|1..5
+pair [list]         robot CA fingerprint, devices waiting to pair (with their codes), paired devices;
+                    pair accept|reject|forget DEVICE_ID (as on the panel's Login & security card)
 privacy on          privacy on: it stops listening (only the red key on the body switches it off)
 listen              hear one sentence from the body's microphone (until you pause) and show the text;
                     listen mode tap|wake|always (how it starts listening), listen status,
@@ -539,6 +541,13 @@ def parse_command(line: str) -> Command | None:
                 "camera what|scan [en|de], camera snap, camera size WxH, camera countdown off|1..5"
             )
         return Command("camera", (what, lang))
+    if name == "pair":  # M1.4: pairing requests and paired devices (the panel's Login & security card)
+        what = raw_args[0].lower() if raw_args else "list"
+        if what == "list" and len(raw_args) <= 1:
+            return Command("pair", ("list", ""))
+        if what in ("accept", "reject", "forget") and len(raw_args) == 2:
+            return Command("pair", (what, raw_args[1]))
+        raise CommandError("pair [list] | pair accept|reject|forget DEVICE_ID")
     if name == "mute":
         if len(raw_args) != 1 or raw_args[0].lower() not in ("on", "off"):
             raise CommandError("mute on|off")
@@ -929,6 +938,8 @@ class CommandRunner:
                         return await self._listen_once()
             case "camera":
                 return await self._camera(str(cmd.args[0]), cmd.args[1])
+            case "pair":
+                return self._pair(str(cmd.args[0]), str(cmd.args[1]))
             case "mute":
                 await self._audio_hub().set_muted(bool(cmd.args[0]))
                 return "the body's speaker is muted" if cmd.args[0] else "the body's speaker is on"
@@ -1473,6 +1484,23 @@ class CommandRunner:
         path = self._recordings_dir / time.strftime("trace-%Y%m%d-%H%M%S.csv")
         path.write_text("raw_dbfs,clean_dbfs,ref_dbfs\n" + "".join(f"{a},{b},{c}\n" for a, b, c in levels))
         return f"{describe_trace(levels)} -> {path}"
+
+    def _pair(self, what: str, device_id: str) -> str:
+        security = getattr(self._server, "security", None)
+        if security is None:
+            return "no pairing: HTTPS is off (web.tls)"
+        if what == "list":
+            lines = [f"robot CA SHA-256 {security.ca.fingerprint}"]
+            lines += [f"waiting: {r.role} {r.device_id} ({r.name}, {r.address}) code {r.code}"
+                      for r in security.pairing.pending()]  # fmt: skip
+            lines += [f"paired: {p.role} {p.device_id} ({p.name})" for p in security.pairing.paired()]
+            return "\n".join(lines)
+        if what == "forget":
+            return f"forgot {device_id}" if security.pairing.forget(device_id) else "no such paired device"
+        ok = security.pairing.decide(device_id, what == "accept")
+        return (
+            f"{what}ed {device_id}" if ok else "no such request (it waits while the device stays connected)"
+        )
 
     async def _camera(self, what: str, lang: Any) -> str:
         if self.camera is None:

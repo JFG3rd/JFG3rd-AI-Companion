@@ -14,6 +14,11 @@ stackchan:
   request_timeout_s: 2.0    # wait this long for an `ack` to a command
   presence_stale_s: 3.0     # radar presence older than this is treated as unknown
   hello_timeout_s: 5.0      # close a new connection that sends no hello within this time
+  # M1.4: paired devices use the TLS port (listen_port + 1; the firmware assumes that) with their
+  # certificate from the robot CA. The plain port is for pairing and the simulators on this Pi;
+  # allow_plain: true lets devices with older firmware in too (no secrets for them), while updating.
+  tls_port: 8766
+  allow_plain: false
 
 logging:
   level: INFO
@@ -24,13 +29,17 @@ latency:
   file: logs/latency.jsonl
 
 # Control panel for trying and debugging the robot from a browser:
-# http://<pi>:8080/ (emotions, head, body, radar, live state). LAN only.
-# Leave password unset to get a random one in the log at every start, or set
-# COMPANION_WEB__PASSWORD in the environment. Never commit a real password here.
+# https://<pi>:8443/ (emotions, head, body, radar, live state). LAN only.
+# M1.4: one login for the panel and the head's and the body's pages. The password is set on the
+# panel (Settings, Login & security); this one (or COMPANION_WEB__PASSWORD) is only the first one and
+# the one after `companion --reset-web-password`; unset, one is made and logged. Never commit a real
+# password here. http://<pi>:8080/ redirects to HTTPS and offers the robot CA (/ca) to install.
 web:
   enabled: true
   listen_host: 0.0.0.0
   listen_port: 8080
+  tls: true
+  tls_port: 8443
   password: null
   state_interval_s: 0.5
 

@@ -2,10 +2,15 @@
 
 /* The body's device console: Wi-Fi setup portal, body settings, status.
  * Start after net_mgr_init(); works in both setup-AP and station mode.
- * Plain HTTP with no authentication, like SpectraLab-P4's: anything on the
- * LAN can reach it, so it never returns stored Wi-Fi passwords. The one
- * exception is the firmware upload, which needs the OTA password. */
+ *
+ * M1.4 (2026-12-05): HTTPS on 443 with the body's certificate from the robot CA (self-signed until
+ * paired); port 80 only redirects, except in the setup access point (the captive portal needs plain
+ * HTTP). Every page and API needs the login (shared/firmware/WebAuth: one login for the panel, the
+ * head's and the body's pages; /login, /sso/...), except: the camera routes (the camera key from the
+ * Pi), the firmware upload (the OTA password), the login page itself. It never returns stored Wi-Fi
+ * passwords. */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include "esp_err.h"
 #include "settings_mgr.h"
@@ -45,11 +50,31 @@ typedef struct {
     /* GET /api/camera/size?set=WxH: the photo resolution (one of /api/status camera_sizes; saved on
      * the body, applied when the camera next starts). 200, or 400 for a size it does not have. */
     int (*camera_size)(int w, int h);
+    /* POST /api/pair/forget: forget the Pi (its CA, this body's certificate) and pair again. May be NULL. */
+    void (*forget_pi)(void);
 } web_callbacks_t;
 
 enum { WEB_OTA_RECEIVING = 0, WEB_OTA_DONE = 1, WEB_OTA_FAILED = 2 };
 
 esp_err_t web_server_start(const web_callbacks_t *callbacks);
+
+/* The camera key (2026-12-05): every camera route (/api/camera.jpg, /api/camera.mjpg,
+ * /api/camera/size) needs the header X-Camera-Key with it, else 401. The Pi sends it (camera_key);
+ * the app saves it and sets it here. Empty (no key yet): the camera answers 401 to everyone. */
+void web_server_set_camera_key(const char *key);
+bool web_server_camera_locked(void);  /* a key is set */
+
+/* The HTTPS certificate and key (DER; copied). Before web_server_start(), or later: the HTTPS server
+ * then restarts with them (a renewed certificate). */
+esp_err_t web_server_set_tls(const uint8_t *cert, size_t cert_len, const uint8_t *key, size_t key_len);
+
+/* The login (M1.4). At start: the OTA password (the maintenance login) and a key of this run. Then
+ * the Pi's settings (auth_config, hex as sent) and the three page addresses ("" when unknown). */
+void web_server_auth_init(const char *ota_password);
+bool web_server_set_auth(uint32_t gen, const char *key_hex, const char *salt_hex, uint32_t rounds,
+                         const char *hash_hex);
+void web_server_set_peers(const char *panel, const char *head, const char *body);
+bool web_server_auth_shared(void);  /* the Pi's settings are in use */
 
 #ifdef __cplusplus
 }

@@ -12,7 +12,7 @@ static const char* TAG = "card";
 namespace {
 constexpr int kTimeoutMs       = 8000;
 constexpr int32_t kMaxSide     = 1024;
-constexpr uint32_t kStackBytes = 6144;
+constexpr uint32_t kStackBytes = 8192;  // HTTPS (M1.4)
 
 uint32_t nowMs()
 {
@@ -57,6 +57,12 @@ CardFetcher::Result CardFetcher::take(uint32_t id, uint8_t** pixels, int32_t* w,
     return r;
 }
 
+void CardFetcher::setCredentials(const PiCreds& creds)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    *_creds = creds;
+}
+
 void CardFetcher::task(void* arg)
 {
     auto* self = static_cast<CardFetcher*>(arg);
@@ -74,12 +80,24 @@ void CardFetcher::run(const Job& job)
     bool ok           = false;
     const size_t need = static_cast<size_t>(job.w) * static_cast<size_t>(job.h) * 2;
     if (job.w > 0 && job.h > 0 && job.w <= kMaxSide && job.h <= kMaxSide && job.host[0]) {
+        static PiCreds& creds = *newPiCreds();  // this task only
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            creds = *_creds;
+        }
+        const bool tls = creds.usable();
         char url[160];
-        std::snprintf(url, sizeof(url), "http://%s:%u%s?w=%ld&h=%ld", job.host, job.port, job.path,
-                      static_cast<long>(job.w), static_cast<long>(job.h));
+        std::snprintf(url, sizeof(url), "%s://%s:%u%s?w=%ld&h=%ld", tls ? "https" : "http", job.host,
+                      static_cast<unsigned>(tls ? job.port + 1 : job.port), job.path, static_cast<long>(job.w),
+                      static_cast<long>(job.h));
         esp_http_client_config_t cfg = {};
         cfg.url                      = url;
         cfg.timeout_ms               = kTimeoutMs;
+        if (tls) {
+            cfg.cert_pem    = reinterpret_cast<const char*>(creds.ca);
+            cfg.cert_len    = creds.ca_len;
+            cfg.common_name = kPiCertName;
+        }
         esp_http_client_handle_t c   = esp_http_client_init(&cfg);
         const uint32_t started       = nowMs();
         if (c && esp_http_client_open(c, 0) == ESP_OK) {

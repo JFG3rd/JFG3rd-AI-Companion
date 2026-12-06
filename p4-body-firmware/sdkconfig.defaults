@@ -38,7 +38,7 @@ CONFIG_I2C_SKIP_LEGACY_CONFLICT_CHECK=y
 
 # Device console (web_server): captive-portal probes send long headers.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
-CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_MAX_SOCKETS=20
 # Streamed speech (/audio): with 6 the queue overflowed on a burst from the Pi
 # and TCP stalled 0.2-0.7 s on retransmits.
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=32

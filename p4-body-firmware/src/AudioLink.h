@@ -20,6 +20,7 @@
 #include "AudioFrame.h"
 #include "BargeDetector.h"
 #include "JitterBuffer.h"
+#include "DeviceTrust.h"
 #include "esp_websocket_client.h"
 #include "speex/speex_echo.h"
 #include "speex/speex_preprocess.h"
@@ -48,6 +49,8 @@ public:
     bool begin(const char* device_id, uint8_t volume);
     // Where the Pi is (same host and port as the control link). A change reconnects.
     void setTarget(const char* host, uint16_t port);
+    // M1.4: TLS to port + 1 with these (the Pi refuses /audio over its plain port from elsewhere).
+    void setCredentials(const PiCreds& creds);
     void setNetworkUp(bool up) { _net_up.store(up); }
     // While on, the mic is never sent, whatever the Pi asks.
     void setPrivacy(bool on) { _privacy.store(on); }
@@ -108,6 +111,8 @@ private:
 
     char _device_id[24] = "";
     char _host[64]      = "";
+    PiCreds* _creds      = newPiCreds();  // PSRAM; guarded by _lock
+    PiCreds* _conn_creds = newPiCreds();  // the current client's (it keeps pointers into it)
     uint16_t _port      = 0;
     bool _target_changed = false;
     SemaphoreHandle_t _lock = nullptr;      // the jitter buffer and the target

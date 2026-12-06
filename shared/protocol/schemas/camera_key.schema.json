@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:camera_key",
+  "title": "camera_key (Pi -> body, acked)",
+  "description": "The key the body's camera routes require (HTTP header X-Camera-Key on /api/camera.jpg, /api/camera.mjpg, /api/camera/size). The Pi keeps it (state/secrets.json) and sends it on every body session; the body saves it. Without a key the camera answers 401. Never logged, never shown.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "key"
+  ],
+  "properties": {
+    "type": {
+      "const": "camera_key"
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    }
+  }
+}

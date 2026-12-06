@@ -6,6 +6,8 @@ extern const char index_html[];
 extern const size_t index_html_len;
 extern const char wifi_setup_html[];
 extern const size_t wifi_setup_html_len;
+extern const char login_html[];
+extern const size_t login_html_len;
 extern const char style_css[];
 extern const size_t style_css_len;
 extern const char app_js[];

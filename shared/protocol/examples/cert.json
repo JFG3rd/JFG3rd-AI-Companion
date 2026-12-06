@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "type": "cert",
+  "seq": 4,
+  "t_ms": 1300,
+  "request_id": "pi-3",
+  "kind": "device",
+  "der": "MIIBxzCCAW2gAwIBAgIUQ2VydGlmaWNhdGUgZXhhbXBsZTAKBggqhkjOPQQDAjA="
+}

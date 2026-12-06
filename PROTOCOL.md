@@ -102,6 +102,9 @@ Sent by every device. `role` is optional (`head` or `body`); the StackChan firmw
  "proto_min":1,"proto_max":1,"caps":["radar_ld2450","head_scs0009","status_view","ota"]}
 ```
 
+M1.4: `name` (the device's network name; its certificate is for `<name>.local`) and `csr` (a certificate signing
+request, base64 DER, EC P-256) for pairing; see "Pairing and the TLS link".
+
 ### `presence`
 Summarized radar state:
 - **~5 Hz** while at least one target is present, **~1 Hz** when empty (`PRESENCE_TELEMETRY_*_RATE_HZ`).
@@ -191,6 +194,9 @@ Sent to every device. Echoes the accepted `role`.
 ```json
 {"v":1,"type":"hello_ack","seq":1,"t_ms":12,"accepted":true,"proto":1,"role":"head","server":"pi-companion","server_version":"0.1.0"}
 ```
+
+Not accepted: `error` is `protocol_mismatch`, `unknown_role`, or (M1.4) `pairing` (with `ca`, the robot CA as base64
+DER; the connection stays open until Accept or Reject on the panel), `pairing_refused`, `not_paired`, `use_tls`.
 
 ### `look`: gaze / attention target
 A **direction of attention**, normalized. It is **not** a servo angle.
@@ -508,6 +514,58 @@ seconds (so a body that just connected catches up). Not acked.
 {"v":1,"type":"listen_state","seq":60,"t_ms":71000,"state":"waiting","mode":"wake","phrase":"hey jarvis"}
 ```
 
+### `camera_key`
+Pi → body (acked): the key the body's camera routes require (the HTTP header `X-Camera-Key`, see "The body camera
+over HTTP"). 32 lowercase hex digits. The Pi makes it once (`state/secrets.json`, mode 600) and sends it on every
+body session; the body saves it (NVS) and reports only `camera_locked` in `/api/status`. Neither side logs it.
+
+```json
+{"v":1,"type":"camera_key","seq":3,"t_ms":1200,"request_id":"pi-2","key":"0123456789abcdef0123456789abcdef"}
+```
+
+### Pairing and the TLS link (M1.4)
+
+Paired devices connect to `wss://<pi>:<port + 1><path>` (the TLS port, 8766) with their own certificate from the
+robot CA as the client certificate, and check the Pi's certificate against the CA they pinned (name
+`pi-companion.local`). Only these sessions are trusted: `camera_key` and `auth_config` go nowhere else, and the
+devices refuse them (`not_tls`) on a plain link. The plain port (8765) takes pairing from anywhere, sessions only
+from the Pi itself (the simulators) or, with `stackchan.allow_plain`, from older firmware; `/card/` and `/audio`
+then need the TLS port too.
+
+1. An unpaired device connects to the plain port; its `hello` carries `name` and `csr`.
+2. The Pi answers `hello_ack {accepted:false, error:"pairing", ca}` and shows the request on the panel. Both sides
+   show the code: the first 4 bytes of SHA-256(`"jfg-pair"` + the device's public key (SubjectPublicKeyInfo DER)
+   + the CA's DER), big-endian, mod 1 000 000, as `ddd ddd`.
+3. After *Accept* the Pi sends `cert` and closes the connection. The device checks that the certificate fits its
+   key and that CA, saves both, and reconnects over TLS.
+
+### `cert`
+Pi → device: the device's certificate (base64 DER; ~700 characters). After pairing (not acked: the Pi closes the
+connection), or on a trusted session when the device's address is not in it or it ends within 30 days (acked).
+
+```json
+{"v":1,"type":"cert","seq":4,"t_ms":1300,"request_id":"pi-3","kind":"device","der":"MIIBxzCCAW2gAwIBAgIU…"}
+```
+
+### `auth_config`
+Pi → paired device (acked, trusted sessions only, never logged): the one login of the three web pages. `gen` and
+`key` (hex) sign the tokens; `salt`, `rounds` and `hash` are the PBKDF2-SHA256 hash of the password; `peers` are the
+three pages' addresses (the links between them, and the only places a login ticket may go); `now` is the Pi's clock
+for a device without one. Sent on every session, after a password change and after *Log out everywhere*.
+
+```json
+{"v":1,"type":"auth_config","seq":5,"t_ms":1400,"request_id":"pi-4","gen":1,"key":"0001…1e1f",
+ "salt":"0001…0e0f","rounds":10000,"hash":"e515…e8bf",
+ "peers":{"panel":"https://<pi>:8443","head":"https://<head>","body":"https://<body>"},"now":1800000000}
+```
+
+Tokens (the same on the Pi, `web/auth.py`, and the devices, `shared/firmware/WebAuth`): session cookie
+`jfg_session=s1.<gen>.<expiry>.<nonce>.<mac>`, ticket `t1.<gen>.<expiry>.<nonce>.<host>.<mac>`; `mac` = the first 16
+bytes (hex) of HMAC-SHA256(`key`, everything before the last dot). A ticket is valid for 60 s, once, and only at the
+`host` it names (the browser's `Host` header). Web routes: `/login` (GET the page, POST `{"password"}` on the devices;
+the panel takes it over its `/auth` WebSocket), `/logout`, `/sso/ping`, `/sso/peers`, `/sso/accept?t=&next=`,
+`/sso/go?to=<role>&next=`, `/sso/check?back=<role>&tried=&next=`.
+
 ### `top_touch`
 Pi → head: the sensitivity of the touch sensor on top of the head (the tap that starts listening).
 `sensitivity` 1..16, 16 the most sensitive (1–8 the sensor's low range, 9–16 its high range, each at levels 0–7).
@@ -545,6 +603,11 @@ Sent at ~1 Hz and right after `hello_ack`.
 ### `touch`
 A touch on the body display, rate-limited to 5 per second. `gesture`: `tap`, `long_press`, `swipe_left`,
 `swipe_right`. `region`: `heart`, `torso`, `arm_left`, `arm_right`, `card`, `none`. `x`/`y` in display pixels.
+
+The head sends `touch` too: a poke on its screen is `{"gesture":"tap","region":"face"}` (x/y in its
+screen's pixels). A poke on either screen while the robot is sleepy (the `sleepy` emotion, or the head's
+`idle` is `drowsy`/`asleep`) wakes it: the device poked looks surprised at once by itself, and the Pi sends
+both `emotion` `surprised`, then `neutral` about 2 s later.
 
 ```json
 {"v":1,"type":"touch","seq":13,"t_ms":15800,"gesture":"tap","region":"heart","x":512,"y":330}
@@ -585,13 +648,16 @@ radar calibration with the line 100 cm away (`radar_cal_start` alone = the Pi's 
 `small_talk_off`; and (since 2026-12-04) `camera_what` / `camera_scan`, the body camera's buttons. Everything else
 in the menu (volume, mute, privacy, brightness, Close) stays on the body.
 
-**The body camera over HTTP** (not this link): `GET http://<body>/api/camera.jpg` takes a picture (~1 s) and
+**The body camera over HTTP** (not this link). **Every camera route needs the header `X-Camera-Key`** (the key from
+`camera_key`, since 2026-12-05); without it, or before the Pi has sent one, the answer is 401. Since M1.4 over HTTPS
+(`https://<body>/`, the robot CA) for a paired body; the camera routes take the key, not the login. `GET https://<body>/api/camera.jpg` takes a picture (~1 s) and
 returns it as a 1280×720 JPEG; `?aim=N` (0–5) shows the viewfinder on the body for N seconds first (a tap there
 takes it at once). 403 while privacy is on, 503 without a camera or while it is busy. `GET /api/camera.mjpg` is the
-live view: `multipart/x-mixed-replace` JPEGs (640×360, ~8 a second), at most two viewers, 5 minutes, ending with
-privacy. `GET /api/camera/size?set=1920x1080` sets the photo resolution (one of `camera_sizes`; saved on the body, applied when
+live view: `multipart/x-mixed-replace` JPEGs (640×360, ~8 a second; chunked, each part with its `Content-Length`), at
+most two clients, 5 minutes, ending with privacy. Only the Pi uses it: it relays one stream to every viewer of the
+panel's live view over the panel's WebSocket (`camera_live` on/off, the JPEGs as binary messages; `camera_live.py`). `GET /api/camera/size?set=1920x1080` sets the photo resolution (one of `camera_sizes`; saved on the body, applied when
 the camera next starts). The body's `/api/status` says `camera` (the sensor, or `none`), `captures`, `camera_mode`
-(`idle`/`aim`/`photo`/`live`), `live_clients`, `camera_sizes` and `camera_size`. The Pi fetches a picture only on an explicit
+(`idle`/`aim`/`photo`/`live`), `live_clients`, `camera_sizes`, `camera_size` and `camera_locked` (a key is set). The Pi fetches a picture only on an explicit
 request (voice, a button).
 
 ```json

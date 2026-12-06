@@ -353,7 +353,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.5.4
+    version: 5.5.6
   lvgl/lvgl:
     component_hash: 7d82410747bbfb319531449749e940f440f8414f041f9eaba13f0d1dd7f58cdd
     dependencies:
@@ -399,4 +399,4 @@ direct_dependencies:
 - espressif/mdns
 manifest_hash: 96f87827e9fea63b50b21d5f89ab68e6fbd85586da81a4e1b79ffa6815e5f866
 target: esp32p4
-version: 2.0.0
+version: 3.0.0

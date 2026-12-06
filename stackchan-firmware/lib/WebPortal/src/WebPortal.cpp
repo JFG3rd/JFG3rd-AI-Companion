@@ -1,14 +1,30 @@
 #include "WebPortal.h"
 
-#include <WebServer.h>
 #include <WiFi.h>
+
+#include <cstring>
+
+#include "esp_http_server.h"
+#include "esp_https_server.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "webauth_httpd.h"
 
 #include "WebPortalAssets.h"
 #include "WebPortalPage.h"
 
 namespace {
 
-WebServer server(80);
+const char* TAG = "portal";
+
+httpd_handle_t s_https = nullptr;  // the pages (443)
+httpd_handle_t s_http  = nullptr;  // port 80: redirects to HTTPS (everything, if HTTPS is down)
+uint8_t* s_cert        = nullptr;
+uint8_t* s_key         = nullptr;
+size_t s_cert_len = 0, s_key_len = 0;
+
 PortalCallbacks callbacks;
 BridgeStatus current_status;
 const char* current_device   = "stackchan";
@@ -18,23 +34,40 @@ WifiStore* networks          = nullptr;
 WebSocketBridge* bridge      = nullptr;
 uint32_t restart_at          = 0;  // millis(); 0 = none (a Wi-Fi change restarts to apply)
 
+// A request handed from the server's task to the main loop, and its answer.
+struct Job {
+    void (*fn)(Job&) = nullptr;
+    String body;
+    int status       = 200;
+    const char* type = "text/plain";
+    String text;
+    bool done      = false;  // guarded by s_jobs_lock
+    bool abandoned = false;  // the server's task gave up waiting: the main loop frees it
+    SemaphoreHandle_t ready = nullptr;
+
+    void reply(int code, const char* content_type, const String& out)
+    {
+        status = code;
+        type   = content_type;
+        text   = out;
+    }
+};
+QueueHandle_t s_jobs = nullptr;
+portMUX_TYPE s_jobs_lock = portMUX_INITIALIZER_UNLOCKED;
+
+void freeJob(Job* job)
+{
+    vSemaphoreDelete(job->ready);
+    delete job;
+}
+
 void restartSoon()
 {
     restart_at = millis() + 1200;  // let the reply reach the browser first
     if (restart_at == 0) restart_at = 1;
 }
 
-void sendPage()
-{
-    server.send_P(200, "text/html; charset=utf-8", kHeadPage);
-}
-
-void sendStyle()
-{
-    server.send_P(200, "text/css; charset=utf-8", kStyleCss);
-}
-
-void sendStatus()
+void sendStatus(Job& job)
 {
     JsonDocument doc;
     doc["device"]    = current_device;
@@ -46,44 +79,36 @@ void sendStatus()
     if (callbacks.status) callbacks.status(doc);
     String out;
     serializeJson(doc, out);
-    server.send(200, "application/json", out);
+    job.reply(200, "application/json", out);
 }
 
 // Parse a small JSON POST body, or answer 400 and return false.
-bool readBody(JsonDocument& doc)
+bool readBody(Job& job, JsonDocument& doc)
 {
-    const String& body = server.arg("plain");
+    const String& body = job.body;
     if (body.length() == 0 || body.length() > kMaxBody) {
-        server.send(400, "text/plain", "Expected a small JSON body");
+        job.reply(400, "text/plain", "Expected a small JSON body");
         return false;
     }
     if (deserializeJson(doc, body) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
-        server.send(400, "text/plain", "Invalid JSON");
+        job.reply(400, "text/plain", "Invalid JSON");
         return false;
     }
     return true;
 }
 
-void postTrack()
+void postTrack(Job& job)
 {
     JsonDocument doc;
-    if (!readBody(doc)) return;
+    if (!readBody(job, doc)) return;
     const char* err = callbacks.track ? callbacks.track(doc.as<JsonObjectConst>()) : "not available";
-    if (err) server.send(400, "text/plain", err);
-    else server.send(200, "text/plain", "Saved.");
+    if (err) job.reply(400, "text/plain", err);
+    else job.reply(200, "text/plain", "Saved.");
 }
 
 // ---- the Wi-Fi page: the same routes and JSON as the body display's console ----
 
-void sendWifiPage()
-{
-    server.send_P(200, "text/html; charset=utf-8", kWifiSetupHtml);
-}
 
-void sendAppJs()
-{
-    server.send_P(200, "application/javascript; charset=utf-8", kAppJs);
-}
 
 void addIp(JsonObject o, const char* key, uint32_t ip)
 {
@@ -92,7 +117,7 @@ void addIp(JsonObject o, const char* key, uint32_t ip)
     o[key] = text;
 }
 
-void sendNetwork()
+void sendNetwork(Job& job)
 {
     JsonDocument doc;
     doc["device"]    = "head";
@@ -119,16 +144,16 @@ void sendNetwork()
     }
     String out;
     serializeJson(doc, out);
-    server.send(200, "application/json", out);
+    job.reply(200, "application/json", out);
 }
 
-void getScanWifi()
+void getScanWifi(Job& job)
 {
     if (bridge) bridge->requestScan();
-    server.send(200, "text/plain", "OK");
+    job.reply(200, "text/plain", "OK");
 }
 
-void getScanResults()
+void getScanResults(Job& job)
 {
     static ScanResult found[kScanMax];
     bool scanning = false;
@@ -149,55 +174,55 @@ void getScanResults()
     doc["inProgress"] = scanning;
     String out;
     serializeJson(doc, out);
-    server.send(200, "application/json", out);
+    job.reply(200, "application/json", out);
 }
 
-void postSaveWifi()
+void postSaveWifi(Job& job)
 {
     JsonDocument doc;
-    if (!readBody(doc)) return;
+    if (!readBody(job, doc)) return;
     const char* ssid = doc["ssid"] | "";
     const char* pass = doc["password"] | "";
     if (!networks || !networks->add(ssid, pass)) {
-        server.send(400, "text/plain", "Network name 1..32 and password up to 63 characters, please.");
+        job.reply(400, "text/plain", "Network name 1..32 and password up to 63 characters, please.");
         return;
     }
-    server.send(200, "text/plain", String("Saved ") + ssid + " as the preferred network.");
+    job.reply(200, "text/plain", String("Saved ") + ssid + " as the preferred network.");
     restartSoon();
 }
 
-void postOrder()
+void postOrder(Job& job)
 {
     JsonDocument doc;
-    if (!readBody(doc)) return;
+    if (!readBody(job, doc)) return;
     const char* ssid = doc["ssid"] | "";
     const int index  = doc["index"] | -1;
     if (index < 0) {
-        server.send(400, "text/plain", "Expected {\"ssid\", \"index\"}");
+        job.reply(400, "text/plain", "Expected {\"ssid\", \"index\"}");
         return;
     }
     if (!networks || !networks->move(ssid, static_cast<size_t>(index))) {
-        server.send(404, "text/plain", "Not a saved network");
+        job.reply(404, "text/plain", "Not a saved network");
         return;
     }
-    server.send(200, "text/plain", "Order saved. It applies the next time the head joins a network.");
+    job.reply(200, "text/plain", "Order saved. It applies the next time the head joins a network.");
 }
 
-void postForget()
+void postForget(Job& job)
 {
     JsonDocument doc;
-    if (!readBody(doc)) return;
+    if (!readBody(job, doc)) return;
     if (!networks || !networks->forget(doc["ssid"] | "")) {
-        server.send(404, "text/plain", "Not a saved network");
+        job.reply(404, "text/plain", "Not a saved network");
         return;
     }
-    server.send(200, "text/plain", "Network forgotten.");
+    job.reply(200, "text/plain", "Network forgotten.");
 }
 
-void postIp()
+void postIp(Job& job)
 {
     JsonDocument doc;
-    if (!readBody(doc)) return;
+    if (!readBody(job, doc)) return;
     const char* ssid = doc["ssid"] | "";
     wifi::IpConfig ip;
     ip.use_static = doc["static"] | false;
@@ -205,40 +230,226 @@ void postIp()
         const char* dns = doc["dns"] | "";
         if (!wifi::parseIp(doc["ip"] | "", ip.ip) || !wifi::parseIp(doc["netmask"] | "", ip.netmask) ||
             !wifi::parseIp(doc["gateway"] | "", ip.gateway) || (dns[0] && !wifi::parseIp(dns, ip.dns))) {
-            server.send(400, "text/plain", "Address, mask and gateway must be a.b.c.d (DNS may be empty).");
+            job.reply(400, "text/plain", "Address, mask and gateway must be a.b.c.d (DNS may be empty).");
             return;
         }
     }
     if (!networks || !networks->setIp(ssid, ip)) {
-        server.send(404, "text/plain", "Not a saved network");
+        job.reply(404, "text/plain", "Not a saved network");
         return;
     }
-    server.send(200, "text/plain",
+    job.reply(200, "text/plain",
                 ip.use_static ? "Fixed address saved. The head restarts now; reach it at the new address."
                               : "DHCP saved. The head restarts now.");
     restartSoon();
 }
 
-void postReboot()
+void postReboot(Job& job)
 {
-    server.send(200, "text/plain", "Restarting.");
+    job.reply(200, "text/plain", "Restarting.");
     restartSoon();
 }
 
-void postHead()
+void postHead(Job& job)
 {
     JsonDocument doc;
-    if (!readBody(doc)) return;
+    if (!readBody(job, doc)) return;
     const char* action = doc["action"] | "";
     const char* err    = callbacks.head ? callbacks.head(action) : "not available";
-    if (err) server.send(400, "text/plain", err);
-    else server.send(200, "text/plain", "OK.");
+    if (err) job.reply(400, "text/plain", err);
+    else job.reply(200, "text/plain", "OK.");
+}
+
+
+void postForgetPi(Job& job)
+{
+    if (!callbacks.forget_pi) {
+        job.reply(404, "text/plain", "not available");
+        return;
+    }
+    callbacks.forget_pi();
+    job.reply(200, "text/plain", "Forgot the Pi: the head asks to pair again (accept it on Companion Control).");
+}
+
+const char* statusLine(int code)
+{
+    switch (code) {
+        case 200: return "200 OK";
+        case 400: return "400 Bad Request";
+        case 404: return "404 Not Found";
+        default: return "500 Internal Server Error";
+    }
+}
+
+// The server's task: hand the request to the main loop and wait for its answer.
+esp_err_t queued(httpd_req_t* req, void (*fn)(Job&))
+{
+    Job* job   = new Job;
+    job->fn    = fn;
+    job->ready = xSemaphoreCreateBinary();
+    if (req->content_len > 0) {
+        if (req->content_len > kMaxBody) {
+            freeJob(job);
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected a small JSON body");
+        }
+        char* buf = static_cast<char*>(malloc(kMaxBody + 1));  // not on the server task's small stack
+        if (!buf) {
+            freeJob(job);
+            return httpd_resp_send_500(req);
+        }
+        size_t got = 0;
+        while (got < req->content_len) {
+            const int n = httpd_req_recv(req, buf + got, req->content_len - got);
+            if (n <= 0) {
+                free(buf);
+                freeJob(job);
+                return ESP_FAIL;
+            }
+            got += static_cast<size_t>(n);
+        }
+        buf[got]  = '\0';
+        job->body = buf;
+        free(buf);
+    }
+    if (!job->ready || xQueueSend(s_jobs, &job, 0) != pdTRUE) {
+        if (job->ready) freeJob(job);
+        else delete job;
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "busy");
+    }
+    const bool answered = xSemaphoreTake(job->ready, pdMS_TO_TICKS(5000)) == pdTRUE;
+    bool done = answered;
+    if (!answered) {
+        taskENTER_CRITICAL(&s_jobs_lock);
+        done = job->done;
+        if (!done) job->abandoned = true;  // the main loop frees it when it gets to it
+        taskEXIT_CRITICAL(&s_jobs_lock);
+        if (done) xSemaphoreTake(job->ready, portMAX_DELAY);  // answered just now: its give is on the way
+    }
+    if (!done) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        return httpd_resp_sendstr(req, "the head is busy");
+    }
+    httpd_resp_set_status(req, statusLine(job->status));
+    httpd_resp_set_type(req, job->type);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const esp_err_t r = httpd_resp_send(req, job->text.c_str(), static_cast<ssize_t>(job->text.length()));
+    freeJob(job);
+    return r;
+}
+
+esp_err_t sendStatic(httpd_req_t* req, const char* type, const char* data)
+{
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store, must-revalidate");
+    return httpd_resp_send(req, data, static_cast<ssize_t>(std::strlen(data)));
+}
+
+esp_err_t hPage(httpd_req_t* r) { return sendStatic(r, "text/html; charset=utf-8", kHeadPage); }
+esp_err_t hStyle(httpd_req_t* r) { return sendStatic(r, "text/css; charset=utf-8", kStyleCss); }
+esp_err_t hWifiPage(httpd_req_t* r) { return sendStatic(r, "text/html; charset=utf-8", kWifiSetupHtml); }
+esp_err_t hAppJs(httpd_req_t* r) { return sendStatic(r, "application/javascript; charset=utf-8", kAppJs); }
+esp_err_t hStatus(httpd_req_t* r) { return queued(r, sendStatus); }
+esp_err_t hTrack(httpd_req_t* r) { return queued(r, postTrack); }
+esp_err_t hHead(httpd_req_t* r) { return queued(r, postHead); }
+esp_err_t hNetwork(httpd_req_t* r) { return queued(r, sendNetwork); }
+esp_err_t hScan(httpd_req_t* r) { return queued(r, getScanWifi); }
+esp_err_t hScanResults(httpd_req_t* r) { return queued(r, getScanResults); }
+esp_err_t hSaveWifi(httpd_req_t* r) { return queued(r, postSaveWifi); }
+esp_err_t hOrder(httpd_req_t* r) { return queued(r, postOrder); }
+esp_err_t hForget(httpd_req_t* r) { return queued(r, postForget); }
+esp_err_t hIp(httpd_req_t* r) { return queued(r, postIp); }
+esp_err_t hReboot(httpd_req_t* r) { return queued(r, postReboot); }
+esp_err_t hForgetPi(httpd_req_t* r) { return queued(r, postForgetPi); }
+
+const httpd_uri_t kRoutes[] = {
+    {"/", HTTP_GET, nullptr, reinterpret_cast<void*>(hPage)},
+    {"/index.html", HTTP_GET, nullptr, reinterpret_cast<void*>(hPage)},
+    {"/style.css", HTTP_GET, nullptr, reinterpret_cast<void*>(hStyle)},
+    {"/wifi-setup.html", HTTP_GET, nullptr, reinterpret_cast<void*>(hWifiPage)},
+    {"/app.js", HTTP_GET, nullptr, reinterpret_cast<void*>(hAppJs)},
+    {"/login", HTTP_GET, nullptr, nullptr},  // wa_guard answers these
+    {"/login", HTTP_POST, nullptr, nullptr},
+    {"/logout", HTTP_GET, nullptr, nullptr},
+    {"/sso/*", HTTP_GET, nullptr, nullptr},
+    {"/api/status", HTTP_GET, nullptr, reinterpret_cast<void*>(hStatus)},
+    {"/api/track", HTTP_POST, nullptr, reinterpret_cast<void*>(hTrack)},
+    {"/api/head", HTTP_POST, nullptr, reinterpret_cast<void*>(hHead)},
+    {"/api/network", HTTP_GET, nullptr, reinterpret_cast<void*>(hNetwork)},
+    {"/scanWifi", HTTP_GET, nullptr, reinterpret_cast<void*>(hScan)},
+    {"/wifiScanResults", HTTP_GET, nullptr, reinterpret_cast<void*>(hScanResults)},
+    {"/saveWiFi", HTTP_POST, nullptr, reinterpret_cast<void*>(hSaveWifi)},
+    {"/api/network/order", HTTP_POST, nullptr, reinterpret_cast<void*>(hOrder)},
+    {"/api/network/forget", HTTP_POST, nullptr, reinterpret_cast<void*>(hForget)},
+    {"/api/network/ip", HTTP_POST, nullptr, reinterpret_cast<void*>(hIp)},
+    {"/api/pair/forget", HTTP_POST, nullptr, reinterpret_cast<void*>(hForgetPi)},
+    {"/reboot", HTTP_POST, nullptr, reinterpret_cast<void*>(hReboot)},
+};
+constexpr size_t kRouteCount = sizeof(kRoutes) / sizeof(kRoutes[0]);
+
+esp_err_t registerRoutes(httpd_handle_t server)
+{
+    for (size_t i = 0; i < kRouteCount; ++i) {
+        httpd_uri_t r = kRoutes[i];
+        r.handler     = wa_guard;
+        const esp_err_t err = httpd_register_uri_handler(server, &r);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
+}
+
+bool siteIsHttps(httpd_req_t* req) { return s_https && req->handle == s_https; }
+
+const char* s_ota_password = "";
+
+// A script with the head's OTA password (header X-OTA-Password) may read /api/status without the
+// login and over plain HTTP: diagnosing a head whose HTTPS does not work.
+bool siteMaintenance(httpd_req_t* req)
+{
+    if (!s_ota_password[0] || std::strncmp(req->uri, "/api/status", 11) != 0) return false;
+    char given[65] = "";
+    if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", given, sizeof(given)) != ESP_OK) return false;
+    const size_t a = std::strlen(given), b = std::strlen(s_ota_password);
+    unsigned diff  = static_cast<unsigned>(a ^ b);
+    for (size_t i = 0; i < a && i < b; ++i) diff |= static_cast<unsigned>(given[i] ^ s_ota_password[i]);
+    return diff == 0;
+}
+bool siteHttpsUp() { return s_https != nullptr; }
+
+esp_err_t startHttps()
+{
+    if (!s_cert || !s_key) return ESP_ERR_INVALID_STATE;
+    httpd_ssl_config_t cfg       = HTTPD_SSL_CONFIG_DEFAULT();
+    cfg.httpd.max_open_sockets   = 3;
+    cfg.httpd.max_uri_handlers   = kRouteCount + 2;
+    cfg.httpd.stack_size         = 8192;  // TLS, PBKDF2 for a login; internal RAM is scarce
+    cfg.httpd.lru_purge_enable   = true;
+    cfg.httpd.uri_match_fn       = httpd_uri_match_wildcard;
+    cfg.httpd.core_id            = 0;  // the network core: the face keeps core 1
+    cfg.servercert               = s_cert;
+    cfg.servercert_len           = s_cert_len;
+    cfg.prvtkey_pem              = s_key;
+    cfg.prvtkey_len              = s_key_len;
+    cfg.port_insecure            = 0;
+    cfg.transport_mode           = HTTPD_SSL_TRANSPORT_SECURE;
+    esp_err_t err = httpd_ssl_start(&s_https, &cfg);
+    if (err != ESP_OK) {
+        s_https = nullptr;
+        ESP_LOGE(TAG, "HTTPS did not start: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = registerRoutes(s_https);
+    if (err != ESP_OK) {
+        httpd_ssl_stop(s_https);
+        s_https = nullptr;
+    }
+    return err;
 }
 
 }  // namespace
 
 void WebPortal::begin(const char* device_id, const char* firmware, const PortalCallbacks& cb, WifiStore& nets,
-                      WebSocketBridge& br)
+                      WebSocketBridge& br, const char* ota_password)
 {
     networks         = &nets;
     bridge           = &br;
@@ -247,39 +458,80 @@ void WebPortal::begin(const char* device_id, const char* firmware, const PortalC
     current_device   = device_id;
     current_firmware = firmware;
     callbacks        = cb;
+    s_jobs           = xQueueCreate(4, sizeof(Job*));
+    wa_site_t site   = {};
+    site.self           = "head";
+    site.login_html     = kLoginHtml;
+    site.login_html_len = std::strlen(kLoginHtml);
+    site.is_https       = siteIsHttps;
+    site.https_up       = siteHttpsUp;
+    site.maintenance    = siteMaintenance;
+    s_ota_password      = ota_password ? ota_password : "";
+    wa_init(&site, ota_password);
 }
 
-void WebPortal::startServer()
+void WebPortal::setTls(const uint8_t* cert, size_t cert_len, const uint8_t* key, size_t key_len)
 {
-    server.on("/", HTTP_GET, sendPage);
-    server.on("/index.html", HTTP_GET, sendPage);
-    server.on("/style.css", HTTP_GET, sendStyle);
-    server.on("/api/status", HTTP_GET, sendStatus);
-    server.on("/api/track", HTTP_POST, postTrack);
-    server.on("/api/head", HTTP_POST, postHead);
-    server.on("/wifi-setup.html", HTTP_GET, sendWifiPage);
-    server.on("/app.js", HTTP_GET, sendAppJs);
-    server.on("/api/network", HTTP_GET, sendNetwork);
-    server.on("/scanWifi", HTTP_GET, getScanWifi);
-    server.on("/wifiScanResults", HTTP_GET, getScanResults);
-    server.on("/saveWiFi", HTTP_POST, postSaveWifi);
-    server.on("/api/network/order", HTTP_POST, postOrder);
-    server.on("/api/network/forget", HTTP_POST, postForget);
-    server.on("/api/network/ip", HTTP_POST, postIp);
-    server.on("/reboot", HTTP_POST, postReboot);
-    server.onNotFound([]() { server.send(404, "text/plain", "Not found"); });
-    server.begin();
+    auto* c = static_cast<uint8_t*>(malloc(cert_len));
+    auto* k = static_cast<uint8_t*>(malloc(key_len));
+    if (!c || !k || !cert_len || !key_len) {
+        free(c);
+        free(k);
+        return;
+    }
+    std::memcpy(c, cert, cert_len);
+    std::memcpy(k, key, key_len);
+    const bool running = s_https != nullptr;
+    if (running) {
+        httpd_ssl_stop(s_https);
+        s_https = nullptr;
+    }
+    free(s_cert);
+    free(s_key);
+    s_cert = c, s_cert_len = cert_len;
+    s_key = k, s_key_len = key_len;
+    if (running) {
+        ESP_LOGI(TAG, "HTTPS restarts with the new certificate");
+        startHttps();
+    }
+}
+
+void WebPortal::startServers()
+{
+    httpd_config_t cfg    = HTTPD_DEFAULT_CONFIG();
+    cfg.max_open_sockets  = 2;
+    cfg.max_uri_handlers  = kRouteCount + 2;
+    cfg.stack_size        = 6144;  // redirects, and the maintenance status (4096 overflowed: a panic)
+    cfg.lru_purge_enable  = true;
+    cfg.uri_match_fn      = httpd_uri_match_wildcard;
+    cfg.ctrl_port         = ESP_HTTPD_DEF_CTRL_PORT + 2;  // the HTTPS server has its own
+    cfg.core_id           = 0;
+    if (httpd_start(&s_http, &cfg) == ESP_OK && registerRoutes(s_http) != ESP_OK) {
+        httpd_stop(s_http);
+        s_http = nullptr;
+    }
+    if (startHttps() != ESP_OK) ESP_LOGW(TAG, "no HTTPS: the plain page serves everything");
+    ESP_LOGI(TAG, "device console up (HTTPS %s)", s_https ? "on" : "off");
     _started = true;
 }
 
-void WebPortal::tick(const WebSocketBridge& bridge)
+void WebPortal::tick(const WebSocketBridge& br)
 {
-    current_status = bridge.status();
+    current_status = br.status();
     if (!_started) {
         if (!current_status.wifi_connected) return;
-        startServer();
+        startServers();
     }
-    server.handleClient();
+    Job* job = nullptr;
+    while (s_jobs && xQueueReceive(s_jobs, &job, 0) == pdTRUE) {
+        job->fn(*job);
+        taskENTER_CRITICAL(&s_jobs_lock);
+        const bool abandoned = job->abandoned;
+        job->done            = true;
+        taskEXIT_CRITICAL(&s_jobs_lock);
+        if (abandoned) freeJob(job);
+        else xSemaphoreGive(job->ready);
+    }
     if (restart_at != 0 && static_cast<int32_t>(millis() - restart_at) >= 0) {
         ESP.restart();  // a Wi-Fi change: rejoin with it
     }

@@ -11,6 +11,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "DeviceTrust.h"
 
 class CardFetcher {
 public:
@@ -22,6 +23,8 @@ public:
     // The result of download `id`: Ready hands over the pixels (the caller frees them with
     // heap_caps_free); Failed once; None while it runs (or for a stale id).
     Result take(uint32_t id, uint8_t** pixels, int32_t* w, int32_t* h);
+    // M1.4: paired, the cards come over HTTPS from port + 1 (the Pi's certificate checked).
+    void setCredentials(const PiCreds& creds);
 
 private:
     struct Job {
@@ -41,4 +44,5 @@ private:
     Result _done      = Result::None;
     uint8_t* _pixels  = nullptr;
     int32_t _w = 0, _h = 0;
+    PiCreds* _creds = newPiCreds();  // PSRAM; guarded by _mutex
 };

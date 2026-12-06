@@ -144,7 +144,7 @@ cancels a running self-test. OTA suspends all servo writes.
 The ESP32-P4X body display is a second device on the same WebSocket path, with `role: "body"` in its
 `hello`. It follows the head's rule: **it never waits on the Pi**. With no Pi, no Wi-Fi or even no
 display it keeps breathing, its heart keeps beating, and the keycaps and their LEDs keep working.
-ESP-IDF 5.5.4 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
+ESP-IDF 5.5.6 (not Arduino); the hardware plumbing is copied from SpectraLab-P4
 (`p4-body-firmware/components/README.md`).
 
 | Module | Kind | Responsibility |
@@ -278,9 +278,39 @@ update, log). Every
 page and port is listed in [UsersManual.md](UsersManual.md#web-pages-and-network-ports). Neither depends on the internet: no cloud, no CDNs,
 and no external fonts or scripts. Both are reachable only on the local network and require a password.
 
+### Trust, logins and HTTPS (M1.4, 2026-12-05)
+
+- **The robot CA** (`pi-companion/src/companion/web/certs.py`, `state/ca/`): an EC P-256 CA on the Pi, with
+  name constraints (private IPv4 and `.local` only; not critical, because mbedtls on the devices refuses
+  critical extensions it does not know). It signs the Pi's certificate (`pi-companion.local`, its host name and
+  addresses; renewed at start) and one per paired device. Users install the CA once per browser device
+  (`http://<pi>:8080/ca`).
+- **Pairing** (`pairing.py`, `shared/firmware/DeviceCert`): each device makes its own key (NVS; never sent). An
+  unpaired device connects to the plain port and sends a signing request in `hello`; the Pi replies `hello_ack
+  {accepted:false, error:"pairing", ca}`, both show a code derived from the device's public key and the CA, and
+  *Accept* on the panel sends the certificate (`cert`). Everything in the exchange is public; the code catches a
+  machine in between. The device pins that CA (trust on first use).
+- **The device link**: paired devices use `wss://` on the TLS port (plain port + 1) with their certificate as the
+  client certificate and check the Pi's (`pi-companion.local`, from the pinned CA). Only those sessions are
+  *trusted* and get secrets (`camera_key`, `auth_config`); the devices refuse secrets over the plain link. The
+  plain port serves pairing, the simulators on the Pi, and (with `allow_plain`) older firmware.
+- **One login, three sites** (`web/auth.py`, `shared/firmware/WebAuth`): the Pi owns the password (PBKDF2-SHA256
+  hash) and a signing key with a generation; paired devices get them (`auth_config`) and check passwords and
+  tokens themselves. Session cookie `s1.<gen>.<expiry>.<nonce>.<mac>`, one-time tickets
+  `t1.<gen>.<expiry>.<nonce>.<host>.<mac>` (HMAC-SHA256, 16 bytes). Browsers keep a cookie jar per address and
+  Safari blocks third-party cookies, so the login moves between sites by top-level navigation only: links go
+  through `/sso/go` (a ticket to the peer's `/sso/accept`), and a login page first visits each peer's
+  `/sso/check`, which sends the browser back with a ticket if it is logged in there. Tickets only go to the
+  addresses in the peer list. *Log out everywhere* moves to a new key and generation.
+- **Servers**: the panel (`websockets`, GET only: the password goes over an `/auth` WebSocket and comes back as a
+  ticket); the body (`esp_https_server`, every route behind `webauth_httpd`'s `wa_guard`); the head (the same, its
+  handlers handed to the main loop through a queue so they still run there). Port 80/8080 redirects to HTTPS
+  (the body's setup access point excepted). The OTA password is the devices' maintenance login.
+
 ### StackChan device console (standalone)
 
-**Now (2026-10-03):** the first part is on the head (`lib/WebPortal`, served from the main loop): status,
+**Now (2026-10-03):** the first part is on the head (`lib/WebPortal`; since M1.4 `esp_https_server`, the
+handlers still run in the main loop): status,
 follow people and the face height, a live radar plot, the calibration in use, head buttons and links to the
 body's page and the control panel. The rest below is the target.
 
@@ -321,8 +351,7 @@ free console. Orientation is a body setting that applies at boot, so `body rotat
 own settings API (the address its WebSocket came from) and restarts it, rather than adding a protocol message.
 It sends the terminal console's command lines over one WebSocket, so both share one parser and one
 `CommandRunner`; the server pushes the device state twice a second. It is built on the `websockets` library
-already used for the devices (no web framework), protected by HTTP Basic auth plus a per-run session token for
-the WebSocket, and LAN only. Moving the arms on their own waits for the `gesture` message.
+already used for the devices (no web framework), behind the robot login over HTTPS (above), and LAN only. Moving the arms on their own waits for the `gesture` message.
 
 **Later**, the same site grows into everything that needs storage and history:
 - conversation transcripts and camera images, with download, delete and automatic retention limits;

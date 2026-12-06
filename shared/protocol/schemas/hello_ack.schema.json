@@ -31,7 +31,8 @@
       "type": "string"
     },
     "error": {
-      "type": "string"
+      "type": "string",
+      "description": "Why not accepted: protocol_mismatch, unknown_role; M1.4: pairing (wait for Accept on the panel, the connection stays open), not_paired, pairing_refused."
     },
     "proto_min": {
       "type": "integer"
@@ -45,6 +46,11 @@
         "body"
       ],
       "description": "Device role. Missing in hello = head (StackChan firmware before roles existed)."
+    },
+    "ca": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/=]+$",
+      "description": "M1.4: with accepted false and error \"pairing\": the robot CA (base64 DER). The device pins it and shows the pairing code: the first 4 bytes of SHA-256(\"jfg-pair\" + its public key (SubjectPublicKeyInfo DER) + this CA), big-endian, mod 1000000, as \"ddd ddd\"."
     }
   }
 }

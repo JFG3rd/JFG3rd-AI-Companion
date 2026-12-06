@@ -65,6 +65,12 @@ void StatusView::drawText(const StatusModel& m)
         line(TFT_MAGENTA);
         c.printf("OTA UPDATE %u%%", m.ota_progress);
     }
+    if (m.pairing_code && m.pairing_code[0]) {
+        line(TFT_CYAN);
+        c.printf("PAIRING CODE %s", m.pairing_code);
+        line(TFT_CYAN);
+        c.print("accept on Companion Control");
+    }
 
     line(m.wifi ? TFT_GREEN : TFT_RED);
     if (m.wifi) {

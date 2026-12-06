@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stackchan:protocol:v1:touch",
-  "title": "touch (body -> Pi)",
-  "description": "Touch event on the body display (rate-limited to 5/s).",
+  "title": "touch (body or head -> Pi)",
+  "description": "Touch event on the body display (rate-limited to 5/s), or a poke on the head's screen (region face). A poke on either screen wakes a sleepy robot.",
   "allOf": [
     {
       "$ref": "urn:stackchan:protocol:v1:envelope"
@@ -33,7 +33,8 @@
         "arm_left",
         "arm_right",
         "card",
-        "none"
+        "none",
+        "face"
       ]
     },
     "x": {

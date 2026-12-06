@@ -46,4 +46,5 @@ idf_component_register(
         board_i2c
         espressif__esp_video
         esp_driver_jpeg
+        mbedtls
 )

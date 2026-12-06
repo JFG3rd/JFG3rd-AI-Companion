@@ -16,6 +16,9 @@
 #include "Credentials.h"
 #include "HardwareInit.h"
 #include "RunLog.h"
+#include "webauth_httpd.h"
+#include "esp_heap_caps.h"
+#include "mbedtls/platform.h"
 
 static const char* TAG = "App";
 
@@ -119,9 +122,18 @@ App::App()
 {
 }
 
+// mbedtls in PSRAM (M1.4): Arduino's prebuilt framework keeps it in internal RAM, where the TLS link to
+// the Pi and the HTTPS page (~20-40 KB each) do not fit beside the face; neither could connect.
+static void* tlsCalloc(size_t n, size_t size)
+{
+    void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 void App::begin()
 {
     runlog::begin();  // why it restarted, before anything else can go wrong
+    mbedtls_platform_set_calloc_free(tlsCalloc, heap_caps_free);  // before any TLS
     hw::begin();
 
     const uint64_t mac = ESP.getEfuseMac();
@@ -198,11 +210,45 @@ void App::begin()
     bc.task_stack            = config::NET_TASK_STACK;
     bc.task_priority         = config::NET_TASK_PRIORITY;
     _bridge.begin(bc);
+    // M1.4: the head's key, the robot CA and its certificate (NVS "trust"); pairing via the Pi.
+    const BlobStore store = {
+        [](const char* name, void* buf, size_t len) {
+            Preferences p;
+            if (!p.begin("trust", true)) return false;
+            const bool ok = p.getBytesLength(name) == len && p.getBytes(name, buf, len) == len;
+            p.end();
+            return ok;
+        },
+        [](const char* name, const void* buf, size_t len) {
+            Preferences p;
+            if (!p.begin("trust", false)) return false;
+            const bool ok = len ? p.putBytes(name, buf, len) == len : p.remove(name);
+            p.end();
+            return ok;
+        },
+    };
+    _trust.begin(_device_id, store);
     PortalCallbacks pc;
-    pc.status = [this](JsonDocument& doc) { portalStatus(doc); };
-    pc.track  = [this](JsonObjectConst body) { return portalTrack(body); };
-    pc.head   = [this](const char* action) { return portalHead(action); };
-    _portal.begin(_device_id, config::FIRMWARE_VERSION, pc, _wifi, _bridge);
+    pc.status    = [this](JsonDocument& doc) { portalStatus(doc); };
+    pc.track     = [this](JsonObjectConst body) { return portalTrack(body); };
+    pc.head      = [this](const char* action) { return portalHead(action); };
+    pc.forget_pi = [this]() { _forget_pi.store(true); };
+    _portal.begin(_device_id, config::FIRMWARE_VERSION, pc, _wifi, _bridge, OTA_PASSWORD);
+    {
+        static proto::AuthConfig auth;  // the login settings the Pi gave us earlier
+        Preferences p;
+        if (p.begin("trust", true)) {
+            if (p.getBytesLength("auth") == sizeof(auth) && p.getBytes("auth", &auth, sizeof(auth)) == sizeof(auth) &&
+                wa_set_auth(auth.gen, auth.key, auth.salt, auth.rounds, auth.hash)) {
+                wa_set_peers(auth.peer_panel, auth.peer_head, auth.peer_body);
+            }
+            p.end();
+        }
+        std::memset(&auth, 0, sizeof(auth));
+        ESP_LOGI(TAG, "login: %s", wa_shared() ? "the Pi's (one login for all three pages)"
+                                               : "the OTA password only (not paired yet)");
+    }
+    applyTrust();
 
 #if BOOT_SERVO_SELF_TEST
     ESP_LOGW(TAG, "BOOT_SERVO_SELF_TEST=1: running servo self-test");
@@ -228,6 +274,10 @@ void App::tick()
     const uint32_t now = millis();
 
     handleOta(now);
+    if (_forget_pi.exchange(false)) {
+        _trust.forget();
+        applyTrust();
+    }
     handleNetworkEvents(now);
     _portal.tick(_bridge);
     if (now - _runlog_ms >= 1000) {
@@ -274,7 +324,8 @@ void App::tick()
         updateLeds(now);
     }
     // The status screen while tapped (and always during OTA), the face otherwise.
-    const bool show_status = _ota_active || static_cast<int32_t>(_status_until_ms - now) > 0;
+    const bool show_status =
+        _ota_active || _trust.pairing() || static_cast<int32_t>(_status_until_ms - now) > 0;  // pairing: the code
     if (show_status) {
         if (_rate_display.due(now) || !_status_shown) {
             renderStatus();
@@ -347,10 +398,57 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 ESP_LOGI(TAG, "session established (protocol v%d)", in.proto);
                 sendState(now);
                 sendDiag(now, nullptr);
+            } else if (in.pairing) {  // M1.4: the code on the status screen until Accept on the panel
+                static auto* ca = static_cast<uint8_t*>(heap_caps_malloc(proto::kDerMax, MALLOC_CAP_SPIRAM));
+                size_t ca_len = 0;
+                if (!ca || !proto::parsePairingCa(_rx, std::strlen(_rx), ca, proto::kDerMax, ca_len) || !_trust.startPairing(ca, ca_len)) {
+                    ESP_LOGE(TAG, "pairing: the Pi's CA is unusable");
+                }
             } else {
-                ESP_LOGE(TAG, "Pi rejected hello (protocol mismatch?)");
+                ESP_LOGE(TAG, "Pi rejected hello (protocol mismatch, not paired?)");
             }
             break;
+
+        case InType::Cert: {  // M1.4: our certificate (after Accept, or renewed)
+            static auto* der = static_cast<uint8_t*>(heap_caps_malloc(proto::kDerMax, MALLOC_CAP_SPIRAM));
+            size_t der_len     = 0;
+            const bool renewal = _session;
+            if (!der || !proto::parseCert(_rx, std::strlen(_rx), der, proto::kDerMax, der_len) || !_trust.takeCert(der, der_len)) {
+                if (renewal) sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            if (renewal) sendAck(in, true, nullptr, now);
+            applyTrust();  // TLS from now on; HTTPS with the robot's certificate
+            break;
+        }
+
+        case InType::AuthConfig: {  // M1.4: the one login; only over the TLS link, never logged
+            static proto::AuthConfig cfg, saved;
+            if (!_bridge.secure() || !proto::parseAuthConfig(_rx, std::strlen(_rx), cfg) ||
+                !wa_set_auth(cfg.gen, cfg.key, cfg.salt, cfg.rounds, cfg.hash)) {
+                sendAck(in, false, _bridge.secure() ? "invalid_fields" : "not_tls", now);
+                break;
+            }
+            wa_set_peers(cfg.peer_panel, cfg.peer_head, cfg.peer_body);
+            if (time(nullptr) < 1700000000 && cfg.now > 0) {  // the head has no other clock
+                const timeval tv = {static_cast<time_t>(cfg.now), 0};
+                settimeofday(&tv, nullptr);
+            }
+            cfg.now = 0;
+            Preferences p;
+            if (p.begin("trust", false)) {
+                if (p.getBytesLength("auth") != sizeof(saved) || p.getBytes("auth", &saved, sizeof(saved)) != sizeof(saved) ||
+                    std::memcmp(&saved, &cfg, sizeof(cfg)) != 0) {
+                    p.putBytes("auth", &cfg, sizeof(cfg));
+                    ESP_LOGW(TAG, "login settings from the Pi saved (generation %lu)", static_cast<unsigned long>(cfg.gen));
+                }
+                p.end();
+            }
+            std::memset(&cfg, 0, sizeof(cfg));
+            std::memset(&saved, 0, sizeof(saved));
+            sendAck(in, true, nullptr, now);
+            break;
+        }
 
         case InType::Ping: {
             const size_t n = proto::encodePong(_tx, sizeof(_tx), in.request_id, in.t_ms, ++_seq, now);
@@ -559,7 +657,32 @@ void App::sendHello(uint32_t now)
     info.firmware   = config::FIRMWARE_VERSION;
     info.caps       = kCaps;
     info.caps_count = sizeof(kCaps) / sizeof(kCaps[0]);
+    info.name       = config::DEVICE_NAME;  // its certificate is for <name>.local
+    info.csr        = _trust.csr();         // M1.4: for pairing (the Pi ignores it when paired)
     transmit(proto::encodeHello(_tx, sizeof(_tx), info, ++_seq, now));
+}
+
+void App::applyTrust()
+{
+    // In PSRAM: internal RAM is scarce (the TLS link and the HTTPS page ran it out).
+    static auto* pem = static_cast<char*>(heap_caps_calloc(3, devcert::kPemMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!pem) return;
+    char* ca   = pem;
+    char* cert = pem + devcert::kPemMax;
+    char* key  = pem + 2 * devcert::kPemMax;
+    const PiCreds& c = _trust.creds();
+    if (c.usable() && devcert::toPem(c.ca, c.ca_len, "CERTIFICATE", ca, devcert::kPemMax) &&
+        devcert::toPem(c.cert, c.cert_len, "CERTIFICATE", cert, devcert::kPemMax) &&
+        devcert::toPem(c.key, c.key_len, "EC PRIVATE KEY", key, devcert::kPemMax)) {
+        _bridge.setCredentials(ca, cert, key);
+    } else {
+        _bridge.setCredentials(nullptr, nullptr, nullptr);  // plain: pairing only
+    }
+    std::memset(key, 0, devcert::kPemMax);
+    size_t cert_len = 0, key_len = 0;
+    const uint8_t* server_cert = _trust.serverCert(cert_len);
+    const uint8_t* server_key  = _trust.key(key_len);
+    if (server_cert && server_key) _portal.setTls(server_cert, cert_len, server_key, key_len);
 }
 
 void App::sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now)
@@ -749,6 +872,11 @@ void App::updateGaze(uint32_t now)
                  static_cast<unsigned long>(config::MANUAL_RELEASE_MS / 1000));
     }
     const MotionOwner owner = _motion.owner();
+    if (sleepy() && owner == MotionOwner::AutoTrack) {
+        // Sleepy: the head holds where it is and the eyes rest (no following, no looking at the speaker).
+        _eyes_steered = false;
+        return;
+    }
     if (owner != _gaze_owner) {
         // Someone else moved the head meanwhile: start from where it is now.
         _gaze.syncHead(_motion.hasCommanded() ? _motion.commanded()
@@ -867,6 +995,9 @@ void App::portalStatus(JsonDocument& doc)
     doc["uptime_ms"] = millis();
     doc["free_heap"] = ESP.getFreeHeap();
     doc["min_free_heap"] = ESP.getMinFreeHeap();
+    doc["free_internal"]    = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    doc["internal_largest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    doc["link_tls"]         = _bridge.secure();
     doc["reset_reason"]  = runlog::resetReason();
     doc["net_rejoins"]   = _bridge.status().rejoins;
     if (runlog::previous().valid) {
@@ -935,12 +1066,23 @@ void App::portalStatus(JsonDocument& doc)
     // Links to the rest of the robot: the body (it sends the radar frames) and the Pi's panel.
     JsonObject links = doc["links"].to<JsonObject>();
     char url[64];
-    if (_radar.link().received() > 0) {
-        std::snprintf(url, sizeof(url), "http://%s/", _radar.sender().toString().c_str());
-        links["body"] = url;
+    if (wa_shared()) {  // paired: through /sso/go, so the login comes along (M1.4)
+        links["body"]  = "/sso/go?to=body";
+        links["panel"] = "/sso/go?to=panel";
+    } else {
+        if (_radar.link().received() > 0) {
+            std::snprintf(url, sizeof(url), "http://%s/", _radar.sender().toString().c_str());
+            links["body"] = url;
+        }
+        std::snprintf(url, sizeof(url), "http://%s:8080/", PI_HOST);
+        links["panel"] = url;
     }
-    std::snprintf(url, sizeof(url), "http://%s:8080/", PI_HOST);
-    links["panel"] = url;
+    // M1.4: pairing and the login, for the page's "Pi pairing" box (never a secret)
+    doc["paired"] = _trust.paired();
+    if (_trust.pairing()) doc["pairing_code"] = _trust.code();
+    doc["auth"] = wa_shared() ? "shared" : "local";
+    char fp[100];
+    if (_trust.caFingerprint(fp, sizeof(fp))) doc["ca_fingerprint"] = fp;
 }
 
 const char* App::portalTrack(JsonObjectConst body)
@@ -1108,7 +1250,7 @@ void App::onSpeech(proto::SpeechState s, uint32_t now)
         case proto::SpeechState::Phrase: {
             const auto a = _speech_beh.phrase(now);
             if (a.blink) _blink.trigger(now);
-            if (a.beat && !_motion.gestureActive() && !_motion.selfTestActive() && _motion.torqueEnabled() &&
+            if (a.beat && !sleepy() && !_motion.gestureActive() && !_motion.selfTestActive() && _motion.torqueEnabled() &&
                 _motion.hasCommanded()) {
                 const size_t n = _speech_beh.beatFrames(_beat_frames, 4);
                 if (n > 0 && _motion.startGesture(_beat_frames, n, now)) _gesture_kind = gestures::Gesture::Nod;
@@ -1191,6 +1333,17 @@ void App::pollTouch(uint32_t now)
     }
     M5.update();
     if (M5.Touch.getCount() > 0 && M5.Touch.getDetail().wasPressed()) {
+        if (sleepy() && static_cast<int32_t>(_status_until_ms - now) <= 0) {
+            // A poke on the sleepy face wakes the robot (surprised), nothing else; the Pi wakes the body too.
+            const auto& d = M5.Touch.getDetail();
+            wakeUp(now);
+            ESP_LOGI(TAG, "poke on the sleepy face: waking up");
+            if (_session) {
+                transmit(proto::encodeTouch(_tx, sizeof(_tx), proto::TouchGesture::Tap, proto::TouchRegion::Face,
+                                            std::max<int32_t>(0, d.x), std::max<int32_t>(0, d.y), ++_seq, now));
+            }
+            return;
+        }
         _idle.interact(now);  // a tap wakes the face too
         // Tap: show the status screen; tap again while it is up to go back.
         const bool showing = static_cast<int32_t>(_status_until_ms - now) > 0;
@@ -1213,12 +1366,14 @@ void App::updateIdle(uint32_t now)
     _idle_seen = as;
     _idle.update(now);
     if (_idle.takeWakeUp()) {
-        _blink.trigger(now);
-        _mixer.setMood(face::Mood::Surprised, 0.5f);
+        startSurprise(now);
         ESP_LOGI(TAG, "idle: waking up");
     }
-    if (_idle.takeAwake()) {
-        _mixer.setMood(_pi_mood, _pi_intensity);
+    (void)_idle.takeAwake();  // the surprise has its own end (below)
+    if (_wake_until_ms != 0 && static_cast<int32_t>(now - _wake_until_ms) >= 0) {
+        _wake_until_ms = 0;
+        // Back to the Pi's mood, unless something else (listening, a new emotion) took the face meanwhile.
+        if (_mixer.mood() == face::Mood::Surprised) _mixer.setMood(_pi_mood, _pi_intensity);
     }
     const face::IdleState st = _idle.state();
     if (st == face::IdleState::Drowsy || st == face::IdleState::Asleep) {
@@ -1228,6 +1383,26 @@ void App::updateIdle(uint32_t now)
             _mixer.setMood(face::Mood::Sleepy, std::max(0.05f, _idle.sleepiness()));
         }
     }
+}
+
+// A poke on a sleepy robot (2026-12-05): awake, a blink and a surprised look; a sleepy mood from the
+// Pi is over too (afterwards neutral, until the Pi says otherwise).
+void App::wakeUp(uint32_t now)
+{
+    _idle.interact(now);
+    (void)_idle.takeWakeUp();  // the surprise starts here
+    if (_pi_mood == face::Mood::Sleepy) {
+        _pi_mood      = face::Mood::Neutral;
+        _pi_intensity = 0.7f;
+    }
+    startSurprise(now);
+}
+
+void App::startSurprise(uint32_t now)
+{
+    _blink.trigger(now);
+    _mixer.setMood(face::Mood::Surprised, config::WAKE_SURPRISE_INTENSITY);
+    _wake_until_ms = (now + config::WAKE_SURPRISE_MS) | 1u;  // never 0
 }
 
 // Listening and thinking show on the face (M4 slice C): attentive (curious) while the Pi
@@ -1314,8 +1489,11 @@ void App::renderFace(uint32_t now, bool force)
     const bool steered    = _eyes_steered;  // `look`, or a person being followed (updateGaze)
     // Steered or idle, the eyes stay alive: idle glances, or (steered) micro-saccades
     // and now and then a brief look away from the person.
-    _idle_gaze.update(now, !steered);
-    if (_motion.gestureActive()) {
+    const bool rest = sleepy() && !_motion.gestureActive();  // sleepy: the eyes rest ahead, no glances
+    if (!rest) _idle_gaze.update(now, !steered);
+    if (rest) {
+        _mixer.setGaze(0.0f, 0.0f);
+    } else if (_motion.gestureActive()) {
         _mixer.setGaze(0.0f, frame ? frame->eyes_y : 0.0f);
     } else {
         _mixer.setGaze(steered ? _eye_x + _idle_gaze.x() : _idle_gaze.x(),
@@ -1370,6 +1548,7 @@ void App::renderStatus()
     m.head_commanded = _motion.hasCommanded();
     m.torque         = _motion.torqueEnabled();
     m.selftest       = _motion.selfTestActive();
+    m.pairing_code   = _trust.pairing() ? _trust.code() : "";
     m.ota            = bs.ota_active;
     m.ota_progress   = bs.ota_progress;
     _screen.showStatus(m, bs.ip);

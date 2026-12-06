@@ -56,6 +56,7 @@ constexpr float kRhythmEaseTauS = 1.5f;   // heart rate, breathing and colour ch
 constexpr float kMaxStepS       = 0.1f;   // a stalled frame never makes the pose jump
 constexpr uint32_t kHuffMs      = 1600;   // the body's part of a tantrum
 constexpr float kHuffEaseTauS   = 0.07f;  // arms jerk up fast
+constexpr float kStillEaseTauS  = 1.0f;   // sleepy: breathing and heartbeat fade out (and back in on waking)
 
 class BodyModel {
 public:
@@ -76,6 +77,8 @@ public:
     const MoodTarget& target() const { return _target; }
     // Heartbeats since construction; lets tests check the rate.
     uint32_t beats() const { return _beats; }
+    // 0 = moving .. 1 = still: sleepy holds the body still (no breathing, no visible heartbeat; 2026-12-05).
+    float stillness() const { return _still; }
 
 private:
     Mood _mood        = Mood::Neutral;
@@ -88,6 +91,7 @@ private:
     float _beat_phase      = 0.0f;  // 0..1
     float _breath_phase    = 0.0f;  // 0..1
     uint32_t _beats        = 0;
+    float _still           = 0.0f;  // eased toward the sleepy intensity
     bool _huff_active      = false;
     uint32_t _huff_start_ms = 0;
     float _huff_intensity  = 1.0f;

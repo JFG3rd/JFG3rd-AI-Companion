@@ -9,7 +9,6 @@
   <script>/* the saved theme before the first paint: no flash */
     try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
   </script>
-  <script>window.SESSION_TOKEN = "__SESSION_TOKEN__";</script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -29,8 +28,10 @@
       <span class="pill" id="pillLink">panel …</span>
       <span class="pill" id="pillHead">head …</span>
       <span class="pill" id="pillBody">body …</span>
+      <a class="pill bad" id="pairPill" href="#settings" hidden>a device wants to pair</a>
     </div>
     <nav class="pages" id="devicePages"></nav>
+    <nav class="pages"><a href="/logout" title="Log out of this page (Log out everywhere: Settings)">Log out</a></nav>
     <div class="quick" id="quick" aria-label="The robot">
       <label for="qVolume">🔊 Volume <output id="qVolumeOut">–</output></label>
       <input type="range" id="qVolume" min="0" max="100" step="5" value="70" disabled>
@@ -458,6 +459,35 @@
   </section>
     </div>
     <div class="page" data-page="settings" data-title="Settings">
+  <section class="card" id="security">
+    <h2>Login &amp; security</h2>
+    <div id="pairRequests"></div>
+    <h3>Password</h3>
+    <p class="hint">One password for Companion Control, the head's page and the body's page; logged in on one,
+      you are logged in on all three.</p>
+    <div class="row">
+      <label for="pwCurrent">Current password</label>
+      <input type="password" id="pwCurrent" autocomplete="current-password">
+      <label for="pwNew">New password <small>(8 or more characters)</small></label>
+      <input type="password" id="pwNew" autocomplete="new-password">
+      <label for="pwNew2">New password again</label>
+      <input type="password" id="pwNew2" autocomplete="new-password">
+      <button id="pwSave">Change password</button>
+    </div>
+    <p class="live" id="pwState"></p>
+    <h3>Sessions</h3>
+    <div class="row">
+      <button id="logoutAll" title="Ends every login on all three pages, on every computer and phone">Log out everywhere</button>
+      <a href="/logout">Log out here</a>
+    </div>
+    <h3>Paired devices</h3>
+    <ul id="pairedList"><li>–</li></ul>
+    <h3>The robot's certificate</h3>
+    <p class="hint">SHA-256 <code id="caFp">–</code></p>
+    <p class="hint">For another computer or phone: <a id="caLink" href="#">the certificate page</a>
+      (plain http on port 8080; compare the fingerprint before installing).</p>
+  </section>
+
   <section class="card" id="claudekey">
     <h2>Claude API key</h2>
     <div class="row">

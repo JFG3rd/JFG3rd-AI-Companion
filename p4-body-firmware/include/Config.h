@@ -51,6 +51,10 @@ constexpr float WEB_SNAPSHOT_RATE_HZ = 4.0f;  // copy for /api/status
 constexpr float TOUCH_MAX_RATE_HZ   = 5.0f;   // protocol limit for `touch`
 constexpr int MAX_INBOUND_PER_TICK  = 8;
 constexpr float ANGRY_TANTRUM_INTENSITY = 0.85f;  // "angry" at or above this also plays the huff (as the head)
+// Sleepy holds the body still; a touch on the screen wakes it: surprised this long, then neutral (as the
+// head; the Pi then wakes the head as well, 2026-12-05).
+constexpr uint32_t WAKE_SURPRISE_MS        = 1500;
+constexpr float WAKE_SURPRISE_INTENSITY    = 0.8f;
 
 // ------------------------------------------------------------------ OTA, log
 // A firmware from an upload must reach Wi-Fi this soon after boot, or the

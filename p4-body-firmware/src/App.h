@@ -41,6 +41,7 @@
 #include "RateLimiter.h"
 #include "StatusLeds.h"
 #include "StatusOverlay.h"
+#include "DeviceTrust.h"
 #include "lvgl.h"
 #include "settings_mgr.h"
 
@@ -136,10 +137,15 @@ private:
     static void webLiveEnd();
     static int webCameraSize(int w, int h);
     static int webLiveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms);
+    static void webForgetPi();
+    void applyTrust();                 // the credentials to the links, the certificate to HTTPS
+    void showPairing(uint32_t now);    // the pairing code under the figure
     void postInput(const InputEvent& ev);
 
     // Devices and subsystems
     PiLink _link;
+    DeviceTrust _trust;                      // M1.4: key, pinned CA, certificate, pairing
+    std::atomic<bool> _forget_pi{false};  // set by the httpd task, taken by the app task
     uint32_t _mute_requests_seen = 0;  // AudioLink::muteRequests() last applied
     Camera _camera;     // the body camera: photos, the viewfinder, the browser's live view
     bool _viewfinder_on  = false;  // the viewfinder fills the card beside the body
@@ -201,6 +207,7 @@ private:
     uint32_t _unknown_msgs = 0;
     uint32_t _last_unknown_log_ms = 0;
     uint32_t _touches = 0;
+    uint32_t _wake_until_ms = 0;  // a poke woke the sleepy body: the surprise ends (0 = none)
 
     // Body state
     bool _privacy = false;

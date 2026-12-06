@@ -41,6 +41,8 @@ class DeviceSession:
         self.info = info
         self.state = state
         self.peer = conn.remote_address
+        self.trusted = False  # a paired device on the TLS link (M1.4): it may be sent secrets
+        self.cert_der: bytes | None = None  # its client certificate
         self.encoder = encoder or Encoder()
         self.ignored_types: set[str] = set()
         self._request_ids = request_ids  # shared across sessions so ids never collide

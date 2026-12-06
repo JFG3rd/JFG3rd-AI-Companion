@@ -44,6 +44,21 @@ if (window.matchMedia) {  // Auto follows the system as it changes
     if (themeQuery.addEventListener) themeQuery.addEventListener("change", applyTheme);
 }
 
+/* ── the login (M1.4) ────────────────────────────────────────────── */
+
+/* Any answer "log in first" (the login ended, or Log out everywhere): to the login page, back here after. */
+(function () {
+    var plain = window.fetch.bind(window);
+    window.fetch = function (url, opts) {
+        return plain(url, opts).then(function (r) {
+            if (r.status === 401 && String(url).indexOf("/api/camera") < 0 && String(url).indexOf("/api/ota") < 0) {
+                location.assign("/login?next=" + encodeURIComponent(location.pathname));
+            }
+            return r;
+        });
+    };
+})();
+
 /* ── navigation ──────────────────────────────────────────────────── */
 
 var SL_NAV = [
@@ -75,8 +90,15 @@ document.addEventListener("DOMContentLoaded", renderNav);
 
 function robotLinks(s) {
     var links = [];
-    if (s.radar && s.radar.head_ip) links.push({ href: "http://" + s.radar.head_ip + "/", label: "Head", ext: true });
-    if (s.pi_host) links.push({ href: "http://" + s.pi_host + ":" + (8080) + "/", label: "Control panel", ext: true });
+    if (s.auth === "shared") {
+        // Paired: through /sso/go, so the login comes along (one login for all three pages).
+        links.push({ href: "/sso/go?to=head", label: "Head", ext: true });
+        links.push({ href: "/sso/go?to=panel", label: "Control panel", ext: true });
+    } else {
+        if (s.radar && s.radar.head_ip) links.push({ href: "http://" + s.radar.head_ip + "/", label: "Head", ext: true });
+        if (s.pi_host) links.push({ href: "http://" + s.pi_host + ":" + (8080) + "/", label: "Control panel", ext: true });
+    }
+    links.push({ href: "/logout", label: "Log out" });
     if (JSON.stringify(links) !== JSON.stringify(SL_ROBOT)) {
         SL_ROBOT = links;
         renderNav();

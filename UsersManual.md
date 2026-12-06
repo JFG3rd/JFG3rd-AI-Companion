@@ -87,24 +87,77 @@ at the top, the control panel links to both devices' pages under its header.
 
 | Page | Address | Runs on | Login | What it is for |
 |---|---|---|---|---|
-| **Control panel** (everything) | `http://<pi-hostname>.local:8080/` or `http://<pi-ip>:8080/` | the Pi (companion) | any user name + the panel password (see [Control Panel](#control-panel)) | Emotions, gestures, head (sliders, gaze pad, self-test, follow people), face and body looks, body cards and orientation, radar calibration, live state, radar plot, console |
-| **Body device console** | `http://stackchan-body-xxxx.local/` or `http://<body-ip>/` | the body display | none (firmware update: the OTA password) | Status (network, Pi link, emotion, fps, radar bridge, memory), Pi host and port, orientation, brightness, status bar, restart, **firmware update**, **log** |
-| **Body Wi-Fi setup** | `http://<body-ip>/wifi-setup.html`; in setup mode `http://192.168.4.1/` on the body's own network `StackChan-Body-XXXX` | the body display | setup mode: the Wi-Fi password shown on the body's screen | The saved networks in the preferred order (▲ ▼, forget, in range), add a network, access-point mode, per-network fixed address |
-| **Head Wi-Fi setup** | `http://<head-ip>/wifi-setup.html` (the *Network* link on the head's page) | the head | none | The same page as the body's: saved networks in the preferred order, add, forget, per-network fixed address |
-| **Head device console** | `http://stackchan-xxxxxx.local/` or `http://<head-ip>/` | the head | none | Works without the Pi: status (network, Pi link, owner, pose, servos, face, memory), **Follow people** on/off and where faces are, a live radar plot in the robot's directions with the person it attends to, the radar calibration in use, head buttons (back to following, look straight ahead, self-test) |
+| **Control panel** (everything) | `https://<pi-ip>:8443/` (`http://<pi-ip>:8080/` redirects there) | the Pi (companion) | the robot login (see [Logins, HTTPS and pairing](#logins-https-and-pairing)) | Emotions, gestures, head (sliders, gaze pad, self-test, follow people), face and body looks, body cards and orientation, radar calibration, live state, radar plot, console |
+| **Body device console** | `https://<body-ip>/` (`http://` redirects there) | the body display | the robot login (firmware update: also the OTA password) | Status (network, Pi link, emotion, fps, radar bridge, memory), Pi host and port, orientation, brightness, status bar, restart, **firmware update**, **log** |
+| **Body Wi-Fi setup** | `https://<body-ip>/wifi-setup.html`; in setup mode `http://192.168.4.1/` on the body's own network `StackChan-Body-XXXX` | the body display | the robot login (setup mode: the Wi-Fi password shown on the body's screen, then the robot login) | The saved networks in the preferred order (▲ ▼, forget, in range), add a network, access-point mode, per-network fixed address |
+| **Head Wi-Fi setup** | `https://<head-ip>/wifi-setup.html` (the *Network* link on the head's page) | the head | the robot login | The same page as the body's: saved networks in the preferred order, add, forget, per-network fixed address |
+| **Head device console** | `https://<head-ip>/` (`http://` redirects there) | the head | the robot login | Works without the Pi: status (network, Pi link, owner, pose, servos, face, memory), **Follow people** on/off and where faces are, a live radar plot in the robot's directions with the person it attends to, the radar calibration in use, head buttons (back to following, look straight ahead, self-test) |
 
 Machine interfaces (for tools and scripts, not browsers):
 
 | Interface | Address | Used by |
 |---|---|---|
-| Device link | `ws://<pi-ip>:8765/stackchan` | Head and body connect here (protocol v1, [PROTOCOL.md](PROTOCOL.md)) |
-| Control panel channel | `ws://<pi-ip>:8080/ws?token=…` | The control panel page (session token from the page) |
+| Device link | `wss://<pi-ip>:8766/stackchan` (paired devices, with their certificate); `ws://<pi-ip>:8765/stackchan` (pairing, the simulators on the Pi) | Head and body connect here (protocol v1, [PROTOCOL.md](PROTOCOL.md)) |
+| Control panel channel | `wss://<pi-ip>:8443/ws` | The control panel page (the login cookie) |
+| Robot CA | `http://<pi-ip>:8080/ca` | Installing the robot's certificate on a computer or phone |
 | Body console API | `http://<body-ip>/api/status`, `GET/PUT /api/settings`, `/api/network`, `POST /reboot` | The console page; the companion's `body rotate` |
 | Head status API | `http://<stackchan-ip>/api/status` | The head portal page |
 | Radar link | UDP broadcast to port 8766 (head → body), UDP to port 8767 (body → head) | Radar frames from the body to the head ([PROTOCOL.md](PROTOCOL.md#device-to-device-radar-link-udp-not-the-pi)) |
 | Head OTA | TCP port 3232 on `<stackchan-ip>` | `pio run -e cores3_ota -t upload` (password `OTA_PASSWORD` in `secrets.h`) |
-| Body OTA | `http://<body>/api/ota` | `tools/body_ota.sh <body>` or the body's page (password `OTA_PASSWORD` in `p4-body-firmware/include/secrets.h`) |
+| Body OTA | `https://<body>/api/ota` | `tools/body_ota.sh <body>` or the body's page (password `OTA_PASSWORD` in `p4-body-firmware/include/secrets.h`) |
 | Body log | `http://<body>/api/log` | The body's page, *Log* |
+
+## Logins, HTTPS and pairing
+
+*Since 2026-12-05 (M1.4).* The control panel, the head's page and the body's page share **one login**: log in on
+any one of them and the other two open without asking again. All three use HTTPS with certificates from the
+robot's own certificate authority (CA), which the Pi made for itself; nothing goes through the internet.
+
+**Once per computer or phone: trust the robot's certificate.** Open `http://<pi-ip>:8080/ca` (plain http, on
+purpose) and compare the SHA-256 fingerprint shown there with the one on the control panel (*Settings → Login &
+security*) or on the body's page. Then:
+
+- **iPhone / iPad:** *Download the profile* → *Allow*, then *Settings → Profile Downloaded → Install*, then
+  *Settings → General → About → Certificate Trust Settings*: switch on *JFG3rd Robot CA*.
+- **Mac:** *Download the certificate*, open it (Keychain Access, *login*), double-click *JFG3rd Robot CA* → *Trust* →
+  *Always Trust*. Firefox has its own list (Settings → Certificates → Import).
+
+The CA can only vouch for private network addresses and `.local` names, never for other websites. Without it
+installed, the pages still work but the browser warns each time.
+
+**Logging in.** Every page without a valid login shows the login page. Before showing the form it quickly asks
+the other two pages whether you are already logged in there (in the same browser) and, if so, lets you straight
+in. The links between the pages (*Head · Body · Control panel*) carry the login along.
+
+- The password is the panel password you had (`web.password` / `COMPANION_WEB__PASSWORD`); change it on the
+  panel: *Settings → Login & security*. The change reaches the head and the body at once.
+- A login lasts 30 days. *Log out* (each page's menu) ends it on that page; **Log out everywhere** (panel,
+  *Login & security*) ends every login on all three pages, on every computer and phone.
+- After 5 wrong passwords a page waits 30 seconds.
+- The head's and the body's pages work without the Pi too: they check the password themselves.
+
+**Pairing the head and the body (once each).** A device with new firmware asks the Pi to pair: its screen shows
+a **six-digit code** (the head on its status screen, the body under its figure), and the panel shows *“Body wants
+to join … code 482 913”* (also as a red pill in the menu). Accept only if the codes match. Afterwards the device
+talks to the Pi over TLS with its own certificate, and only paired devices get the camera key and the login
+settings. *Forget* (panel) or *Forget the Pi* (the device's page) undoes it; the device then asks again. Pair at
+home, not on a network you do not trust.
+
+**A forgotten password.** On the Pi (over SSH):
+
+```bash
+systemctl --user stop companion
+~/JFG3rd-AI-Companion/pi-companion/.venv/bin/companion --reset-web-password
+systemctl --user start companion   # back to web.password / COMPANION_WEB__PASSWORD (or a new one in the log)
+```
+
+On the head or the body, their **OTA password** (from their `secrets.h`) always logs in on their own page,
+also before they are paired.
+
+**Updating devices that still have older firmware:** set `stackchan.allow_plain: true` in
+`pi-companion/config/config.yaml` while you update them (they keep working, without secrets), then back to
+`false`. Console on the Pi: `pair` (requests, codes, paired devices), `companion --web-ca` (the CA's file and
+fingerprint).
 
 ## First-Time Pi Setup
 
@@ -280,15 +333,16 @@ connected device; the `body …` commands need the ESP32-P4 body display (or `to
 
 ## Control Panel
 
-The companion serves a control page on port 8080:
+The companion serves a control page over HTTPS on port 8443 (port 8080 redirects there):
 
 ```text
-http://<pi-ip>:8080/
+https://<pi-ip>:8443/
 ```
 
-Log in with any user name and the panel password: `web.password` in `pi-companion/config/config.yaml`, or
-the `COMPANION_WEB__PASSWORD` environment variable. If neither is set, a new random password is printed in
-the companion log at every start (`control panel on … (password for this run: …)`).
+Log in with the robot login (see [Logins, HTTPS and pairing](#logins-https-and-pairing)): at first
+`web.password` in `pi-companion/config/config.yaml` or the `COMPANION_WEB__PASSWORD` environment variable; if
+neither is set, one is made at the first start and printed once in the companion log (`a password was made: …`).
+Change it under *Settings → Login & security*.
 
 The menu on the left (on a phone: ☰ at the top) has seven pages; each has its own link (`…:8080/#talk`), and
 the panel opens on the page you used last:
@@ -441,6 +495,13 @@ glances away briefly and comes back. **Left alone** it gets drowsy after 5 minut
 15 (eyes nearly shut, the lids slowly breathing); a message from the Pi, a tap on the head or someone
 arriving wakes it with a blink and a surprised look. The head's own page has **Fall asleep now** to see it
 at once. Only the eyes do this; the head never moves for it.
+
+**Sleepy means still.** While the robot looks sleepy (drowsy or asleep, or when it feels sleepy), the head
+stops following people and stays where it is, the eyes rest straight ahead, and the body stops breathing
+and its heart stops beating visibly (it only glows, dimly). **Poke either screen** to wake it: the screen
+you poked looks surprised at once, the other one a moment later (through the Pi), and after about two
+seconds both go back to a neutral look. On the head that first poke only wakes it; poke again for the
+status screen.
 
 **Seeing faces without the robot:** `tools/face_gallery.sh` draws every emotion on three looks with the
 real face code on the Mac and opens a page of pictures (`tools/face_gallery/out/index.html`).
@@ -686,7 +747,13 @@ With 1920 × 1080 the live picture moves more data; the live view in the browser
 **Live view in the browser:** the **Camera** card on the panel's *Robot* page shows the body camera live (*▶ Live
 view*, about 8 pictures a second; it stops when you press it again, close the page, after 5 minutes, or with
 privacy on). *📷 Take photo* shows a photo there; *What is this?* and *Scan* work as above. The picture comes
-straight from the body, so the browser must be on the same network as the robot.
+through the Pi, behind the panel's password, and any number of browsers can watch at once.
+
+**The camera is locked to the Pi** (since 2026-12-05): the body's camera answers only requests that carry its key,
+which the Pi makes once, keeps (`state/secrets.json`) and gives the body each time it connects. Nobody else on the
+network can take a picture or watch, and no browser ever sees the key. Right after the body starts, before it has
+reached the Pi, the camera is locked; the robot then says so ("My camera is locked…") and it works a moment later.
+Since M1.4 the body's settings page needs the login too, and the key goes only to the paired Pi over TLS.
 
 The pictures go to Claude (Anthropic) only at these moments, and are kept with the answer in the archive on the Pi.
 With privacy on (the red key) the camera takes no pictures, and a camera symbol shows on the body's status bar
@@ -902,10 +969,10 @@ next to the radar that blocks or reflects on that side.
 
 ## Device Portal
 
-Once Wi-Fi is connected, open:
+Once Wi-Fi is connected, open (the robot login; see [Logins, HTTPS and pairing](#logins-https-and-pairing)):
 
 ```text
-http://<stackchan-ip>/
+https://<stackchan-ip>/
 ```
 
 The portal reports:
@@ -1091,14 +1158,23 @@ The supplied LD2450 cable is not Grove-colour-coded:
 Connect by labelled function, not matching colours. The complete crossover and
 power mapping is in `HARDWARE.md`. On our unit the radar is on the body display's J1 header instead.
 
-### The body firmware needs PlatformIO Core 6.1.x
+### PlatformIO versions
 
-PlatformIO Core 6.2.0 and the pinned ESP32-P4 platform (pioarduino 55.03.39) want different SCons
-versions and swap them during every ESP-IDF build, which fails with
-`No module named 'SCons.Tool.FortranCommon'`. Core 6.1.19 is installed on the Mac
-(`~/.platformio/penv/bin/python -m pip install "platformio==6.1.19"`). Don't let PlatformIO upgrade
-itself until the P4 platform pin moves to a release that expects SCons 4.11.1. The head's Arduino
-build works with either.
+Both firmwares use PlatformIO Core **6.2.0** and the same pioarduino platform, **55.03.313** (Arduino 3.3.13
+for the head, ESP-IDF 5.5.6 for the body), since 2026-12-06. Keep the Core and the platform moving
+together: a platform release names the Core it needs (`engines` in its `platform.json`) and brings its
+own SCons. An older pair (Core 6.2.0 with platform 55.03.39) swapped SCons during every ESP-IDF build and
+failed with `No module named 'SCons.Tool.FortranCommon'`.
+
+To update: check the latest stable Core (`pip index versions platformio`) and the latest stable
+pioarduino release (github.com/pioarduino/platform-espressif32/releases), change `platform =` in both
+`platformio.ini`, upgrade the Core with `~/.platformio/penv/bin/python -m pip install --upgrade
+"platformio==<version>"`, then build every environment and run the native tests. If a new toolchain
+installs with `Directory not empty` and the link then fails with `cannot find -lm`, the new toolchain
+was half-written over the old one: move `~/.platformio/packages/toolchain-xtensa-esp-elf` (or
+`toolchain-riscv32-esp`) and the same folder under `~/.platformio/tools/` out of the way and build again.
+The 61.x line (Arduino 4 / ESP-IDF 6, mbedtls 4) is a separate migration: the login and certificate code
+uses mbedtls 3 functions.
 
 ## Pi Software Cleanup
 

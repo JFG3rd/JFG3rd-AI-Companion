@@ -456,6 +456,112 @@ void test_parse_top_touch()
     }
 }
 
+void test_parse_camera_key()
+{
+    const char* ok = R"({"type":"camera_key","seq":1,"t_ms":0,"id":"r1","key":"0123456789abcdef0123456789abcdef"})";
+    Inbound in;
+    TEST_ASSERT_EQUAL(ParseResult::Ok, parseStr(ok, in));
+    TEST_ASSERT_EQUAL(InType::CameraKey, in.type);
+    char key[kCameraKeyLen + 1];
+    TEST_ASSERT_TRUE(parseCameraKey(ok, std::strlen(ok), key, sizeof(key)));
+    TEST_ASSERT_EQUAL_STRING("0123456789abcdef0123456789abcdef", key);
+    const char* bad[] = {
+        R"({"type":"camera_key","key":"0123456789ABCDEF0123456789abcdef"})",   // upper case
+        R"({"type":"camera_key","key":"0123456789abcdef"})",                    // short
+        R"({"type":"camera_key","key":"0123456789abcdef0123456789abcdefg"})",  // long
+        R"({"type":"camera_key","key":"0123456789abcdef0123456789abcdez"})",   // not hex
+        R"({"type":"camera_key"})",
+        R"({"type":"camera_key","key":7})",
+    };
+    for (const char* b : bad) {
+        TEST_ASSERT_FALSE(parseCameraKey(b, std::strlen(b), key, sizeof(key)));
+        TEST_ASSERT_EQUAL_STRING("", key);
+    }
+    TEST_ASSERT_FALSE(parseCameraKey(ok, std::strlen(ok), key, 8));  // no room
+}
+
+void test_pairing_and_login_messages()
+{
+    // base64 both ways
+    uint8_t der[kDerMax];
+    for (size_t i = 0; i < 100; ++i) der[i] = static_cast<uint8_t>(i == 0 ? 0x30 : i * 7);
+    char b64[200];
+    TEST_ASSERT_TRUE(base64Encode(der, 100, b64, sizeof(b64)));
+    TEST_ASSERT_EQUAL(136, std::strlen(b64));
+    uint8_t back[kDerMax];
+    size_t n = 0;
+    TEST_ASSERT_TRUE(base64Decode(b64, std::strlen(b64), back, sizeof(back), n));
+    TEST_ASSERT_EQUAL(100, n);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(der, back, 100);
+    TEST_ASSERT_FALSE(base64Decode("ab$c", 4, back, sizeof(back), n));
+    TEST_ASSERT_FALSE(base64Encode(der, 100, b64, 100));
+
+    // hello_ack: pairing, with the CA
+    char msg[700];
+    std::snprintf(msg, sizeof(msg), R"({"type":"hello_ack","accepted":false,"error":"pairing","ca":"%s"})", b64);
+    Inbound in;
+    TEST_ASSERT_EQUAL(ParseResult::Ok, parseStr(msg, in));
+    TEST_ASSERT_TRUE(in.pairing);
+    TEST_ASSERT_TRUE(parsePairingCa(msg, std::strlen(msg), back, sizeof(back), n));
+    TEST_ASSERT_EQUAL(100, n);
+    TEST_ASSERT_FALSE(parsePairingCa(msg, std::strlen(msg), back, 50, n));  // no room
+    TEST_ASSERT_EQUAL(ParseResult::Ok, parseStr(R"({"type":"hello_ack","accepted":false,"error":"x"})", in));
+    TEST_ASSERT_FALSE(in.pairing);
+
+    // cert
+    std::snprintf(msg, sizeof(msg), R"({"type":"cert","id":"pi-1","kind":"device","der":"%s"})", b64);
+    TEST_ASSERT_EQUAL(ParseResult::Ok, parseStr(msg, in));
+    TEST_ASSERT_EQUAL(InType::Cert, in.type);
+    TEST_ASSERT_TRUE(parseCert(msg, std::strlen(msg), back, sizeof(back), n));
+    std::snprintf(msg, sizeof(msg), R"({"type":"cert","kind":"ca","der":"%s"})", b64);
+    TEST_ASSERT_FALSE(parseCert(msg, std::strlen(msg), back, sizeof(back), n));
+    const char* not_der = R"({"type":"cert","kind":"device","der":"aGVsbG8="})";
+    TEST_ASSERT_FALSE(parseCert(not_der, std::strlen(not_der), back, sizeof(back), n));
+
+    // auth_config
+    const char* ok =
+        R"({"type":"auth_config","id":"pi-2","gen":3,"rounds":10000,)"
+        R"("key":"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",)"
+        R"("salt":"000102030405060708090a0b0c0d0e0f",)"
+        R"("hash":"e515070e0353a7db013961984b87babb9edccff4aadff4d081a0cfffc316e8bf",)"
+        R"("peers":{"panel":"https://192.168.1.10:8443","body":"https://192.168.1.12","head":"javascript:x"},)"
+        R"("now":1800000000})";
+    TEST_ASSERT_EQUAL(ParseResult::Ok, parseStr(ok, in));
+    TEST_ASSERT_EQUAL(InType::AuthConfig, in.type);
+    AuthConfig cfg;
+    TEST_ASSERT_TRUE(parseAuthConfig(ok, std::strlen(ok), cfg));
+    TEST_ASSERT_EQUAL_UINT32(3, cfg.gen);
+    TEST_ASSERT_EQUAL_UINT32(10000, cfg.rounds);
+    TEST_ASSERT_EQUAL_STRING("000102030405060708090a0b0c0d0e0f", cfg.salt);
+    TEST_ASSERT_EQUAL_STRING("https://192.168.1.10:8443", cfg.peer_panel);
+    TEST_ASSERT_EQUAL_STRING("https://192.168.1.12", cfg.peer_body);
+    TEST_ASSERT_EQUAL_STRING("", cfg.peer_head);  // not an https address: dropped
+    TEST_ASSERT_EQUAL_INT64(1800000000, cfg.now);
+    const char* bad[] = {
+        R"({"type":"auth_config","gen":0,"rounds":10000,"key":"00","salt":"00","hash":"00"})",
+        R"({"type":"auth_config","gen":1,"rounds":10000,"key":"zz","salt":"0011223344556677","hash":"00"})",
+        R"({"type":"auth_config","gen":1,"rounds":10})",
+    };
+    for (const char* b : bad) TEST_ASSERT_FALSE(parseAuthConfig(b, std::strlen(b), cfg));
+}
+
+void test_encode_hello_pairing_fields()
+{
+    const char* caps[] = {"face"};
+    HelloInfo info;
+    info.device_id  = "body-1";
+    info.firmware   = "t";
+    info.caps       = caps;
+    info.caps_count = 1;
+    info.role       = "body";
+    info.name       = "JFGRobotBody";
+    info.csr        = "MIIBCDEF";
+    char buf[512];
+    TEST_ASSERT_GREATER_THAN(0, encodeHello(buf, sizeof(buf), info, 1, 0));
+    TEST_ASSERT_NOT_NULL(std::strstr(buf, R"("name":"JFGRobotBody")"));
+    TEST_ASSERT_NOT_NULL(std::strstr(buf, R"("csr":"MIIBCDEF")"));
+}
+
 void test_parse_privacy_request()
 {
     const char* on = R"({"v":1,"type":"privacy","request_id":"pi-4","on":true})";
@@ -708,6 +814,10 @@ void test_encode_body_events()
     TEST_ASSERT_EQUAL_STRING("swipe_left", d["gesture"]);
     TEST_ASSERT_EQUAL_STRING("none", d["region"]);
     TEST_ASSERT_TRUE(d["x"].isNull());
+
+    encodeTouch(buf, sizeof(buf), TouchGesture::Tap, TouchRegion::Face, 160, 120, 15, 0);  // a poke on the head
+    d = reparse(buf);
+    TEST_ASSERT_EQUAL_STRING("face", d["region"]);
 
     encodeButton(buf, sizeof(buf), ButtonKey::Talk, ButtonAction::LongPress, 15, 0);
     d = reparse(buf);
@@ -1044,6 +1154,9 @@ int main(int, char**)
     RUN_TEST(test_parse_listen_state);
     RUN_TEST(test_parse_top_touch);
     RUN_TEST(test_parse_privacy_request);
+    RUN_TEST(test_parse_camera_key);
+    RUN_TEST(test_pairing_and_login_messages);
+    RUN_TEST(test_encode_hello_pairing_fields);
     RUN_TEST(test_parse_caption);
     RUN_TEST(test_parse_cost);
     RUN_TEST(test_listen_state_small_talk);

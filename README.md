@@ -165,7 +165,7 @@ STACKCHAN_OTA_HOST=<ip-from-screen> STACKCHAN_OTA_PASSWORD=<password> pio run -e
 
 ### 1b. Body display firmware (ESP32-P4X)
 
-Requires PlatformIO Core 6.1.x (see `p4-body-firmware/CLAUDE.md`). The head is usually on USB at the same
+Requires PlatformIO Core 6.2.x (see *PlatformIO versions* in `UsersManual.md`). The head is usually on USB at the same
 time, so always name the port (`python3 tools/list_p4_ports.py` shows which is which).
 
 ```bash

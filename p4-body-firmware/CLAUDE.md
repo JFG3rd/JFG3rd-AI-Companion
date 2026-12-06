@@ -1,8 +1,8 @@
 # CLAUDE.md: p4-body-firmware
 
 Body display of the JFG3rd AI Companion: ESP32-P4X-Function-EV-Board v1.6 (7" 1024×600 MIPI-DSI,
-GT911 touch, 2 Grove-Mech keycaps, Wi-Fi via the on-board ESP32-C6). ESP-IDF 5.5.4 through PlatformIO
-(pioarduino 55.03.39). Hardware plumbing comes from SpectraLab-P4; see `components/README.md`.
+GT911 touch, 2 Grove-Mech keycaps, Wi-Fi via the on-board ESP32-C6). ESP-IDF 5.5.6 through PlatformIO
+(pioarduino 55.03.313, the same release as the head). Hardware plumbing comes from SpectraLab-P4; see `components/README.md`.
 
 ## Build / flash / test
 
@@ -16,9 +16,11 @@ pio test -e native                                            # lib/BodyModel + 
 python3 tools/list_p4_ports.py                                # which USB port is which board (resets each board it probes)
 ```
 
-- **PlatformIO Core must be 6.1.x** (6.1.19 installed on 2026-09-25). Core 6.2.0 ships SCons 4.11.1 while
-  platform 55.03.39 enforces SCons 4.8.1 for ESP-IDF builds; they swap `tool-scons` mid-build and the link
-  fails with `No module named 'SCons.Tool.FortranCommon'`. The head (Arduino) is not affected.
+- **PlatformIO Core 6.2.0 with pioarduino 55.03.313** (2026-12-06). The Core and the platform move together
+  (the platform's `platform.json` names the Core it needs and brings its SCons); a mismatched pair fails
+  with `No module named 'SCons.Tool.FortranCommon'`. After a platform change check the bootloader size,
+  the `esp_ipa` link (gotcha 11) and that `esp_hosted` stayed at 2.12.9. How to update: UsersManual,
+  *PlatformIO versions*.
 - OTA rollback is on: a new image is marked valid only once it reaches Wi-Fi (`App::pollNetwork`, 90 s).
   Bootloader changes still need USB; keep the bootloader below 0x6000 (22.3 KB with rollback).
 - `tools/check_chip_rev.py` guards every upload; don't remove it. Never set `upload_protocol` to
@@ -84,7 +86,9 @@ python3 tools/list_p4_ports.py                                # which USB port i
     device, esp_video `init_sccb = false`. The camera (`src/Camera`) opens once and streams only per
     picture: after `STREAMOFF` queue the buffers again, or the next `DQBUF` waits forever (and a stream
     left running crashed the body during an OTA upload). The camera task has modes on one stream (photo, `aim` =
-    the viewfinder, `live` = MJPEG clients); the viewfinder and the live view are scaled by the PPA (output
+    the viewfinder, `live` = MJPEG clients). Every camera route needs the header `X-Camera-Key` (the Pi's
+    `camera_key`, saved as NVS blob `camkey`, set with `web_server_set_camera_key()`), else 401; never log the
+    key. The viewfinder and the live view are scaled by the PPA (output
     buffers in PSRAM, 128-byte aligned and sized); the MJPEG route is an async httpd request with its own
     task (a blocking handler would hold the one httpd task). The resolution modes come from the sensor's own
     detect function on a second SCCB handle, called **before** `esp_video_init` (afterwards its ID reads
@@ -105,6 +109,21 @@ python3 tools/list_p4_ports.py                                # which USB port i
     also writes 0xFF into every byte above it in the same word (it wiped a neighbouring flag every 100 ms,
     2026-12-04). Flags written by one task and taken by another are `std::atomic<uint32_t>` (or `bool`
     cleared to `false`, which is safe).
+16. **Logins and TLS (M1.4):** every route goes through `wa_guard` (`shared/firmware/WebAuth/webauth_httpd.c`,
+    compiled by `components/web_server/CMakeLists.txt` itself; nothing in `src/` may include `webauth.h`, or
+    PlatformIO builds it twice). New routes: add them to `s_routes`; routes with their own check (camera key,
+    OTA password) go in `site_open_route`. HTTPS on 443 (`esp_https_server`, its certificate from `DeviceTrust`:
+    the robot's when paired, else self-signed), port 80 redirects except in the setup AP. `DeviceTrust`
+    (`shared/firmware/DeviceCert`) keeps the key, the pinned CA and the certificate (NVS `devkey`, `pica`,
+    `devcert`); the links (`PiLink`, `AudioLink`, `CardFetcher`) go to the Pi's TLS port (`pi_port + 1`,
+    name `pi-companion.local`) once paired, plain (pairing only) before. Secrets (`camera_key`, `auth_config`)
+    are refused unless `_link.secure()`. mbedtls allocates in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`).
+17. **Internal RAM is the scarce thing** (2026-12-05): with the first M1.4 build only 18 KB stayed free; LVGL's
+    small draw buffers and the audio then spilled into PSRAM (frames 4–5× slower, speech stuttering), and the
+    hardware AES failed for lack of DMA memory (`mbedtls_ctr_drbg_seed returned -0x0001`, every TLS session
+    refused). Big buffers go to PSRAM (`newPiCreds()`, `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`), never into
+    class members or statics (the `App` object is internal); AES is software (`CONFIG_MBEDTLS_HARDWARE_AES` off).
+    Check `free_heap` in `/api/status` after every change that adds a task or a buffer (~50 KB is healthy).
 
 ## Conventions
 

@@ -4,6 +4,7 @@
 #include "NetbiosName.h"
 #include <WebSocketsClient.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
@@ -11,6 +12,7 @@
 #include "WifiStore.h"
 
 #include <algorithm>
+#include <initializer_list>
 #include <cstring>
 
 static const char* TAG = "WSBridge";
@@ -41,6 +43,10 @@ IPAddress toIp(uint32_t host_order)
 
 bool WebSocketBridge::begin(const BridgeConfig& cfg)
 {
+    for (char** p : {&_pending_ca, &_pending_cert, &_pending_key, &_active_ca, &_active_cert, &_active_key}) {
+        *p = static_cast<char*>(heap_caps_calloc(1, kPemMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!*p) *p = static_cast<char*>(calloc(1, kPemMax));
+    }
     _cfg          = cfg;
     _reconnect_ms = cfg.reconnect_min_ms;
     _tx           = xRingbufferCreate(cfg.tx_ring_bytes, RINGBUF_TYPE_NOSPLIT);
@@ -305,13 +311,30 @@ void WebSocketBridge::taskLoop()
 
         if (wifi) {
             pageScanStep();
+            if (_creds_changed.exchange(false) && _ws_started) {
+                s_ws.disconnect();  // plain -> TLS after pairing, or a new certificate
+                _ws_started = false;
+            }
             if (!_ws_started) {
+                {
+                    std::lock_guard<std::mutex> lock(_mutex);
+                    std::memcpy(_active_ca, _pending_ca, kPemMax);
+                    std::memcpy(_active_cert, _pending_cert, kPemMax);
+                    std::memcpy(_active_key, _pending_key, kPemMax);
+                }
+                const bool tls = _active_ca[0] && _active_cert[0] && _active_key[0];
                 s_ws.onEvent([this](WStype_t type, uint8_t* payload, size_t length) { onWsEvent(type, payload, length); });
                 s_ws.setReconnectInterval(_reconnect_ms);
                 s_ws.enableHeartbeat(_cfg.heartbeat_interval_ms, _cfg.heartbeat_timeout_ms, _cfg.heartbeat_failures);
-                s_ws.begin(_cfg.host, _cfg.port, _cfg.path);
+                if (tls) {
+                    s_ws.beginSslWithClientKey(_cfg.host, _cfg.port + 1, _cfg.path, _active_ca, _active_cert, _active_key);
+                } else {
+                    s_ws.begin(_cfg.host, _cfg.port, _cfg.path);
+                }
+                _secure.store(tls);
                 _ws_started = true;
-                ESP_LOGI(TAG, "WebSocket target ws://%s:%u%s", _cfg.host, _cfg.port, _cfg.path);
+                ESP_LOGI(TAG, "WebSocket target %s://%s:%u%s", tls ? "wss" : "ws", _cfg.host,
+                         static_cast<unsigned>(tls ? _cfg.port + 1 : _cfg.port), _cfg.path);
             }
             if (!_ota_started) {
                 startOta();
@@ -341,6 +364,17 @@ void WebSocketBridge::taskLoop()
 
         vTaskDelay(pdMS_TO_TICKS(2));
     }
+}
+
+void WebSocketBridge::setCredentials(const char* ca_pem, const char* cert_pem, const char* key_pem)
+{
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        std::snprintf(_pending_ca, kPemMax, "%s", ca_pem ? ca_pem : "");
+        std::snprintf(_pending_cert, kPemMax, "%s", cert_pem ? cert_pem : "");
+        std::snprintf(_pending_key, kPemMax, "%s", key_pem ? key_pem : "");
+    }
+    _creds_changed.store(true);
 }
 
 void WebSocketBridge::onWsEvent(int type, uint8_t* payload, size_t length)

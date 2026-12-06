@@ -5,6 +5,11 @@ The body (P4X board, 2 MP MIPI-CSI camera, SC2336) takes a picture when asked ov
 camera or while it is busy). Nothing is fetched without an explicit request: "what is this?", "scan",
 the panel's buttons, the workspace page's "Take a picture", the body's menu. Pictures go to Claude as
 a workspace attachment and stay only in the archive.
+
+The camera key (2026-12-05): every camera route on the body needs the header ``X-Camera-Key``, else
+401. The Pi makes the key once (``state/secrets.json``, mode 600, never logged) and sends it on every
+body session (``camera_key``); the panel's live view goes through the Pi (camera_live.py), so no
+browser ever gets the key.
 """
 
 from __future__ import annotations
@@ -14,13 +19,14 @@ import base64
 import contextlib
 import json
 import logging
+import secrets
+import ssl
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
 
-from companion.stackchan.protocol import Role
+from companion.stackchan import device_web
+from companion.stackchan.protocol import MsgType, Role
 from companion.workspace import Attachment
 
 log = logging.getLogger(__name__)
@@ -29,10 +35,11 @@ TIMEOUT_S = 8.0  # the body takes ~1 s (plus the viewfinder's seconds); its own 
 AIM_S = 3  # the viewfinder on the body before a photo, by default: 3, 2, 1 (a tap takes it at once)
 COUNTDOWN_RANGE = (0, 5)
 STATUS_EVERY_S = 30.0  # how often the Pi asks the body whether it has a camera
+KEY_NAME = "camera_key"  # in the SecretStore
 
 
 class CameraError(Exception):
-    """Why there is no picture: kind is privacy | none | busy | offline | failed."""
+    """Why there is no picture: kind is privacy | none | busy | offline | locked | failed."""
 
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
@@ -48,6 +55,10 @@ SPOKEN = {
     "none": {"en": "I have no camera.", "de": "Ich habe keine Kamera."},
     "busy": {"en": "One moment, my camera is busy.", "de": "Einen Moment, meine Kamera ist beschäftigt."},
     "offline": {"en": "I can't reach my camera.", "de": "Ich erreiche meine Kamera nicht."},
+    "locked": {
+        "en": "My camera is locked. I'm still setting it up, try again in a moment.",
+        "de": "Meine Kamera ist gesperrt. Ich richte sie noch ein, versuch es gleich noch einmal.",
+    },
     "failed": {
         "en": "The picture didn't work. Please try again.",
         "de": "Das Bild hat nicht geklappt. Versuch es noch einmal.",
@@ -62,22 +73,22 @@ def picture(jpeg: bytes, name: str = "camera picture") -> Attachment:
     return Attachment(name, "image/jpeg", jpeg, block)
 
 
-def _get(url: str, timeout: float) -> tuple[int, bytes]:
-    """Blocking GET (for asyncio.to_thread): the status code and the body; (0, b"") offline."""
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=timeout) as resp:
-            return resp.status, resp.read(4_000_000)
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
-    except (urllib.error.URLError, OSError, TimeoutError):
-        return 0, b""
+def _get(url: str, timeout: float, key: str | None = None) -> tuple[int, bytes]:
+    """Blocking GET (for asyncio.to_thread): the status code and the body; (0, b"") offline.
+    HTTPS with the robot's CA and the Pi's cookie for a paired body (stackchan/device_web.py)."""
+    return device_web.get(url, timeout, {"X-Camera-Key": key} if key else None)
 
 
 class BodyCamera:
-    def __init__(self, server: Any, settings_path: Path | None = None, port: int = 80) -> None:
+    def __init__(
+        self, server: Any, settings_path: Path | None = None, port: int = 80, secret_store: Any = None
+    ) -> None:
         self._server = server
         self._port = port
         self._path = settings_path
+        self._secrets = secret_store  # SecretStore: the camera key (None: a key for this run only)
+        self._run_key: str | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
         self.sensor: str | None = None  # what the body reports ("none": no camera); None: not known yet
         self.sizes: list[str] = []  # the body's photo resolutions ("1920x1080", "1280x720")
         self.size: str | None = None  # the one in use
@@ -85,6 +96,31 @@ class BodyCamera:
         self._checked = 0.0
         self.pictures = 0
         self._load()
+
+    @property
+    def key(self) -> str:
+        """The camera key, made once and kept (32 hex digits)."""
+        if self._secrets is None:
+            self._run_key = self._run_key or secrets.token_hex(16)
+            return self._run_key
+        key = self._secrets.get(KEY_NAME)
+        if not (isinstance(key, str) and len(key) == 32):
+            key = secrets.token_hex(16)
+            self._secrets.set(KEY_NAME, key)
+            log.info("camera: a new camera key made (kept on the Pi only)")
+        return key
+
+    async def send_key(self) -> None:
+        """Give the body the key (on every body session); a failure is logged, the camera stays locked."""
+        try:
+            reply = await self._server.request(MsgType.CAMERA_KEY, to=Role.BODY, key=self.key)
+        except Exception as exc:
+            log.warning("camera: the body did not take the camera key (%s)", exc)
+            return
+        if reply.get("ok") is False or reply.get("accepted") is False:
+            log.warning("camera: the body refused the camera key (%s)", reply.get("error"))
+        else:
+            self._checked = 0.0  # look at the camera again now
 
     def _load(self) -> None:
         if self._path is None:
@@ -115,7 +151,9 @@ class BodyCamera:
         await self.refresh(force=True)
         if size not in self.sizes:
             return f"the camera has {', '.join(self.sizes) or 'no sizes'}"
-        code, _ = await asyncio.to_thread(_get, f"{base}/api/camera/size?set={size}", 3.0)
+        code, _ = await asyncio.to_thread(_get, f"{base}/api/camera/size?set={size}", 3.0, self.key)
+        if code == 401:
+            return "the camera is locked (the body has no camera key yet)"
         if code != 200:
             return f"the body refused {size} (HTTP {code})"
         self.size = size
@@ -127,7 +165,7 @@ class BodyCamera:
         session = self._server.session(Role.BODY)
         if session is None or not session.peer:
             return None
-        return f"http://{session.peer[0]}:{self._port}"
+        return device_web.base(session, self._port)
 
     @property
     def available(self) -> bool:
@@ -155,10 +193,14 @@ class BodyCamera:
             size = status.get("camera_size")
             self.size = size if isinstance(size, str) and size else None
 
-    def stream_url(self) -> str | None:
-        """The body's live view (MJPEG), for the panel's browser (fetched straight from the body)."""
-        base = self._base()
-        return f"{base}/api/camera.mjpg" if base and self.available else None
+    def live_target(self) -> tuple[str, int, str, ssl.SSLContext | None] | None:
+        """(host, port, key, TLS) of the body's live view (MJPEG), for the Pi's relay; None: no camera."""
+        session = self._server.session(Role.BODY)
+        where = device_web.target(session, self._port)
+        if where is None or not self.available:
+            return None
+        host, port, tls = where
+        return host, port, self.key, tls
 
     async def snapshot(self, aim_s: int = 0) -> Attachment:
         """A picture from the body camera; with aim_s, after that many seconds of the viewfinder."""
@@ -167,13 +209,18 @@ class BodyCamera:
             raise CameraError("offline", "the body is not connected")
         aim_s = max(0, min(5, aim_s))
         url = f"{base}/api/camera.jpg" + (f"?aim={aim_s}" if aim_s else "")
-        code, body = await asyncio.to_thread(_get, url, TIMEOUT_S + aim_s)
+        code, body = await asyncio.to_thread(_get, url, TIMEOUT_S + aim_s, self.key)
         if code == 200 and body.startswith(b"\xff\xd8"):
             self.pictures += 1
             log.info("camera: a picture (%d KB)", len(body) // 1024)
             return picture(body)
         if code == 403:
             raise CameraError("privacy", "privacy is on: the camera takes no pictures")
+        if code == 401:
+            task = asyncio.get_running_loop().create_task(self.send_key())
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            raise CameraError("locked", "the body has no camera key (yet); it is being sent again")
         if code in (404, 503):
             await self.refresh(force=True)
             kind = "none" if self.sensor == "none" or code == 404 else "busy"

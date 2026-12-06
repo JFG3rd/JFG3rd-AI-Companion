@@ -14,7 +14,18 @@ JPEG = b"\xff\xd8\xff\xe0" + b"\0" * 100
 
 
 class _Session:
-    peer = ("192.168.178.34", 50000)
+    peer = ("192.168.1.12", 50000)
+
+
+class _Body(tuple):
+    """(answers, asked), plus .keys: the camera key each request carried."""
+
+    keys: list
+
+    def __new__(cls, answers, asked, keys):  # type: ignore[no-untyped-def]
+        self = super().__new__(cls, (answers, asked))
+        self.keys = keys
+        return self
 
 
 @pytest.fixture
@@ -22,15 +33,19 @@ def body(server, monkeypatch):
     """The body as the Pi sees it: a session, and its HTTP answers (by path)."""
     answers: dict[str, tuple[int, bytes]] = {"/api/status": (200, b'{"camera":"MIPI-CSI"}')}
     asked: list[str] = []
+    keys: list[str | None] = []
 
-    def fake_get(url: str, timeout: float) -> tuple[int, bytes]:
+    def fake_get(url: str, timeout: float, key: str | None = None) -> tuple[int, bytes]:
         path = url.split(":80", 1)[1]
         asked.append(path)
+        keys.append(key)
+        if path.startswith("/api/camera") and key is None:
+            return 401, b""  # the body's camera routes need the key (2026-12-05)
         return answers.get(path, (0, b""))
 
     monkeypatch.setattr(cam, "_get", fake_get)
     monkeypatch.setattr(server, "session", lambda role: _Session())
-    return answers, asked
+    return _Body(answers, asked, keys)
 
 
 async def test_a_picture_or_why_not(server, body) -> None:
@@ -131,12 +146,12 @@ async def test_the_voice_and_console_triggers() -> None:
         parse_command("camera film")
 
 
-async def test_the_viewfinder_and_the_live_view_address(server, body) -> None:
+async def test_the_viewfinder_and_the_live_view_target(server, body) -> None:
     answers, asked = body
     answers["/api/camera.jpg?aim=3"] = (200, JPEG)
     c = cam.BodyCamera(server)
     await c.refresh()
-    assert c.stream_url() == "http://192.168.178.34:80/api/camera.mjpg"
+    assert c.live_target() == ("192.168.1.12", 80, c.key, None)
     pic = await c.snapshot(aim_s=3)
     assert pic.data == JPEG and asked[-1] == "/api/camera.jpg?aim=3"
     answers["/api/camera.jpg?aim=5"] = (200, JPEG)
@@ -144,7 +159,7 @@ async def test_the_viewfinder_and_the_live_view_address(server, body) -> None:
     assert asked[-1] == "/api/camera.jpg?aim=5"
     answers["/api/status"] = (200, b'{"camera":"none"}')
     await c.refresh(force=True)
-    assert c.stream_url() is None
+    assert c.live_target() is None
 
 
 async def test_resolution_and_countdown(server, body, tmp_path) -> None:
@@ -166,3 +181,47 @@ async def test_resolution_and_countdown(server, body, tmp_path) -> None:
     assert parse_command("camera size 1920x1080").args == ("size", "1920x1080")
     assert parse_command("camera countdown off").args == ("countdown", 0)
     assert parse_command("camera countdown 2").args == ("countdown", 2)
+
+
+class _Secrets:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def get(self, name: str) -> str | None:
+        return self.values.get(name)
+
+    def set(self, name: str, value: str) -> None:
+        self.values[name] = value
+
+
+async def test_the_camera_key(server, body, monkeypatch) -> None:
+    """Made once, kept in the secret store, sent on every camera request and to the body."""
+    answers, _ = body
+    store = _Secrets()
+    c = cam.BodyCamera(server, secret_store=store)
+    key = c.key
+    assert len(key) == 32 and all(ch in "0123456789abcdef" for ch in key)
+    assert store.values["camera_key"] == key and c.key == key  # kept
+    assert cam.BodyCamera(server, secret_store=store).key == key  # the next start uses it too
+    await c.refresh()
+    answers["/api/camera.jpg"] = (200, JPEG)
+    await c.snapshot()
+    assert set(body.keys[1:]) == {key}  # every camera request carried it (not the status)
+
+    sent: list[tuple[str, dict]] = []
+
+    async def request(msg_type, timeout=None, *, to=None, **fields):  # type: ignore[no-untyped-def]
+        sent.append((msg_type, fields))
+        return {"type": "ack", "ok": True}
+
+    monkeypatch.setattr(server, "request", request, raising=False)
+    await c.send_key()
+    assert sent == [("camera_key", {"key": key})]
+
+    answers["/api/camera.jpg"] = (401, b"")  # the body lost it: locked, and it is sent again
+    with pytest.raises(cam.CameraError) as exc:
+        await c.snapshot()
+    assert exc.value.kind == "locked"
+    for task in list(c._tasks):
+        await task
+    assert len(sent) == 2

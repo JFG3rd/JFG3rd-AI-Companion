@@ -33,6 +33,7 @@ OUT = os.path.join(FIRMWARE_DIR, "lib", "WebPortal", "src", "WebPortalAssets.h")
 ASSETS = [
     ("../../shared/web/style.css", "kStyleCss"),
     ("../../shared/web/wifi-setup.html", "kWifiSetupHtml"),
+    ("../../shared/web/login.html", "kLoginHtml"),  # one login for the three pages (M1.4)
     ("app.js", "kAppJs"),
 ]
 

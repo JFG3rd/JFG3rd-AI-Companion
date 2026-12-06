@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <mutex>
 
+#include "DeviceTrust.h"
 #include "esp_websocket_client.h"
 
 struct PiLinkStatus {
@@ -40,6 +41,10 @@ public:
     // --- called from the app task; none of these block ---
     // Where the Pi is. A change drops the current connection and reconnects.
     void setTarget(const char* host, uint16_t port);
+    // M1.4: with usable credentials the link is wss:// to port + 1 (the Pi's TLS port), the Pi's
+    // certificate checked against the pinned CA; without, plain ws:// (pairing only). Reconnects.
+    void setCredentials(const PiCreds& creds);
+    bool secure() const { return _secure.load(); }
     // Whether the Wi-Fi station has an address. Down drops the connection.
     void setNetworkUp(bool up) { _net_up.store(up); }
     // Queue a text message. False (and a counted drop) when not connected or full.
@@ -69,6 +74,9 @@ private:
 
     mutable std::mutex _mutex;  // guards _target_* and _status
     char _target_host[64] = "";
+    PiCreds* _creds      = newPiCreds();  // PSRAM; guarded by _mutex; copied into _conn_creds at connect
+    PiCreds* _conn_creds = newPiCreds();  // what the current client uses (it keeps pointers into it)
+    std::atomic<bool> _secure{false};
     uint16_t _target_port = 0;
     bool _target_changed  = false;
     PiLinkStatus _status;

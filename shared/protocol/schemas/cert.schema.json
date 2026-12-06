@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:cert",
+  "title": "cert (Pi -> paired head or body; M1.4)",
+  "description": "The device's own certificate from the robot CA (base64 DER): for its HTTPS page and as its client certificate on the TLS device link. Sent right after pairing is accepted (then the Pi closes the connection), and on a session when the device's address is not in its certificate or the certificate nears its end (acked).",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "kind",
+    "der"
+  ],
+  "properties": {
+    "type": {
+      "const": "cert"
+    },
+    "kind": {
+      "const": "device"
+    },
+    "der": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/=]+$",
+      "maxLength": 1000
+    }
+  }
+}

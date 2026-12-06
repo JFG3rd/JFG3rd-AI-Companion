@@ -45,6 +45,8 @@ struct StatusModel {
     bool head_commanded = false;
     bool torque         = false;
     bool selftest       = false;
+    // M1.4: pairing with the Pi: this code, the same as on Companion Control ("" = not pairing)
+    const char* pairing_code = "";
     // OTA
     bool ota            = false;
     uint8_t ota_progress = 0;

@@ -24,7 +24,8 @@ constexpr TypeEntry kInboundTypes[] = {
     {"radar_view", InType::RadarView}, {"listen_state", InType::ListenState},
     {"top_touch", InType::TopTouch}, {"privacy", InType::Privacy},
     {"caption", InType::Caption},    {"cost", InType::Cost},         {"status_bar", InType::StatusBar},
-    {"speech", InType::Speech},
+    {"speech", InType::Speech},      {"camera_key", InType::CameraKey},
+    {"cert", InType::Cert},          {"auth_config", InType::AuthConfig},
 };
 
 // Indexed by the enum value; order must match Protocol.h.
@@ -34,7 +35,7 @@ constexpr const char* kPlayGestureNames[] = {"tantrum", "thinking", "nod", "shak
 constexpr const char* kScreenNames[]  = {"body", "card", "setup"};
 constexpr const char* kNetNames[]     = {nullptr, "wifi", "eth", "ap"};
 constexpr const char* kGestureNames[] = {"tap", "long_press", "swipe_left", "swipe_right"};
-constexpr const char* kRegionNames[]  = {"heart", "torso", "arm_left", "arm_right", "card", "none"};
+constexpr const char* kRegionNames[]  = {"heart", "torso", "arm_left", "arm_right", "card", "none", "face"};
 constexpr const char* kKeyNames[]     = {"talk", "privacy"};
 constexpr const char* kActionNames[]  = {"click", "long_press"};
 
@@ -174,6 +175,12 @@ const char* toString(InType t)
             return "status_bar";
         case InType::Speech:
             return "speech";
+        case InType::CameraKey:
+            return "camera_key";
+        case InType::Cert:
+            return "cert";
+        case InType::AuthConfig:
+            return "auth_config";
         case InType::Reserved:
             return "reserved";
         case InType::Unknown:
@@ -247,6 +254,8 @@ ParseResult parse(const char* json, size_t len, Inbound& out)
         case InType::HelloAck:
             out.accepted = obj["accepted"] | false;
             out.proto    = obj["proto"] | 0;
+            out.pairing  = !out.accepted && obj["error"].is<const char*>() &&
+                          std::strcmp(obj["error"].as<const char*>(), "pairing") == 0;
             break;
         case InType::Pong:
             out.echo_t_ms = obj["echo_t_ms"] | 0u;
@@ -779,6 +788,149 @@ bool parsePrivacyRequest(const char* json, size_t len)
     return on.is<bool>() && on.as<bool>();
 }
 
+bool parseCameraKey(const char* json, size_t len, char* out, size_t cap)
+{
+    if (cap < kCameraKeyLen + 1) return false;
+    out[0] = '\0';
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst key = doc["key"];
+    if (!key.is<const char*>()) return false;
+    const char* k = key.as<const char*>();
+    if (std::strlen(k) != kCameraKeyLen) return false;
+    for (size_t i = 0; i < kCameraKeyLen; ++i) {
+        const char c = k[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    std::memcpy(out, k, kCameraKeyLen + 1);
+    return true;
+}
+
+bool base64Decode(const char* in, size_t in_len, uint8_t* out, size_t cap, size_t& out_len)
+{
+    out_len       = 0;
+    uint32_t acc  = 0;
+    int bits      = 0;
+    bool padding  = false;
+    for (size_t i = 0; i < in_len; ++i) {
+        const char c = in[i];
+        int v;
+        if (c >= 'A' && c <= 'Z') v = c - 'A';
+        else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52;
+        else if (c == '+') v = 62;
+        else if (c == '/') v = 63;
+        else if (c == '=') { padding = true; continue; }
+        else return false;
+        if (padding) return false;  // data after padding
+        acc = (acc << 6) | static_cast<uint32_t>(v);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            if (out_len >= cap) return false;
+            out[out_len++] = static_cast<uint8_t>(acc >> bits);
+        }
+    }
+    return true;
+}
+
+bool base64Encode(const uint8_t* in, size_t in_len, char* out, size_t cap)
+{
+    static const char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const size_t need = ((in_len + 2) / 3) * 4 + 1;
+    if (cap < need) return false;
+    size_t o = 0;
+    for (size_t i = 0; i < in_len; i += 3) {
+        const uint32_t n = static_cast<uint32_t>(in[i]) << 16 | (i + 1 < in_len ? in[i + 1] << 8 : 0) |
+                           (i + 2 < in_len ? in[i + 2] : 0);
+        out[o++] = kAlphabet[(n >> 18) & 63];
+        out[o++] = kAlphabet[(n >> 12) & 63];
+        out[o++] = i + 1 < in_len ? kAlphabet[(n >> 6) & 63] : '=';
+        out[o++] = i + 2 < in_len ? kAlphabet[n & 63] : '=';
+    }
+    out[o] = '\0';
+    return true;
+}
+
+static bool readDer(JsonVariantConst v, uint8_t* der, size_t cap, size_t& der_len)
+{
+    der_len = 0;
+    if (!v.is<const char*>()) return false;
+    const char* text = v.as<const char*>();
+    size_t n = 0;
+    if (!base64Decode(text, std::strlen(text), der, cap, n) || n < 64 || der[0] != 0x30) return false;
+    der_len = n;
+    return true;
+}
+
+bool parsePairingCa(const char* json, size_t len, uint8_t* der, size_t cap, size_t& der_len)
+{
+    der_len = 0;
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) return false;
+    return readDer(doc["ca"], der, cap, der_len);
+}
+
+bool parseCert(const char* json, size_t len, uint8_t* der, size_t cap, size_t& der_len)
+{
+    der_len = 0;
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) return false;
+    JsonVariantConst kind = doc["kind"];
+    if (!kind.is<const char*>() || std::strcmp(kind.as<const char*>(), "device") != 0) return false;
+    return readDer(doc["der"], der, cap, der_len);
+}
+
+static bool copyHex(JsonVariantConst v, char* out, size_t want_min, size_t want_max)
+{
+    out[0] = '\0';
+    if (!v.is<const char*>()) return false;
+    const char* t = v.as<const char*>();
+    const size_t n = std::strlen(t);
+    if (n < want_min || n > want_max || n % 2) return false;
+    for (size_t i = 0; i < n; ++i) {
+        if (!((t[i] >= '0' && t[i] <= '9') || (t[i] >= 'a' && t[i] <= 'f'))) return false;
+    }
+    std::memcpy(out, t, n + 1);
+    return true;
+}
+
+static void copyUrl(JsonVariantConst v, char* out, size_t cap)
+{
+    out[0] = '\0';
+    if (!v.is<const char*>()) return;
+    const char* t = v.as<const char*>();
+    if (std::strncmp(t, "https://", 8) != 0 || std::strlen(t) >= cap) return;
+    for (const char* p = t; *p; ++p) {
+        if (*p <= ' ' || *p == '"' || *p == '<' || *p == '>' || *p == '\'' || *p == '\\') return;
+    }
+    std::strcpy(out, t);
+}
+
+bool parseAuthConfig(const char* json, size_t len, AuthConfig& out)
+{
+    out = AuthConfig{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) return false;
+    JsonVariantConst gen = doc["gen"], rounds = doc["rounds"];
+    if (!gen.is<uint32_t>() || !rounds.is<uint32_t>()) return false;
+    out.gen    = gen.as<uint32_t>();
+    out.rounds = rounds.as<uint32_t>();
+    if (out.gen == 0 || out.rounds < 1000 || out.rounds > 200000) return false;
+    if (!copyHex(doc["key"], out.key, 64, 64) || !copyHex(doc["salt"], out.salt, 16, 64) ||
+        !copyHex(doc["hash"], out.hash, 64, 64)) {
+        return false;
+    }
+    JsonVariantConst peers = doc["peers"];
+    copyUrl(peers["panel"], out.peer_panel, sizeof(out.peer_panel));
+    copyUrl(peers["head"], out.peer_head, sizeof(out.peer_head));
+    copyUrl(peers["body"], out.peer_body, sizeof(out.peer_body));
+    out.now = doc["now"] | static_cast<int64_t>(0);
+    return true;
+}
+
 bool parseCaption(const char* json, size_t len, CaptionUpdate& out)
 {
     out = CaptionUpdate{};
@@ -933,6 +1085,12 @@ size_t encodeHello(char* buf, size_t cap, const HelloInfo& info, uint32_t seq, u
     }
     if (info.role != nullptr) {
         doc["role"] = info.role;
+    }
+    if (info.name != nullptr) {
+        doc["name"] = info.name;
+    }
+    if (info.csr != nullptr) {
+        doc["csr"] = info.csr;
     }
     return finish(doc, buf, cap);
 }

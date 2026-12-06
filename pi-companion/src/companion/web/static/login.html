@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<!-- The login page of all three robot pages: Companion Control (Pi), the head's and the body's page
+     (shared/web/, baked into both firmwares; a copy in pi-companion/src/companion/web/static/,
+     kept identical by a test). Self-contained (no /style.css, no /app.js) so it works before login.
+
+     One login is enough for all three (M1.4, 2026-12-05). Before showing the form, this page asks the
+     other two pages in turn whether you are logged in there (a top-level visit to their /sso/check,
+     which sends you straight back, with a one-time ticket if you are). Pages that do not answer (off,
+     or their certificate not trusted on this device) are skipped. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · JFG3rd Robot</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light dark; --bg: #f4f6fb; --card: #fff; --fg: #142045; --muted: #5b6685;
+          --accent: #1f8f63; --line: #d6dbe8; --bad: #c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1230; --card: #131c44; --fg: #e8ecf8; --muted: #9aa6c8; --accent: #7fe6b3;
+            --line: #2a3566; --bad: #ff6b6b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg);
+         color: var(--fg); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(92vw, 380px); background: var(--card); border: 1px solid var(--line);
+         border-radius: 16px; padding: 28px 24px; box-shadow: 0 8px 30px rgba(0,0,0,.12); }
+  h1 { margin: 0 0 4px; font-size: 1.35rem; }
+  .where { margin: 0 0 20px; color: var(--muted); font-size: .95rem; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input { width: 100%; padding: 12px; font-size: 1rem; border-radius: 10px; border: 1px solid var(--line);
+          background: transparent; color: inherit; }
+  button { margin-top: 16px; width: 100%; padding: 12px; font-size: 1rem; font-weight: 600; border: 0;
+           border-radius: 10px; background: var(--accent); color: #06231a; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .msg { min-height: 1.4em; margin: 12px 0 0; font-size: .95rem; }
+  .bad { color: var(--bad); }
+  .hint { color: var(--muted); font-size: .85rem; margin: 18px 0 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>JFG3rd Robot</h1>
+  <p class="where" id="where">Log in</p>
+  <p id="checking">Checking whether you are logged in on another robot page…</p>
+  <form id="form" hidden>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required autofocus>
+    <button id="go" type="submit">Log in</button>
+    <p class="msg" id="msg" role="status"></p>
+    <p class="hint" id="hint">One login is enough for Companion Control, the head's page and the body's page.</p>
+  </form>
+</main>
+<script>
+(function () {
+  "use strict";
+  var NAMES = { panel: "Companion Control", head: "the head's page", body: "the body's page" };
+  var q = new URLSearchParams(location.search);
+  var next = q.get("next") || "/";
+  if (next.charAt(0) !== "/" || next.charAt(1) === "/") next = "/";
+  var tried = (q.get("tried") || "").split(",").filter(Boolean);
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(text, bad) { $("msg").textContent = text || ""; $("msg").className = "msg" + (bad ? " bad" : ""); }
+
+  function showForm(info) {
+    $("checking").hidden = true;
+    $("form").hidden = false;
+    if (info && info.shared === false) {
+      $("hint").textContent = "This device has not been paired with the Pi yet: use its maintenance " +
+        "password (the OTA password from its secrets.h).";
+    }
+    if (q.has("out")) show("You are logged out here. (Log out everywhere is on Companion Control.)");
+    if (q.get("why") === "wait") show("Too many wrong passwords. Wait 30 seconds.", true);
+    $("pw").focus();
+  }
+
+  // Does a page answer at all (and does this browser trust its certificate)? 1.5 s at most.
+  function reachable(base) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
+    return fetch(base + "/sso/ping", { mode: "no-cors", cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function () { clearTimeout(timer); return true; }, function () { clearTimeout(timer); return false; });
+  }
+
+  // Ask the other pages in turn; each sends us back here (logged in, or marked as tried).
+  function askPeers(info) {
+    var order = ["panel", "head", "body"].filter(function (r) {
+      return r !== info.self && info.peers[r] && tried.indexOf(r) < 0;
+    });
+    if (q.has("out") || q.has("failed") || !order.length) { showForm(info); return; }
+    var role = order[0];
+    reachable(info.peers[role]).then(function (ok) {
+      if (!ok) {
+        tried.push(role);
+        askPeers(info);
+        return;
+      }
+      location.href = info.peers[role] + "/sso/check?back=" + encodeURIComponent(info.self) +
+        "&tried=" + encodeURIComponent(tried.concat([info.self]).join(",")) +
+        "&next=" + encodeURIComponent(next);
+    });
+  }
+
+  function loggedIn(ticket) {
+    if (ticket) {
+      location.replace("/sso/accept?t=" + encodeURIComponent(ticket) + "&next=" + encodeURIComponent(next));
+    } else {
+      location.replace(next);
+    }
+  }
+
+  // The panel (Pi): the password over its /auth WebSocket (its server takes no POST); a ticket back.
+  function loginWs(pw) {
+    return new Promise(function (resolve, reject) {
+      var ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/auth");
+      var done = false;
+      ws.onopen = function () { ws.send(JSON.stringify({ password: pw })); };
+      ws.onmessage = function (e) { done = true; resolve(JSON.parse(e.data)); ws.close(); };
+      ws.onclose = function () { if (!done) reject(new Error("no answer")); };
+      ws.onerror = function () { if (!done) reject(new Error("no answer")); };
+    });
+  }
+
+  // The head and the body: POST /login; the cookie comes with the answer.
+  function loginPost(pw) {
+    return fetch("/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: pw }),
+      credentials: "same-origin"
+    }).then(function (r) { return r.json(); });
+  }
+
+  fetch("/sso/peers", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (info) {
+    $("where").textContent = "Log in to " + (NAMES[info.self] || "this page");
+    $("form").onsubmit = function (e) {
+      e.preventDefault();
+      var pw = $("pw").value;
+      $("go").disabled = true;
+      show("Checking…");
+      (info.login === "ws" ? loginWs(pw) : loginPost(pw)).then(function (res) {
+        if (res.ok) { show("Logged in."); loggedIn(res.ticket); return; }
+        $("go").disabled = false;
+        show(res.why === "wait" ? "Too many wrong passwords. Wait 30 seconds." : "That password is wrong.", true);
+        $("pw").select();
+      }, function () {
+        $("go").disabled = false;
+        show("No answer from this page. Try again.", true);
+      });
+    };
+    askPeers(info);
+  }, function () { showForm(null); });
+})();
+</script>
+</body>
+</html>

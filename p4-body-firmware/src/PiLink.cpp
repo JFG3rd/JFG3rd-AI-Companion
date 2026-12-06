@@ -46,6 +46,13 @@ void PiLink::setTarget(const char* host, uint16_t port)
     _target_changed = true;
 }
 
+void PiLink::setCredentials(const PiCreds& creds)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    *_creds         = creds;
+    _target_changed = true;  // reconnect: plain -> TLS after pairing, or a new certificate
+}
+
 bool PiLink::send(const char* data, size_t len)
 {
     if (!_connected.load() || len == 0 || len >= proto::kMaxMessage ||
@@ -135,6 +142,7 @@ void PiLink::connect(uint32_t now_ms)
         std::lock_guard<std::mutex> lock(_mutex);
         std::snprintf(host, sizeof(host), "%s", _target_host);
         port = _target_port;
+        *_conn_creds = *_creds;
         std::snprintf(_status.host, sizeof(_status.host), "%s", host);
         _status.port = port;
     }
@@ -142,7 +150,10 @@ void PiLink::connect(uint32_t now_ms)
         _next_try_ms = now_ms + 1000;  // nothing to connect to until the console sets a host
         return;
     }
-    std::snprintf(_uri, sizeof(_uri), "ws://%s:%u%s", host, static_cast<unsigned>(port), config::PI_PATH);
+    const bool tls = _conn_creds->usable();
+    _secure.store(tls);
+    std::snprintf(_uri, sizeof(_uri), "%s://%s:%u%s", tls ? "wss" : "ws", host,
+                  static_cast<unsigned>(tls ? port + 1 : port), config::PI_PATH);
 
     esp_websocket_client_config_t cfg = {};
     cfg.uri                     = _uri;
@@ -152,7 +163,16 @@ void PiLink::connect(uint32_t now_ms)
     cfg.pingpong_timeout_sec    = config::WS_PONG_TIMEOUT_S;
     cfg.disable_pingpong_discon = false;
     cfg.buffer_size             = static_cast<int>(proto::kMaxMessage);
-    cfg.task_stack              = 6144;
+    cfg.task_stack              = tls ? 8192 : 6144;
+    if (tls) {  // the Pi's certificate from the pinned CA, ours as the client certificate
+        cfg.cert_pem         = reinterpret_cast<const char*>(_conn_creds->ca);
+        cfg.cert_len         = _conn_creds->ca_len;
+        cfg.client_cert      = reinterpret_cast<const char*>(_conn_creds->cert);
+        cfg.client_cert_len  = _conn_creds->cert_len;
+        cfg.client_key       = reinterpret_cast<const char*>(_conn_creds->key);
+        cfg.client_key_len   = _conn_creds->key_len;
+        cfg.cert_common_name = kPiCertName;
+    }
 
     _client = esp_websocket_client_init(&cfg);
     if (!_client) {

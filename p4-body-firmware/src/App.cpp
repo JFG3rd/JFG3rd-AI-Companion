@@ -340,6 +340,12 @@ void App::initKeys()
 
 void App::initNetwork()
 {
+    // M1.4: before the links (they take its credentials). Small NVS blobs through settings_mgr.
+    const BlobStore store = {
+        [](const char* name, void* buf, size_t len) { return settings_mgr_load_blob(name, buf, len); },
+        [](const char* name, const void* buf, size_t len) { return settings_mgr_save_blob(name, buf, len) == ESP_OK; },
+    };
+    _trust.begin(_device_id, store);
     _link.begin();
     _link.setTarget(_settings.pi_host, _settings.pi_port);
     uint8_t volume = 70;
@@ -362,9 +368,36 @@ void App::initNetwork()
     }
     const web_callbacks_t cb = {webStatus,     webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress,
                                 webCameraTake, webCameraDone,  webLiveBegin,       webLiveEnd,   webLiveFrame,
-                                webCameraSize};
+                                webCameraSize, webForgetPi};
+    web_server_auth_init(OTA_PASSWORD);
+    {
+        size_t cert_len = 0, key_len = 0;
+        const uint8_t* cert = _trust.serverCert(cert_len);
+        const uint8_t* key  = _trust.key(key_len);
+        if (cert && key) web_server_set_tls(cert, cert_len, key, key_len);
+    }
     web_server_start(&cb);
+    {
+        // The camera key the Pi gave us earlier (none yet: the camera answers 401 until it does).
+        char key[proto::kCameraKeyLen + 1] = "";
+        if (settings_mgr_load_blob("camkey", key, sizeof(key)) && std::strlen(key) == proto::kCameraKeyLen) {
+            web_server_set_camera_key(key);
+        }
+        ESP_LOGI(TAG, "camera key: %s", web_server_camera_locked() ? "set" : "none yet (camera locked)");
+    }
+    {
+        // The login settings the Pi gave us earlier (else only the OTA password logs in).
+        static proto::AuthConfig auth;
+        if (settings_mgr_load_blob("auth", &auth, sizeof(auth)) &&
+            web_server_set_auth(auth.gen, auth.key, auth.salt, auth.rounds, auth.hash)) {
+            web_server_set_peers(auth.peer_panel, auth.peer_head, auth.peer_body);
+        }
+        std::memset(&auth, 0, sizeof(auth));
+        ESP_LOGI(TAG, "login: %s", web_server_auth_shared() ? "the Pi's (one login for all three pages)"
+                                                              : "the OTA password only (not paired yet)");
+    }
     _fetcher.start();  // image cards from the Pi
+    applyTrust();
     // Other devices on the network probe the console (e.g. ONVIF camera scans, POST
     // /onvif/device_service every few seconds): each refusal logged two warnings.
     esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
@@ -404,6 +437,10 @@ void App::tick(uint32_t now)
     if (_card.expire(now)) {
         ESP_LOGI(TAG, "card expired");
         _card_dirty = true;
+    }
+    if (_wake_until_ms != 0 && static_cast<int32_t>(now - _wake_until_ms) >= 0) {
+        _wake_until_ms = 0;
+        if (_model.mood() == body::Mood::Surprised) _model.setMood(body::Mood::Neutral, 0.7f);  // unless the Pi set one
     }
     _model.update(now);
     if (_render_rate.due(now)) {
@@ -543,8 +580,33 @@ void App::pollKeyLevels()
     }
 }
 
+void App::applyTrust()
+{
+    _link.setCredentials(_trust.creds());
+    if (_audio_ok) _audio.setCredentials(_trust.creds());
+    _fetcher.setCredentials(_trust.creds());
+}
+
+void App::showPairing(uint32_t now)
+{
+    std::snprintf(_caption.text, sizeof(_caption.text),
+                  "Pairing with the Pi: code %s. Accept it on Companion Control (Settings).", _trust.code());
+    _caption.you   = false;
+    _caption.comic = false;
+    _caption_until = (now ? now : 1) + 15u * 60u * 1000u;
+    _caption_dirty = true;
+}
+
 void App::pollLink(uint32_t now)
 {
+    if (_forget_pi.exchange(false)) {
+        _trust.forget();
+        applyTrust();
+        size_t cert_len = 0, key_len = 0;
+        const uint8_t* cert = _trust.serverCert(cert_len);
+        const uint8_t* key  = _trust.key(key_len);
+        if (cert && key) web_server_set_tls(cert, cert_len, key, key_len);
+    }
     if (_link.takeDisconnectedEvent()) {
         _session = false;
         _rtt_ms  = -1;
@@ -579,8 +641,16 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 ESP_LOGI(TAG, "session established (protocol v%d)", in.proto);
                 sendBodyState(now);
                 updateLeds();
+            } else if (in.pairing) {  // M1.4: wait for Accept on the panel; show the code meanwhile
+                static auto* ca = static_cast<uint8_t*>(heap_caps_malloc(proto::kDerMax, MALLOC_CAP_SPIRAM));
+                size_t ca_len = 0;
+                if (ca && proto::parsePairingCa(_rx, len, ca, proto::kDerMax, ca_len) && _trust.startPairing(ca, ca_len)) {
+                    showPairing(now);
+                } else {
+                    ESP_LOGE(TAG, "pairing: the Pi's CA is unusable");
+                }
             } else {
-                ESP_LOGE(TAG, "Pi rejected hello (protocol or role mismatch?)");
+                ESP_LOGE(TAG, "Pi rejected hello (protocol or role mismatch, not paired?)");
             }
             break;
 
@@ -785,6 +855,71 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             break;
         }
 
+        case InType::Cert: {  // M1.4: our certificate (after Accept, or renewed)
+            static auto* der = static_cast<uint8_t*>(heap_caps_malloc(proto::kDerMax, MALLOC_CAP_SPIRAM));
+            size_t der_len = 0;
+            const bool renewal = _session;
+            if (!der || !proto::parseCert(_rx, len, der, proto::kDerMax, der_len) || !_trust.takeCert(der, der_len)) {
+                if (renewal) sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            if (renewal) sendAck(in, true, nullptr, now);
+            if (_caption_until && !renewal) {
+                std::snprintf(_caption.text, sizeof(_caption.text), "Paired with the Pi.");
+                _caption_until = (now ? now : 1) + 5000u;
+                _caption_dirty = true;
+            }
+            size_t cert_len = 0, key_len = 0;
+            const uint8_t* cert = _trust.serverCert(cert_len);
+            const uint8_t* key  = _trust.key(key_len);
+            if (cert && key) web_server_set_tls(cert, cert_len, key, key_len);
+            applyTrust();  // the links reconnect over TLS
+            break;
+        }
+
+        case InType::AuthConfig: {  // M1.4: the one login; only over the TLS link, never logged
+            static proto::AuthConfig cfg, saved;
+            if (!_link.secure() || !proto::parseAuthConfig(_rx, len, cfg) ||
+                !web_server_set_auth(cfg.gen, cfg.key, cfg.salt, cfg.rounds, cfg.hash)) {
+                sendAck(in, false, _link.secure() ? "invalid_fields" : "not_tls", now);
+                break;
+            }
+            web_server_set_peers(cfg.peer_panel, cfg.peer_head, cfg.peer_body);
+            if (!net_mgr_time_is_valid() && cfg.now > 0) net_mgr_set_time(cfg.now, NET_TIME_BROWSER);
+            cfg.now = 0;  // not kept: a flash write per session is not worth it
+            if (!settings_mgr_load_blob("auth", &saved, sizeof(saved)) || std::memcmp(&saved, &cfg, sizeof(cfg)) != 0) {
+                settings_mgr_save_blob("auth", &cfg, sizeof(cfg));
+                ESP_LOGW(TAG, "login settings from the Pi saved (generation %lu)", static_cast<unsigned long>(cfg.gen));
+            }
+            std::memset(&cfg, 0, sizeof(cfg));
+            std::memset(&saved, 0, sizeof(saved));
+            sendAck(in, true, nullptr, now);
+            break;
+        }
+
+        case InType::CameraKey: {  // the key the camera routes require; saved, never logged
+            char key[proto::kCameraKeyLen + 1];
+            if (!_link.secure()) {  // M1.4: secrets only over the TLS link to the paired Pi
+                sendAck(in, false, "not_tls", now);
+                break;
+            }
+            if (!proto::parseCameraKey(_rx, len, key, sizeof(key))) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            char saved[proto::kCameraKeyLen + 1] = "";
+            settings_mgr_load_blob("camkey", saved, sizeof(saved));
+            if (std::strncmp(saved, key, sizeof(key)) != 0) {
+                settings_mgr_save_blob("camkey", key, sizeof(key));
+                ESP_LOGW(TAG, "camera key %s by the Pi", saved[0] ? "changed" : "set");
+            }
+            web_server_set_camera_key(key);
+            std::memset(saved, 0, sizeof(saved));
+            std::memset(key, 0, sizeof(key));
+            sendAck(in, true, nullptr, now);
+            break;
+        }
+
         case InType::Privacy:  // a voice command: the Pi may switch privacy on, never off
             if (!proto::parsePrivacyRequest(_rx, len)) {
                 sendAck(in, false, "only_on", now);
@@ -823,6 +958,13 @@ void App::pollInput(uint32_t now)
                 continue;  // the menu's own controls handle it (swipes still bubble up to the screen)
             }
             ++_touches;
+            if (_model.mood() == body::Mood::Sleepy) {
+                // A poke wakes the sleepy robot: surprised at once (the touch still goes to the Pi, which
+                // wakes the head too), then neutral.
+                _model.setMood(body::Mood::Surprised, config::WAKE_SURPRISE_INTENSITY);
+                _wake_until_ms = (now + config::WAKE_SURPRISE_MS) | 1u;
+                ESP_LOGI(TAG, "poke on the sleepy body: waking up");
+            }
             const body::Pose& pose = _model.pose();
             const auto gesture     = static_cast<proto::TouchGesture>(ev.a);
             if (gesture == proto::TouchGesture::Tap && handlePromptTap(ev.x, ev.y, now)) {
@@ -1421,6 +1563,8 @@ void App::sendHello(uint32_t now)
     info.caps       = kCaps;
     info.caps_count = sizeof(kCaps) / sizeof(kCaps[0]);
     info.role       = "body";
+    info.name       = net_mgr_get_mdns_host();  // its certificate is for <name>.local
+    info.csr        = _trust.csr();             // M1.4: for pairing (the Pi ignores it when paired)
     transmit(proto::encodeHello(_tx, sizeof(_tx), info, ++_seq, now));
 }
 
@@ -1664,9 +1808,17 @@ size_t App::webStatus(char* buf, size_t cap)
         doc["camera_size"] = name;
     }
     doc["live_clients"] = app._camera.liveClients();
+    doc["camera_locked"] = web_server_camera_locked();  // a key is set (never the key itself)
+    doc["paired"]        = app._trust.paired();
+    if (app._trust.pairing()) doc["pairing_code"] = app._trust.code();
+    doc["auth"]          = web_server_auth_shared() ? "shared" : "local";
+    {
+        char fp[100];
+        if (app._trust.caFingerprint(fp, sizeof(fp))) doc["ca_fingerprint"] = fp;
+    }
     if (app._net_ok) {
         char url[48];
-        std::snprintf(url, sizeof(url), "http://%s.local/", net_mgr_get_mdns_host());
+        std::snprintf(url, sizeof(url), "https://%s.local/", net_mgr_get_mdns_host());
         doc["url"] = url;
     }
     const size_t n = serializeJson(doc, buf, cap);
@@ -1695,6 +1847,7 @@ int App::webCameraTake(int aim_s, const uint8_t** jpeg, size_t* len)
 }
 
 void App::webCameraDone() { instance()._camera.done(); }
+void App::webForgetPi() { instance()._forget_pi.store(true); }
 
 int App::webLiveBegin()
 {

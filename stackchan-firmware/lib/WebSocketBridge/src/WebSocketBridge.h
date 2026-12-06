@@ -84,6 +84,13 @@ public:
     // connected), then read what it found. scanning = still running.
     void requestScan() { _scan_wanted = true; }
     size_t scanResults(ScanResult* out, size_t max, bool& scanning) const;
+    // M1.4: the robot CA, the head's certificate and key (PEM). With them the link is wss:// to
+    // port + 1 (the Pi's TLS port; its certificate checked against the CA, ours as the client
+    // certificate); without (nullptr or ""), plain ws:// to port, which the Pi takes for pairing only.
+    // Reconnects. Copied.
+    void setCredentials(const char* ca_pem, const char* cert_pem, const char* key_pem);
+    bool secure() const { return _secure.load(); }
+    static constexpr size_t kPemMax = 1600;
 
 private:
     static void taskEntry(void* arg);
@@ -112,6 +119,16 @@ private:
     std::atomic<uint32_t> _rx_dropped{0};
 
     bool _ws_started  = false;
+    std::atomic<bool> _secure{false};
+    std::atomic<bool> _creds_changed{false};
+    // In PSRAM (allocated in begin(); internal RAM is scarce): the pending ones guarded by _mutex,
+    // the active ones the network task's (the client keeps pointers into them). kPemMax each.
+    char* _pending_ca   = nullptr;
+    char* _pending_cert = nullptr;
+    char* _pending_key  = nullptr;
+    char* _active_ca    = nullptr;
+    char* _active_cert  = nullptr;
+    char* _active_key   = nullptr;
     bool _ota_enabled = false;
     bool _ota_started = false;
     uint32_t _reconnect_ms = 0;

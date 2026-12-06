@@ -14,7 +14,7 @@ from websockets.asyncio.client import connect
 from companion.llm.claude import MAX_TOKENS, MAX_TOKENS_SCREEN, ClaudeError, plain_history, user_text
 from companion.workspace import ConversationLog, check_attachments, describe, docx_text, guess_lang
 from test_claude import make
-from test_web_panel import PASSWORD, http_get, panel, recv_type, token_from  # noqa: F401
+from test_web_panel import PASSWORD, http_get, panel, recv_type, ws_headers  # noqa: F401
 
 
 def png_b64(size: tuple[int, int] = (40, 30)) -> str:
@@ -177,8 +177,7 @@ async def test_panel_chat_channel(panel):  # noqa: F811
     panel._runner.workspace = log
     panel._runner.listen = listen = FakeListen()
     assert (await http_get(panel.port, "/workspace"))[0] == 200
-    _, page = await http_get(panel.port, "/")
-    async with connect(f"ws://127.0.0.1:{panel.port}/ws?token={token_from(page)}") as ws:
+    async with connect(f"ws://127.0.0.1:{panel.port}/ws", additional_headers=ws_headers(panel)) as ws:
         first = await recv_type(ws, "chat")
         assert first["op"] == "reset" and first["turns"][0]["text"] == "earlier"
         await ws.send(json.dumps({"type": "chat", "id": 7, "text": "Was ist das?", "images": [pic()],
@@ -250,7 +249,7 @@ async def test_archive_files_are_served_behind_the_password(panel, tmp_path):  #
     pdf = check_attachments([], [{"name": "my report.pdf", "media_type": "application/pdf",
                                    "data": b64(b"%PDF-1.4 x")}])  # fmt: skip
     entry_id = archive.add("Summarise", "It says x.", attachments=pdf)
-    assert (await http_get(panel.port, f"/archive-file/{entry_id}/0", password=None))[0] == 401
+    assert (await http_get(panel.port, f"/archive-file/{entry_id}/0", cookie=None))[0] == 401
     status, body = await http_get(panel.port, f"/archive-file/{entry_id}/0")
     assert status == 200 and body == b"%PDF-1.4 x"
     assert (await http_get(panel.port, f"/archive-file/{entry_id}/1"))[0] == 404

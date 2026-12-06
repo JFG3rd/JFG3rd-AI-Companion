@@ -46,6 +46,17 @@
         "body"
       ],
       "description": "Device role. Missing in hello = head (StackChan firmware before roles existed)."
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "M1.4: the device's network name; its certificate is for <name>.local."
+    },
+    "csr": {
+      "type": "string",
+      "maxLength": 600,
+      "pattern": "^[A-Za-z0-9+/=]+$",
+      "description": "M1.4, TLS port only: a certificate signing request (base64 DER, EC P-256) for pairing. Sent by a device without a (known) certificate."
     }
   }
 }

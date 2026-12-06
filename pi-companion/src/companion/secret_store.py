@@ -14,11 +14,11 @@ from pathlib import Path
 
 
 class SecretStore:
-    def __init__(self, path: Path) -> None:
-        self._path = path
+    def __init__(self, path: Path | None) -> None:
+        self._path = path  # None: kept in memory only (tests)
         self._values: dict[str, str] = {}
-        with contextlib.suppress(OSError, ValueError, TypeError):
-            data = json.loads(path.read_text())
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError):
+            data = json.loads(path.read_text())  # type: ignore[union-attr]
             self._values = {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
     def get(self, name: str) -> str | None:
@@ -35,6 +35,8 @@ class SecretStore:
         return True
 
     def _write(self) -> None:
+        if self._path is None:
+            return
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(".tmp")
         with contextlib.suppress(FileNotFoundError):

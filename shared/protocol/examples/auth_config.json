@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "type": "auth_config",
+  "seq": 5,
+  "t_ms": 1400,
+  "request_id": "pi-4",
+  "gen": 1,
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "salt": "000102030405060708090a0b0c0d0e0f",
+  "rounds": 10000,
+  "hash": "e515070e0353a7db013961984b87babb9edccff4aadff4d081a0cfffc316e8bf",
+  "peers": {
+    "panel": "https://192.168.1.10:8443",
+    "head": "https://192.168.1.11",
+    "body": "https://192.168.1.12"
+  },
+  "now": 1800000000
+}

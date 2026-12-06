@@ -15,7 +15,7 @@ follow-up window: it listens 6 s after an answer) since 2026-12-04.
 Slice F (interrupting by voice; the echo cancelled on the body) and the body camera (*What is this?*, *Scan*)
 since 2026-12-04.
 Slice E (speaking behaviour: beats, blinks and eyes with the phrases) since 2026-12-04.
-**Next: the Pi swap (2026-12-05, M12); the radar calibration by voice (step 5) later, when the user wants it; then M1.4 logins.**
+**Next: the M1.4 rollout (logins and HTTPS, built 2026-12-05); the Pi swap (M12); the radar calibration by voice (step 5) later, when the user wants it.**
 
 **Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
 1. **A few days of daily use of listening** (small fixes only):
@@ -141,19 +141,28 @@ on real hardware.
 - [ ] Arm control on its own (needs the `gesture` message), neutral-pitch fine-tuning
 - [ ] Later parts of the Pi website: transcripts, settings, logs and latency dashboards (see ARCHITECTURE.md)
 
-## Milestone 1.4: Login security for every web page (planned, not started)
+## Milestone 1.4: Login security for every web page (built 2026-12-05; rollout and the browser checks open)
 
 Asked for 2026-12-01 (user). Today the control panel uses HTTP Basic auth with one shared password, and the
 head's and the body's device consoles have no login at all (only the body's firmware upload needs the OTA
 password).
 
-- [ ] Stronger login for the control panel (not one shared password sent with every request)
-- [ ] A login for the head's and the body's device consoles too, including their settings and actions
-- [ ] **From the control panel straight into the head's and the body's pages:** someone logged in to the
-  panel opens them from its links without logging in again; anyone else has to log in
-- [ ] Keep it working without the internet and without the Pi where it does today (the device pages work
-  on their own); secrets stay out of the repository
-- [ ] Docs: UsersManual (logins, how to reset a forgotten password), ARCHITECTURE
+- [x] Stronger login for the control panel (not one shared password sent with every request): a session cookie
+  over HTTPS, the password changeable on the panel, *Log out everywhere* (2026-12-05)
+- [x] **HTTPS with the robot's own CA** (user, 2026-12-05): installed once per computer or phone; pairing for the
+  head and the body (a code on both screens), the device link over TLS with client certificates
+- [x] **The body camera locked to the Pi (2026-12-05):** `X-Camera-Key` on every camera route, the key from the Pi
+  (`camera_key`); the panel's live view relayed by the Pi. Still open: the body's settings page can change
+  `pi_host` (closed by the logins below)
+- [x] A login for the head's and the body's device consoles too, including their settings and actions
+- [x] **One login for all three** (user: "go to each device's page plus Companion Control without entering a
+  password once a login has occurred from one of the three"): links carry it, a login page asks the others first
+- [x] Keep it working without the internet and without the Pi where it does today (the device pages check the
+  password themselves; the OTA password is their maintenance login); secrets stay out of the repository
+- [x] Docs: UsersManual (logins, the CA, pairing, a forgotten password), ARCHITECTURE, PROTOCOL
+- [ ] **Rollout on the unit:** the Pi (with `allow_plain` while updating), the CA on the Mac and the iPhone, the
+  body and the head over OTA, pairing both, `allow_plain` off; then the browser checks (one login across the three,
+  Pi off, Log out everywhere) and the head's face frame rate during a page load
 
 ## Milestone 1.1: StackChan device console
 
@@ -324,7 +333,7 @@ and moves with the head: low resolution, but it sees where the robot looks, for 
   Workspace page, a short summary spoken), by voice, from the panel's menu, the body's menu and *Take a picture*
   on the Workspace page; through the T5 path, kept in the archive with the answer; the photo shown on the body.
 - [x] **Viewfinder and live view** (2026-12-04): a live picture beside the body with a 3-2-1 countdown before each
-  photo (a tap takes it at once); the panel's *Camera* card with an MJPEG live view straight from the body.
+  photo (a tap takes it at once); the panel's *Camera* card with a live view (relayed by the Pi since 2026-12-05).
 - [ ] Maybe: 1920×1080 photos for small print (the sensor's other mode; twice the tokens); faces found on the P4.
 - A live view on the panel / device console (LAN only) for aiming and setup.
 - **Presence and faces on the P4** (ESP-DL face detection): direction and size of faces to the Pi; confirms

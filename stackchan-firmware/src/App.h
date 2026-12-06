@@ -20,7 +20,10 @@
 #include "SpatialAttention.h"
 #include "RateLimiter.h"
 #include "StackChanHeadActuator.h"
+#include <atomic>
+
 #include "StatusView.h"
+#include "DeviceTrust.h"
 #include "WebPortal.h"
 #include "WebSocketBridge.h"
 #include "WifiStore.h"
@@ -47,6 +50,10 @@ private:
     void applySpeech(face::FaceParams& p, uint32_t now);
     void applyMoodToLife();
     void updateIdle(uint32_t now);
+    // Sleepy (the Pi's mood, or the idle drowsy/asleep): the head and the eyes hold still.
+    bool sleepy() const { return _mixer.mood() == face::Mood::Sleepy; }
+    void wakeUp(uint32_t now);         // a poke while sleepy: awake, surprised, no longer sleepy
+    void startSurprise(uint32_t now);  // the wake-up look (WAKE_SURPRISE_MS)
     void updateListenFace(uint32_t now);
     void pollTouch(uint32_t now);
     void updateLeds(uint32_t now);
@@ -79,6 +86,9 @@ private:
     WifiStore _wifi;  // the saved networks: before _bridge and _portal, which use it
     WebSocketBridge _bridge;
     WebPortal _portal;
+    DeviceTrust _trust;                   // M1.4: key, pinned CA, certificate, pairing
+    std::atomic<bool> _forget_pi{false};  // set from the portal (main loop), taken in tick()
+    void applyTrust();                    // the credentials to the link, the certificate to HTTPS
     StatusView _view;
     FaceEngine _face;
     ScreenTask _screen;           // draws the face and the status screen on the other core
@@ -101,6 +111,7 @@ private:
     face::IdleBehaviour _idle;           // drowsy / asleep / waking when nobody interacts
     face::Mood _pi_mood   = face::Mood::Neutral;  // the mood the Pi last set (restored after waking)
     float _pi_intensity   = 0.7f;
+    uint32_t _wake_until_ms = 0;  // the wake-up surprise ends (0 = none)
     // Lip-sync (`mouth` from the Pi): the last level, when it came, the smoothed mouth.
     float _mouth_target       = 0.0f;
     uint32_t _mouth_at        = 0;

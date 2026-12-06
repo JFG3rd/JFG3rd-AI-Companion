@@ -11,9 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import urllib.error
-import urllib.request
 from typing import Any
+
+from companion.stackchan import device_web
 
 log = logging.getLogger(__name__)
 
@@ -44,16 +44,22 @@ def describe(status: dict[str, Any]) -> str | None:
 
 
 def _get(url: str) -> dict[str, Any] | None:
-    try:
-        with urllib.request.urlopen(url, timeout=4.0) as resp:
-            data = json.loads(resp.read(64_000))
-            return data if isinstance(data, dict) else None
-    except (urllib.error.URLError, OSError, ValueError):
+    code, body = device_web.get(url, 4.0)
+    if code != 200:
         return None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
-async def log_head_start(host: str, port: int = 80) -> None:
-    status = await asyncio.to_thread(_get, f"http://{host}:{port}/api/status")
+async def log_head_start(session: Any) -> None:
+    """On a head session: its /api/status (HTTPS and the Pi's cookie when paired)."""
+    base = device_web.base(session)
+    if base is None:
+        return
+    status = await asyncio.to_thread(_get, f"{base}/api/status")
     if status is None:
         return
     text = describe(status)

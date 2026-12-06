@@ -56,6 +56,17 @@ function renderNav(s) {
     });
 }
 
+/* M1.4: "log in first": to the login page, back here after. */
+(function () {
+    var plain = window.fetch.bind(window);
+    window.fetch = function (url, opts) {
+        return plain(url, opts).then(function (r) {
+            if (r.status === 401) location.assign("/login?next=" + encodeURIComponent(location.pathname));
+            return r;
+        });
+    };
+})();
+
 document.addEventListener("DOMContentLoaded", function () {
     renderNav(null);
     fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {

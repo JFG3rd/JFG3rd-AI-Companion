@@ -9,15 +9,24 @@ or the same device_id: devices reconnect with backoff after Wi-Fi drops, and the
 stale socket may not have timed out yet. Different roles coexist. Nothing here
 is on the real-time path: every device keeps animating on its own while its
 link is down.
+
+M1.4 (2026-12-05): with ``security`` the devices connect to a TLS port (``tls_port``) and show a
+client certificate from the robot's CA. Only such *trusted* sessions get secrets (the camera key,
+the login settings). A device without a certificate sends a signing request in ``hello`` and waits
+for *Accept* on the panel (pairing.py). The plain port stays for the simulators on this Pi and,
+while ``allow_plain`` is on, for devices with older firmware.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import contextlib as _ctx
+import ipaddress
 import itertools
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -63,15 +72,19 @@ class DeviceServer:
         cfg: StackChanConfig,
         state: StackChanState | Mapping[Role, DeviceState],
         latency: LatencyTracker | None = None,
+        security: Any = None,
     ) -> None:
         self._cfg = cfg
+        self.security = security  # companion.security.Security, or None (tests, no TLS)
+        if security is not None:
+            security.server = self
+        self._tls_server: Server | None = None
         states = dict(state) if isinstance(state, Mapping) else {Role.HEAD: state}
         states.setdefault(Role.HEAD, StackChanState())
         states.setdefault(Role.BODY, BodyState())
         self.states: dict[Role, DeviceState] = states
         self._latency = latency or LatencyTracker(enabled=False)
         self._server: Server | None = None
-        self._background: set[asyncio.Task[None]] = set()  # fire-and-forget tasks, kept referenced
         self._sessions: dict[Role, DeviceSession] = {}
         self._ready = {role: asyncio.Event() for role in Role}
         self._request_ids = itertools.count(1)
@@ -85,6 +98,16 @@ class DeviceServer:
         # The body's keycaps (key, action) and its privacy switch (on), for the listening service.
         self.on_button: Callable[[str, str, Role], None] | None = None  # (key, action, which device)
         self.on_privacy: Callable[[bool], None] | None = None
+        # A touch on either screen (role, the message): wake.py wakes a sleepy robot.
+        self.on_touch: Callable[[Role, dict[str, Any]], None] | None = None
+        # The emotion last sent to every device, and a counter that moves with each (wake.py).
+        self.mood: tuple[str, float] = ("neutral", 0.7)
+        self.mood_seq = 0
+        # Called (as a task) when any device session starts (security.py: certificates, the login,
+        # the camera key; only for trusted sessions).
+        self.on_session: Callable[[DeviceSession], Awaitable[None]] | None = (
+            security.on_session if security is not None else None
+        )
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -92,6 +115,21 @@ class DeviceServer:
             self._handle, self._cfg.listen_host, self._cfg.listen_port, process_request=self._process_request
         )
         log.info("waiting for devices on ws://%s:%d%s", self._cfg.listen_host, self.port, self._cfg.path)
+        if self.security is not None:
+            self._tls_server = await serve(
+                self._handle,
+                self._cfg.listen_host,
+                self._cfg.tls_port,
+                process_request=self._process_request,
+                ssl=self.security.device_ssl(),
+            )
+            log.info(
+                "paired devices on wss://%s:%d%s (plain port: %s)",
+                self._cfg.listen_host,
+                self.tls_port,
+                self._cfg.path,
+                "open for older firmware" if self._cfg.allow_plain else "this Pi only",
+            )
         self._ping_task = asyncio.create_task(self._ping_loop(), name="device-ping")
 
     async def stop(self) -> None:
@@ -101,14 +139,20 @@ class DeviceServer:
                 await self._ping_task
         for session in list(self._sessions.values()):
             self._drop(session, NotConnectedError("server stopping"))
-        if self._server:
-            self._server.close()
-            await self._server.wait_closed()
+        for srv in (self._server, self._tls_server):
+            if srv:
+                srv.close()
+                await srv.wait_closed()
 
     @property
     def port(self) -> int:
         assert self._server is not None
         return next(iter(self._server.sockets)).getsockname()[1]
+
+    @property
+    def tls_port(self) -> int:
+        assert self._tls_server is not None
+        return next(iter(self._tls_server.sockets)).getsockname()[1]
 
     @property
     def latency(self) -> LatencyTracker:
@@ -166,6 +210,9 @@ class DeviceServer:
     ) -> list[Role]:
         """Send to every connected device (or the given roles). Returns who got it; never raises."""
         delivered: list[Role] = []
+        if msg_type == MsgType.EMOTION and roles is None:
+            self.mood = (str(fields.get("name", "neutral")), float(fields.get("intensity", 0.7)))
+            self.mood_seq += 1
         for session in self.sessions():
             if roles is not None and session.role not in roles:
                 continue
@@ -188,6 +235,11 @@ class DeviceServer:
         """GET /card/<token>?w=&h= : a card the Pi drew, as RGB565 for the body (cards/store.py).
         Everything else goes on to the WebSocket handshake."""
         url = urlsplit(request.path)
+        # The device path stays open on the plain port: a device without a certificate pairs there
+        # (_on_hello); cards and audio need the TLS port (or allow_plain, or this Pi).
+        if url.path != self._cfg.path and not self._may_connect(connection):
+            log.warning("refused %s over the plain port from %s", url.path, connection.remote_address)
+            return Response(403, "Forbidden", Headers([("Content-Length", "0")]), b"")
         if not url.path.startswith("/card/"):
             return None
         query = parse_qs(url.query)
@@ -208,11 +260,29 @@ class DeviceServer:
         )
         return Response(200, "OK", headers, pixels)
 
+    def _may_connect(self, conn: ServerConnection) -> bool:
+        """Plain links: from this Pi always; from elsewhere only without security or with allow_plain."""
+        if self.security is None or self._cfg.allow_plain or _tls_of(conn) is not None:
+            return True
+        peer = conn.remote_address
+        with _ctx.suppress(ValueError, TypeError, IndexError):
+            return ipaddress.ip_address(peer[0]).is_loopback
+        return False
+
     # ------------------------------------------------------------------ connections
     async def _handle(self, conn: ServerConnection) -> None:
         path = conn.request.path if conn.request else ""
         peer = conn.remote_address
+        tls = _tls_of(conn)
+        cert_der = tls.getpeercert(binary_form=True) if tls is not None else None
         if path == AUDIO_PATH and self.audio is not None:
+            if tls is not None and (
+                self.security is None
+                or (p := self.security.pairing.match(cert_der)) is None
+                or p.role != "body"
+            ):
+                await conn.close(1008, "not paired")
+                return
             await self.audio.handle(conn)  # the body's voice link (binary frames)
             return
         if path != self._cfg.path:
@@ -232,7 +302,7 @@ class DeviceServer:
                 return
             if hello is None:
                 return
-            session = await self._on_hello(conn, hello)
+            session = await self._on_hello(conn, hello, tls is not None, cert_der)
             if session is None:
                 return
             async for raw in conn:
@@ -258,7 +328,9 @@ class DeviceServer:
                 log.debug("ignoring %r before hello", msg["type"])
         return None
 
-    async def _on_hello(self, conn: ServerConnection, msg: dict[str, Any]) -> DeviceSession | None:
+    async def _on_hello(
+        self, conn: ServerConnection, msg: dict[str, Any], tls: bool = False, cert_der: bytes | None = None
+    ) -> DeviceSession | None:
         peer_min = int(msg.get("proto_min", 1))
         peer_max = int(msg.get("proto_max", peer_min))
         version = negotiate(peer_min, peer_max)
@@ -279,6 +351,26 @@ class DeviceServer:
         except ProtocolError as exc:
             log.error("rejecting device %s: %s", msg.get("device_id"), exc)
             await self._reject(conn, "unknown_role", 1008)
+            return None
+
+        trusted = False
+        if tls and self.security is not None:
+            paired = self.security.pairing.match(cert_der)
+            if paired is None or paired.role != role.value:
+                await self._pair(conn, msg, role)  # waits for Accept on the panel, then closes
+                return None
+            trusted = True
+        elif self.security is not None and isinstance(msg.get("csr"), str):
+            # New firmware without a certificate (any plain link, allow_plain or not): pairing.
+            await self._pair(conn, msg, role)
+            return None
+        elif not self._may_connect(conn):
+            # The plain port from another machine and no signing request: no session. (Pairing there is fine:
+            # everything in it is public, and the code on both screens catches a machine in between.)
+            log.warning(
+                "%s from %s on the plain port: it has to use the TLS port", role.value, conn.remote_address
+            )
+            await self._reject(conn, "use_tls", 1008)
             return None
 
         caps = msg.get("caps", [])
@@ -302,6 +394,8 @@ class DeviceServer:
 
         state = self.states[role]
         session = DeviceSession(conn, role, info, state, self._request_ids, self._cfg.request_timeout_s)
+        session.trusted = trusted
+        session.cert_der = cert_der
         self._sessions[role] = session
         state.on_connect()
         state.device = info
@@ -317,19 +411,67 @@ class DeviceServer:
         self._ready[role].set()
         self._latency.mark(_CONNECTED_EVENT[role], peer=str(conn.remote_address), device=info.device_id)
         log.info(
-            "session with %s %s (firmware %s, protocol v%d, caps %s)",
+            "session with %s %s (firmware %s, protocol v%d, caps %s, %s)",
             role.value,
             info.device_id,
             info.firmware,
             version,
             ",".join(info.caps),
+            "paired, TLS" if trusted else "plain link",
         )
+        if self.on_session is not None:
+            self._spawn(self.on_session(session))
         if role is Role.HEAD and conn.remote_address:
             # A fresh start: log why (reset reason, previous run, crash dump; restarts.py).
-            task = asyncio.create_task(log_head_start(str(conn.remote_address[0])))
-            self._background.add(task)
-            task.add_done_callback(self._background.discard)
+            self._spawn(log_head_start(session))
         return session
+
+    def _spawn(self, coro: Awaitable[None]) -> None:
+        task = asyncio.ensure_future(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _pair(self, conn: ServerConnection, msg: dict[str, Any], role: Role) -> None:
+        """A device without a (known) certificate: show its request on the panel and wait for a decision."""
+        assert self.security is not None
+        from companion.web.certs import load_csr  # cryptography only where TLS is on
+
+        device_id = str(msg.get("device_id", "unknown"))[:40]
+        name = str(msg.get("name") or device_id)[:40]
+        address = str(conn.remote_address[0]) if conn.remote_address else "?"
+        csr = msg.get("csr")
+        if not isinstance(csr, str):
+            log.warning(
+                "%s %s from %s has no certificate and no signing request", role.value, device_id, address
+            )
+            await self._reject(conn, "not_paired", 1008)
+            return
+        try:
+            key = load_csr(csr)
+            req = self.security.pairing.request(device_id, role.value, name, address, key)
+        except ValueError as exc:
+            log.warning("pairing request from %s %s refused: %s", role.value, device_id, exc)
+            await self._reject(conn, "pairing_refused", 1008)
+            return
+        ca = base64.b64encode(self.security.ca.der).decode()
+        try:
+            await conn.send(Encoder().encode(MsgType.HELLO_ACK, accepted=False, error="pairing", ca=ca))
+            closed = asyncio.ensure_future(conn.wait_closed())
+            done, _ = await asyncio.wait({req.decided, closed}, return_when=asyncio.FIRST_COMPLETED)
+            closed.cancel()
+            if req.decided not in done:
+                return  # the device went away
+            if not req.decided.result():
+                await conn.close(1008, "pairing refused")
+                return
+            paired = next(p for p in self.security.pairing.paired() if p.device_id == device_id)
+            der = self.security.pairing.certificate_for(paired, address, None)
+            await conn.send(Encoder().encode(MsgType.CERT, kind="device", der=base64.b64encode(der).decode()))
+            await conn.close(1000, "paired")
+        except ConnectionClosed:
+            pass
+        finally:
+            self.security.pairing.withdraw(req)
 
     async def _reject(self, conn: ServerConnection, error: str, close_code: int, **fields: Any) -> None:
         with contextlib.suppress(ConnectionClosed):
@@ -398,6 +540,10 @@ class DeviceServer:
                 head.last_state = msg
             case MsgType.DIAG:
                 head.last_diag = msg
+            case MsgType.TOUCH:
+                # A poke on the head's screen (region "face"); sent while the face looks sleepy.
+                log.info("head touch: %s on %s", msg.get("gesture"), msg.get("region"))
+                self._touched(Role.HEAD, msg)
             case MsgType.BUTTON:
                 # The touch sensor on top of the head: a tap is the Talk key, as on the body.
                 key, action = msg.get("key"), msg.get("action")
@@ -410,6 +556,14 @@ class DeviceServer:
             case _:
                 return False
         return True
+
+    def _touched(self, role: Role, msg: dict[str, Any]) -> None:
+        if self.on_touch is None:
+            return
+        try:
+            self.on_touch(role, msg)
+        except Exception:  # a handler bug must not drop the session
+            log.exception("touch handler failed")
 
     def _on_body_message(self, msg: dict[str, Any]) -> bool:
         body = self.body
@@ -431,6 +585,7 @@ class DeviceServer:
                 body.last_touch = msg
                 body.touches += 1
                 log.info("body touch: %s on %s", msg.get("gesture"), msg.get("region"))
+                self._touched(Role.BODY, msg)
             case MsgType.BUTTON:
                 body.last_button = msg
                 body.buttons += 1
@@ -472,6 +627,12 @@ class DeviceServer:
             for role, result in zip(roles, results, strict=True):
                 if isinstance(result, BaseException):
                     log.debug("ping %s failed: %r", role, result)
+
+
+def _tls_of(conn: ServerConnection) -> Any:
+    """The connection's ssl object (TLS port), or None (plain)."""
+    transport = getattr(conn, "transport", None)
+    return transport.get_extra_info("ssl_object") if transport is not None else None
 
 
 StackChanServer = DeviceServer

@@ -1,6 +1,7 @@
 // Host-side tests for lib/BodyModel: pio test -e native
 #include <unity.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <initializer_list>
@@ -174,6 +175,34 @@ static void test_huff_jerks_arms_up_then_settles()
     TEST_ASSERT_FALSE(m.huffing());
     run(m, now, 3000);
     TEST_ASSERT_FLOAT_WITHIN(1.0f, rest, m.pose().arm_left_deg);  // back to the mood's pose
+}
+
+// Sleepy holds the body still: no breathing, no visible beat; waking brings both back.
+static void test_sleepy_body_holds_still()
+{
+    BodyModel m;
+    uint32_t t = 0;
+    m.update(t);
+    m.setMood(Mood::Sleepy, 1.0f);
+    for (int i = 0; i < 300; ++i) m.update(t += 33);  // 10 s
+    float breath = 0.0f, scale = 0.0f;
+    for (int i = 0; i < 300; ++i) {
+        m.update(t += 33);
+        breath = std::max(breath, m.pose().breath);
+        scale  = std::max(scale, m.pose().heart_scale);
+    }
+    TEST_ASSERT_TRUE(m.stillness() > 0.99f);
+    TEST_ASSERT_TRUE(breath < 0.01f);
+    TEST_ASSERT_TRUE(scale < 1.002f);
+    m.setMood(Mood::Surprised, 0.8f);
+    for (int i = 0; i < 150; ++i) m.update(t += 33);  // 5 s
+    TEST_ASSERT_TRUE(m.stillness() < 0.01f);
+    breath = 0.0f;
+    for (int i = 0; i < 150; ++i) {
+        m.update(t += 33);
+        breath = std::max(breath, m.pose().breath);
+    }
+    TEST_ASSERT_TRUE(breath > 0.3f);
 }
 
 static void test_mood_order_matches_protocol()
@@ -639,6 +668,7 @@ int main(int, char**)
     RUN_TEST(test_clock_wrap_is_safe);
     RUN_TEST(test_beat_pulse_shape);
     RUN_TEST(test_huff_jerks_arms_up_then_settles);
+    RUN_TEST(test_sleepy_body_holds_still);
     RUN_TEST(test_mood_order_matches_protocol);
     RUN_TEST(test_layout_landscape);
     RUN_TEST(test_layout_portrait);

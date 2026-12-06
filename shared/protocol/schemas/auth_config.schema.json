@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:auth_config",
+  "title": "auth_config (Pi -> paired head or body, acked; M1.4)",
+  "description": "The one login of the three web pages: the generation and signing key of the tokens, the PBKDF2-SHA256 hash of the password, and the three page addresses (the links between them and where login tickets may go). Only over the TLS link to a paired device; sent on every session and when the password changes or after Log out everywhere. Never logged.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "gen",
+    "key",
+    "salt",
+    "rounds",
+    "hash"
+  ],
+  "properties": {
+    "type": {
+      "const": "auth_config"
+    },
+    "gen": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "salt": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{2}){8,32}$"
+    },
+    "rounds": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 200000
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "peers": {
+      "type": "object",
+      "properties": {
+        "panel": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "head": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "body": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      },
+      "additionalProperties": false
+    },
+    "now": {
+      "type": "integer",
+      "description": "The Pi's clock (Unix seconds), for a device whose clock is not set."
+    }
+  }
+}

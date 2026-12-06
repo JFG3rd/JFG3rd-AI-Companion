@@ -31,6 +31,18 @@
                               Math.round(s.free_psram / 1024) + " KB PSRAM"),
                 row("Uptime", Math.round(s.uptime_ms / 1000) + " s")
             ].join("\n");
+            var pair = s.paired ? "Paired with the Pi: TLS link, one login for all three pages" +
+                                  (s.auth === "shared" ? "" : " (login settings not received yet)") +
+                                  (s.ca_fingerprint ? "\nRobot CA SHA-256 " + s.ca_fingerprint : "")
+                     : s.pairing_code ? "Waiting for Accept on Companion Control (Settings), code " + s.pairing_code
+                     : "Not paired: the body asks the Pi when it connects. Until then only the OTA password logs in.";
+            document.getElementById("pairState").textContent = pair;
+        }
+
+        function forgetPi() {
+            if (!confirm("Forget the Pi? The body pairs again: accept it on Companion Control with the code on its screen.")) return;
+            fetch("/api/pair/forget", { method: "POST" }).then(function (r) { return r.text(); })
+                .then(function (t) { slStatus("pairMsg", t, "success"); loadStatus(); });
         }
 
         function loadStatus() {
@@ -141,6 +153,13 @@
 
         <h2>Status</h2>
         <div class="flash-stats" id="status" style="white-space: pre-line; text-align: left;">loading…</div>
+
+        <hr style="margin: 24px 0;">
+
+        <h2>Pi pairing &amp; login</h2>
+        <div class="flash-stats" id="pairState" style="white-space: pre-line; text-align: left;">…</div>
+        <button class="button" onclick="forgetPi()" title="Erase the Pi's CA and this body's certificate">Forget the Pi</button>
+        <div class="flash-stats" id="pairMsg" style="margin-top: 12px;"></div>
 
         <hr style="margin: 24px 0;">
 

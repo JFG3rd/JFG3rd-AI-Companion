@@ -58,6 +58,17 @@ if (window.matchMedia) {  // Auto follows the system as it changes
     if (themeQuery.addEventListener) themeQuery.addEventListener("change", applyTheme);
 }
 
+/* M1.4: "log in first" (the login ended, or Log out everywhere): to the login page, back here after. */
+(function () {
+  var plain = window.fetch.bind(window);
+  window.fetch = function (url, opts) {
+    return plain(url, opts).then(function (r) {
+      if (r.status === 401) location.assign("/login?next=" + encodeURIComponent(location.pathname));
+      return r;
+    });
+  };
+})();
+
 function $(id) { return document.getElementById(id); }
 function row(label, value) { return label + ": " + (value === undefined || value === "" || value === null ? "—" : value); }
 function msg(text, kind) { var m = $("msg"); m.textContent = text; m.className = "flash-stats" + (kind ? " " + kind : ""); }
@@ -73,6 +84,7 @@ function renderNav(s) {
                                  { href: "/wifi-setup.html", label: "Network", own: true }];
   if (s && s.links && s.links.body) items.push({ href: s.links.body, label: "Body" });
   if (s && s.links && s.links.panel) items.push({ href: s.links.panel, label: "Control panel" });
+  items.push({ href: "/logout", label: "Log out", own: true });
   var key = JSON.stringify(items);
   if (nav.dataset.key === key) return;
   nav.dataset.key = key;
@@ -85,9 +97,19 @@ function renderNav(s) {
   });
 }
 
+function showPairing(s) {
+  $("pairState").textContent = s.paired
+    ? "Paired with the Pi: TLS link, one login for all three pages" +
+      (s.auth === "shared" ? "" : " (login settings not received yet)") +
+      (s.ca_fingerprint ? "\nRobot CA SHA-256 " + s.ca_fingerprint : "")
+    : s.pairing_code ? "Waiting for Accept on Companion Control (Settings), code " + s.pairing_code
+    : "Not paired: the head asks the Pi when it connects. Until then only the OTA password logs in.";
+}
+
 function showStatus(s) {
   last = s;
   renderNav(s);
+  showPairing(s);
   if (s.board) { document.title = s.board; document.querySelectorAll("[data-board]").forEach(function (e) { e.textContent = s.board; }); }
   var pi = s.websocket ? "connected" + (s.rtt_ms >= 0 ? " (" + s.rtt_ms + " ms)" : "") : "not connected";
   $("status").textContent = [
@@ -177,6 +199,11 @@ document.addEventListener("DOMContentLoaded", function () {
     if (e.target.value !== "custom") post("/api/track", { face_rise_mm: FACES[e.target.value] });
     e.target.blur();
   };
+  $("btnForgetPi").onclick = function () {
+    if (confirm("Forget the Pi? The head pairs again: accept it on Companion Control with the code on its screen.")) {
+      post("/api/pair/forget", {});
+    }
+  };
   $("btnAuto").onclick = function () { post("/api/head", { action: "auto" }); };
   $("btnAhead").onclick = function () { post("/api/head", { action: "ahead" }); };
   $("btnSleep").onclick = function () { post("/api/head", { action: "sleep" }); };
@@ -225,6 +252,11 @@ document.addEventListener("DOMContentLoaded", function () {
     <button class="button btn-info" id="btnSleep">Fall asleep now</button>
   </div>
   <div class="flash-stats" id="msg" style="margin-top: 12px;"></div>
+
+  <hr style="margin: 24px 0;">
+  <h2>Pi pairing &amp; login</h2>
+  <div class="flash-stats" id="pairState" style="white-space: pre-line; text-align: left;">&hellip;</div>
+  <button class="button btn-info" id="btnForgetPi" title="Erase the Pi's CA and this head's certificate">Forget the Pi</button>
 
   <footer>
     <p class="disclaimer"><span data-board>StackChan Head</span> &mdash; JFG3rd-AI-Companion</p>
