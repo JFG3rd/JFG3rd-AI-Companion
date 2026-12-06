@@ -116,6 +116,7 @@ App::App()
       _rate_display(config::DISPLAY_UPDATE_RATE_HZ),
       _rate_ws_telemetry(config::WEBSOCKET_TELEMETRY_RATE_HZ),
       _rate_link_ping(1000.0f / config::LINK_PING_INTERVAL_MS),
+      _rate_power(1000.0f / config::POWER_READ_INTERVAL_MS),
       _rate_radar_log(1000.0f / config::RADAR_LOG_INTERVAL_MS),
       _rate_face(config::FACE_RATE_HZ),
       _rate_touch(config::TOUCH_POLL_RATE_HZ)
@@ -135,6 +136,7 @@ void App::begin()
     runlog::begin();  // why it restarted, before anything else can go wrong
     mbedtls_platform_set_calloc_free(tlsCalloc, heap_caps_free);  // before any TLS
     hw::begin();
+    readPower();  // the first state already carries it
 
     const uint64_t mac = ESP.getEfuseMac();
     std::snprintf(_device_id, sizeof(_device_id), "%s-%06lx", config::DEVICE_ID_PREFIX,
@@ -300,6 +302,12 @@ void App::tick()
         updateGaze(now);
     }
     _motion.tick(now);
+
+    // The power chips sit on the internal I2C bus with the touch screen: read here in the main loop
+    // (M5.update() reads the touch here too), never from another task.
+    if (_rate_power.due(now)) {
+        readPower();
+    }
 
     if (_session) {
         const bool occupied = _radar.snapshot().count > 0;
@@ -721,6 +729,29 @@ void App::sendPresence(uint32_t now)
     transmit(proto::encodePresence(_tx, sizeof(_tx), p, ++_seq, now));
 }
 
+// The head lost power twice on a USB charger (2026-12-06): the Pi keeps these readings, so the next
+// drop shows what the supply did just before. AXP2101 (the CoreS3's USB input, its battery, charging)
+// and the StackChan base's INA226 (its battery). A value not known stays negative and is left out.
+void App::readPower()
+{
+    proto::PowerReport p;
+    p.present = true;
+    const int16_t vbus = M5.Power.getVBUSVoltage();
+    if (vbus >= 0) p.usb_mv = vbus;
+    const int16_t bat = M5.Power.getBatteryVoltage();
+    if (bat > 0) p.battery_mv = bat;
+    const int32_t level = M5.Power.getBatteryLevel();
+    if (bat > 0 && level >= 0 && level <= 100) p.battery_pct = level;
+    const auto charging = M5.Power.isCharging();
+    if (charging != m5::Power_Class::charge_unknown) p.charging = charging == m5::Power_Class::is_charging ? 1 : 0;
+    const float base_v = M5StackChan.getBatteryVoltage();  // 0 without the INA226
+    if (base_v > 0.1f) {
+        p.base_mv = static_cast<int32_t>(std::lround(base_v * 1000.0f));
+        p.base_ma = static_cast<int32_t>(std::lround(M5StackChan.getBatteryCurrent() * 1000.0f));
+    }
+    _power = p;
+}
+
 void App::sendState(uint32_t now)
 {
     const BridgeStatus bs = _bridge.status();
@@ -742,6 +773,7 @@ void App::sendState(uint32_t now)
     st.attention       = attentionReport();
     st.idle            = face::toString(_idle.state());
     st.top_touch       = static_cast<int8_t>(_top_touch);
+    st.power           = _power;
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -1000,6 +1032,17 @@ void App::portalStatus(JsonDocument& doc)
     doc["link_tls"]         = _bridge.secure();
     doc["reset_reason"]  = runlog::resetReason();
     doc["net_rejoins"]   = _bridge.status().rejoins;
+    if (_power.present) {
+        JsonObject power = doc["power"].to<JsonObject>();
+        if (_power.usb_mv >= 0) power["usb_mv"] = _power.usb_mv;
+        if (_power.battery_mv >= 0) power["battery_mv"] = _power.battery_mv;
+        if (_power.battery_pct >= 0) power["battery_pct"] = _power.battery_pct;
+        if (_power.charging >= 0) power["charging"] = _power.charging == 1;
+        if (_power.base_mv >= 0) {
+            power["base_mv"] = _power.base_mv;
+            power["base_ma"] = _power.base_ma;
+        }
+    }
     if (runlog::previous().valid) {
         const runlog::Previous& p = runlog::previous();
         JsonObject prev  = doc["previous_run"].to<JsonObject>();

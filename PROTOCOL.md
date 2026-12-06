@@ -141,6 +141,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `speaking` | Stays `false` until Milestone 4 |
 | `idle` | The face's idle state: `awake`, `drowsy` (no interaction for 5 min), `asleep` (15 min), `waking` |
 | `radar_cal` | The radar calibration in use: `calibrated`, `x_sign`, `aim_deg`, `offset_x_mm`, `offset_y_mm`, `height_mm` (see `radar_cal`) |
+| `power` | The head's power, read every 5 s (since 2026-12-06): `usb_mv` (the CoreS3's USB-C input), `battery_mv`, `battery_pct`, `charging` (its own battery), `base_mv`, `base_ma` (the StackChan base's INA226); a value not known is left out |
 
 ```json
 {"v":1,"type":"state","seq":44,"t_ms":62210,"tracking":false,"speaking":false,"owner":"MANUAL_HEAD",

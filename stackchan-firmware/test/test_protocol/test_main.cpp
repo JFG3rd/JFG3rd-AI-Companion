@@ -1066,6 +1066,28 @@ void test_presence_raw_and_state_radar_cal()
     StateReport none;
     TEST_ASSERT_TRUE(encodeState(buf, sizeof(buf), none, 1, 2) > 0);
     TEST_ASSERT_NULL(std::strstr(buf, "radar_cal"));
+    TEST_ASSERT_NULL(std::strstr(buf, "power"));
+}
+
+void test_state_power()
+{
+    char buf[1024];
+    StateReport st;
+    st.power = {true, 5012, 4105, 87, 1, -1, 0};
+    TEST_ASSERT_TRUE(encodeState(buf, sizeof(buf), st, 1, 2) > 0);
+    JsonDocument d = reparse(buf);
+    TEST_ASSERT_EQUAL_INT(5012, d["power"]["usb_mv"].as<int>());
+    TEST_ASSERT_EQUAL_INT(4105, d["power"]["battery_mv"].as<int>());
+    TEST_ASSERT_EQUAL_INT(87, d["power"]["battery_pct"].as<int>());
+    TEST_ASSERT_TRUE(d["power"]["charging"].as<bool>());
+    TEST_ASSERT_FALSE(d["power"]["base_mv"].is<int>());  // not known: left out
+    st.power = {true, -1, -1, -1, -1, 7400, -120};
+    encodeState(buf, sizeof(buf), st, 1, 2);
+    d = reparse(buf);
+    TEST_ASSERT_FALSE(d["power"]["usb_mv"].is<int>());
+    TEST_ASSERT_FALSE(d["power"]["charging"].is<bool>());
+    TEST_ASSERT_EQUAL_INT(7400, d["power"]["base_mv"].as<int>());
+    TEST_ASSERT_EQUAL_INT(-120, d["power"]["base_ma"].as<int>());
 }
 
 void test_parse_track_and_state_attention()
@@ -1134,6 +1156,7 @@ int main(int, char**)
     RUN_TEST(test_parse_prompt_card);
     RUN_TEST(test_presence_raw_and_state_radar_cal);
     RUN_TEST(test_parse_track_and_state_attention);
+    RUN_TEST(test_state_power);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);
     RUN_TEST(test_encode_hello);

@@ -100,6 +100,9 @@ class DeviceServer:
         self.on_privacy: Callable[[bool], None] | None = None
         # A touch on either screen (role, the message): wake.py wakes a sleepy robot.
         self.on_touch: Callable[[Role, dict[str, Any]], None] | None = None
+        # The head's `state` and its going away (power.py keeps its power readings).
+        self.on_head_state: Callable[[dict[str, Any]], None] | None = None
+        self.on_head_gone: Callable[[], None] | None = None
         # The emotion last sent to every device, and a counter that moves with each (wake.py).
         self.mood: tuple[str, float] = ("neutral", 0.7)
         self.mood_seq = 0
@@ -313,6 +316,11 @@ class DeviceServer:
             if session is not None and self._sessions.get(session.role) is session:
                 self._drop(session, NotConnectedError(f"{session.label} disconnected"))
                 log.warning("%s disconnected (%s)", session.label, peer)
+                if session.role is Role.HEAD and self.on_head_gone is not None:
+                    try:
+                        self.on_head_gone()
+                    except Exception:
+                        log.exception("head gone handler failed")
 
     async def _await_hello(self, conn: ServerConnection) -> dict[str, Any] | None:
         """First hello on a new socket; anything before it is ignored. None if the socket closed."""
@@ -538,6 +546,11 @@ class DeviceServer:
                     log.warning("bad presence message: %s", exc)
             case MsgType.STATE:
                 head.last_state = msg
+                if self.on_head_state is not None:
+                    try:
+                        self.on_head_state(msg)
+                    except Exception:  # a handler bug must not drop the head's session
+                        log.exception("head state handler failed")
             case MsgType.DIAG:
                 head.last_diag = msg
             case MsgType.TOUCH:

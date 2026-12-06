@@ -41,6 +41,7 @@ private:
     void sendHello(uint32_t now);
     void sendPresence(uint32_t now);
     void sendState(uint32_t now);
+    void readPower();
     void sendDiag(uint32_t now, const char* request_id);
     void sendAck(const proto::Inbound& in, bool ok, const char* error, uint32_t now);
     void sendLinkPing(uint32_t now);
@@ -129,6 +130,8 @@ private:
     RateLimiter _rate_display;
     RateLimiter _rate_ws_telemetry;
     RateLimiter _rate_link_ping;
+    RateLimiter _rate_power;
+    proto::PowerReport _power;  // the last reading (readPower), for state and /api/status
     RateLimiter _rate_radar_log;
     RateLimiter _rate_face;
     RateLimiter _rate_touch;

@@ -46,6 +46,7 @@ from companion.secret_store import SecretStore
 from companion.security import Security
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
+from companion.stackchan.power import HeadPower
 from companion.stackchan.protocol import MsgType, Role
 from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.wake import WakeOnPoke
@@ -212,6 +213,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     server.on_button = listen.on_button
     server.on_privacy = listen.on_privacy
     server.on_touch = WakeOnPoke(server).on_touch  # a poke on either screen wakes a sleepy robot
+    head_power = HeadPower(cfg.resolve(cfg.logging.dir) / "head_power.csv")  # the head's supply
+    server.on_head_state = head_power.on_state
+    server.on_head_gone = head_power.on_disconnect
     listen.start()
     status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute

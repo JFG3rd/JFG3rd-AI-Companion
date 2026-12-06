@@ -74,6 +74,7 @@ constexpr int TOP_TOUCH_DEFAULT                     = 13;
 constexpr uint32_t STATUS_ON_TAP_MS                 = 10000; // a tap shows the status screen this long
 constexpr float WEBSOCKET_TELEMETRY_RATE_HZ         = 1.0f;  // periodic `state` + `diag`
 constexpr uint32_t LINK_PING_INTERVAL_MS            = 2000;  // StackChan->Pi ping for RTT display
+constexpr uint32_t POWER_READ_INTERVAL_MS           = 5000;  // USB input and batteries (state.power), main loop
 constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostics to serial log
 
 // ------------------------------------------------------------------ head (project convention: +yaw = right, +pitch = up)

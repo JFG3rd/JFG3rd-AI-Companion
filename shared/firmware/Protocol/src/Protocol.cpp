@@ -1175,6 +1175,17 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
             a["pitch_deg"] = round1(s.attention.pitch_deg);
         }
     }
+    if (s.power.present) {
+        JsonObject p = doc["power"].to<JsonObject>();
+        if (s.power.usb_mv >= 0) p["usb_mv"] = s.power.usb_mv;
+        if (s.power.battery_mv >= 0) p["battery_mv"] = s.power.battery_mv;
+        if (s.power.battery_pct >= 0 && s.power.battery_pct <= 100) p["battery_pct"] = s.power.battery_pct;
+        if (s.power.charging >= 0) p["charging"] = s.power.charging == 1;
+        if (s.power.base_mv >= 0) {
+            p["base_mv"] = s.power.base_mv;
+            p["base_ma"] = s.power.base_ma;
+        }
+    }
     return finish(doc, buf, cap);
 }
 

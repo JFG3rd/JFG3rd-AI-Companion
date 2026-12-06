@@ -433,6 +433,17 @@ struct AttentionReport {
     int16_t face_rise_mm = 0;
 };
 
+// The head's power (2026-12-06: it lost power twice while on a USB charger). Negative: not known.
+struct PowerReport {
+    bool present        = false;
+    int32_t usb_mv      = -1;  // the CoreS3's USB-C input (AXP2101 VBUS)
+    int32_t battery_mv  = -1;  // the CoreS3's own battery
+    int32_t battery_pct = -1;
+    int8_t charging     = -1;  // 1 charging, 0 not, -1 not known
+    int32_t base_mv     = -1;  // the StackChan base's battery (INA226)
+    int32_t base_ma     = 0;   // its current (positive: charging)
+};
+
 struct StateReport {
     const char* owner      = "AUTO_TRACK";
     bool tracking          = false;
@@ -449,6 +460,7 @@ struct StateReport {
     AttentionReport attention;
     const char* idle       = nullptr;  // "awake" | "drowsy" | "asleep" | "waking"; nullptr leaves it out
     int8_t top_touch       = 0;        // the top touch sensor's sensitivity 1..16; 0 leaves it out
+    PowerReport power;                 // present == false leaves it out
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };

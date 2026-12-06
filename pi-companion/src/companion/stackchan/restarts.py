@@ -2,8 +2,9 @@
 
 When the head starts a session within a few minutes of booting, the Pi asks its page
 (``GET http://<head>/api/status``) and logs what the firmware's RunLog kept: the reset reason, the
-previous run (how long, Wi-Fi and the link at the end) and the last crash dump (task, program counter,
-backtrace: decode on the Mac with the firmware's ELF and ``xtensa-esp32s3-elf-addr2line``).
+previous run (how long, Wi-Fi and the link at the end) and the crash dump (task, program counter,
+backtrace: decode on the Mac with the firmware's ELF and ``xtensa-esp32s3-elf-addr2line``). The head
+erases the dump once read (2026-12-06), so it comes only with the start right after the crash.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ def describe(status: dict[str, Any]) -> str | None:
     crash = status.get("crash_dump")
     if isinstance(crash, dict):
         text += (
-            f"; last crash dump: task {crash.get('task')} at {crash.get('pc')}, backtrace "
+            f"; crash dump: task {crash.get('task')} at {crash.get('pc')}, backtrace "
             f"{' '.join(crash.get('backtrace') or [])} (build {crash.get('elf_sha')})"
         )
     return text

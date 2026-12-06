@@ -6,6 +6,7 @@
 //    how long it ran, Wi-Fi and the Pi link at the end, the least free heap, how long the link was down;
 //  - the summary of the last crash dump in flash (the framework writes one on every panic): task,
 //    program counter and backtrace, decoded on the Mac with the firmware's ELF (xtensa addr2line).
+//    It is erased once read, so only the start right after a crash reports it.
 // The task watchdog (30 s) covers the main loop, the network task and the screen task, so a frozen
 // task becomes a panic: a crash dump and a restart instead of a dead head.
 #pragma once

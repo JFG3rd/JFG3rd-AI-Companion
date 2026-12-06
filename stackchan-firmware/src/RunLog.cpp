@@ -70,7 +70,10 @@ void readCrash()
 {
     if (esp_core_dump_image_check() != ESP_OK) return;  // none stored (or erased)
     static esp_core_dump_summary_t sum;               // ~200 bytes: not on the setup stack
-    if (esp_core_dump_get_summary(&sum) != ESP_OK) return;
+    if (esp_core_dump_get_summary(&sum) != ESP_OK) {
+        esp_core_dump_image_erase();  // unreadable: do not keep it either
+        return;
+    }
     s_crash.valid = true;
     std::snprintf(s_crash.task, sizeof(s_crash.task), "%s", sum.exc_task);
     s_crash.pc        = sum.exc_pc;
@@ -79,6 +82,9 @@ void readCrash()
     for (uint8_t i = 0; i < s_crash.depth; ++i) s_crash.bt[i] = sum.exc_bt_info.bt[i];
     std::snprintf(s_crash.elf_sha, sizeof(s_crash.elf_sha), "%.16s",
                   reinterpret_cast<const char*>(sum.app_elf_sha256));
+    // Reported by this start only (kept in RAM for /api/status): erased from flash, so an old dump is
+    // never shown again as if new (2026-12-06: one from 12-05 came back with every power-on).
+    if (esp_core_dump_image_erase() != ESP_OK) ESP_LOGW(TAG, "crash dump not erased");
 }
 
 }  // namespace

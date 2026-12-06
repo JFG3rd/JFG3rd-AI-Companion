@@ -38,5 +38,11 @@
     "yaw_deg": -9.8,
     "pitch_deg": 18.3
   },
-  "idle": "awake"
+  "idle": "awake",
+  "power": {
+    "usb_mv": 5012,
+    "battery_mv": 4105,
+    "battery_pct": 87,
+    "charging": true
+  }
 }

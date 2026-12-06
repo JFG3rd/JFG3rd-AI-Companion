@@ -171,6 +171,39 @@
       "minimum": 1,
       "maximum": 16,
       "description": "the touch sensor on top of the head: its sensitivity (top_touch)"
+    },
+    "power": {
+      "type": "object",
+      "description": "the head's power, read every 5 s (2026-12-06); a value not known is left out",
+      "properties": {
+        "usb_mv": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the CoreS3's USB-C input (AXP2101 VBUS)"
+        },
+        "battery_mv": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the CoreS3's own battery"
+        },
+        "battery_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "charging": {
+          "type": "boolean"
+        },
+        "base_mv": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the StackChan base's battery (INA226)"
+        },
+        "base_ma": {
+          "type": "integer",
+          "description": "the base battery's current (positive: charging)"
+        }
+      }
     }
   }
 }

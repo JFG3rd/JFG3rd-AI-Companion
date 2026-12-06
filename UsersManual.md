@@ -250,6 +250,14 @@ tail -f ~/JFG3rd-AI-Companion/pi-companion/logs/companion.log   # the full log
 
 `journalctl --user -u companion` only works where the journal is kept on disk; the log file always does.
 
+**The head's power** (2026-12-06, after it lost power twice on a USB charger): the head reports its USB
+input, its battery and charging every 5 s. The Pi writes one reading a minute to
+`pi-companion/logs/head_power.csv` (the previous file kept as `head_power.csv.1` from 1 MB on). It logs a
+warning when the USB input sags below 4.4 V or goes away, and the last reading whenever the head drops
+off, so a power cut shows what the supply did just before. A good supply and cable give 4.9–5.2 V at the head.
+After a restart the log also says why (`the head restarted: ...`), with the crash dump if a crash caused
+it; the head erases the dump once read, so it is reported only once.
+
 **No internet on the Pi?** Check its default route (`ip route`). A fixed gateway from another network wins
 over the one DHCP offers, so the Pi can't get out. Let DHCP supply it:
 `sudo nmcli con mod "Wired connection 1" ipv4.gateway "" ipv4.dns ""` and

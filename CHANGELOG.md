@@ -5,6 +5,9 @@ Protocol changes are always listed explicitly.
 
 ## [Unreleased]
 
+### Added
+- **The head reports its power; crash dumps only once** (user, 2026-12-06: the head lost power twice on a USB charger, 01:42–05:54 and 06:11–16:21, both times back with reset reason *power on*). The head reads its AXP2101 (USB input, its battery, charging) and the base's INA226 every 5 s in the main loop (the touch screen's I2C bus) and reports them in `state` and `/api/status`. The Pi (new `stackchan/power.py`) writes `logs/head_power.csv` once a minute, warns when the USB input sags below 4.4 V (fine again from 4.6 V) or goes away, and logs the last reading when the head drops off. The first readings: USB **4.49–4.69 V** (a good supply gives 4.9–5.2 V), battery 4.19 V, full, charging. The head now erases the crash dump once it has read it: the dump from the 12-05 crashes had been reported again with every start. **Protocol:** `state` gains the optional `power` object (schema, example, `Protocol.h/.cpp`). Tests: Pi 390, head 156, body 37.
+
 ### Fixed
 - **The body camera works again after the ESP-IDF 5.5.6 update** (user, 2026-12-06: *What is this?* answered "The picture didn't work"). ESP-IDF 5.5.6 brought ESP-IDF 6's colour conversion into the camera interface (CSI) driver; esp_video 2.3.0 still assumed it only from 6.0 and asked for raw→RGB565 there, which the driver now refuses, so every stream start failed (`esp_cam_new_csi_ctlr: failed to configure format conversion`, HTTP 500 in 0.45 s). Now **esp_video 2.6.0, esp_cam_sensor 2.7.0, esp_ipa 2.5.0** (esp_h264 1.4.1 and esp_sccb_intf 1.0.0 come with them). Checked: both body builds, bootloader 23 472 bytes, `esp_ipa` from `esp_video_ipa_config`, `esp_hosted` 2.12.9; on the unit three pictures in a row (171–177 KB, 1.3 s each through the Pi's HTTPS), colours right, free internal RAM 45 KB. UsersManual *PlatformIO versions*: take a picture after every platform update.
 
