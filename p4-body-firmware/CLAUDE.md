@@ -19,7 +19,9 @@ python3 tools/list_p4_ports.py                                # which USB port i
 - **PlatformIO Core 6.2.0 with pioarduino 55.03.313** (2026-12-06). The Core and the platform move together
   (the platform's `platform.json` names the Core it needs and brings its SCons); a mismatched pair fails
   with `No module named 'SCons.Tool.FortranCommon'`. After a platform change check the bootloader size,
-  the `esp_ipa` link (gotcha 11) and that `esp_hosted` stayed at 2.12.9. How to update: UsersManual,
+  the `esp_ipa` link (gotcha 11) and that `esp_hosted` stayed at 2.12.9, and take a camera picture on the
+  unit: IDF 5.5.6 broke esp_video 2.3.0 (every STREAMON: `failed to configure format conversion`) with a
+  clean build; esp_video 2.6.0 / esp_cam_sensor 2.7.0 / esp_ipa 2.5.0 fixed it (2026-12-06). How to update: UsersManual,
   *PlatformIO versions*.
 - OTA rollback is on: a new image is marked valid only once it reaches Wi-Fi (`App::pollNetwork`, 90 s).
   Bootloader changes still need USB; keep the bootloader below 0x6000 (22.3 KB with rollback).

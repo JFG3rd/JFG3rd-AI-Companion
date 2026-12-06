@@ -28,14 +28,17 @@ dependencies:
   ## ES8311: vendored in components/es8311 (the shared i2c_master bus, 2026-12-04).
 
   ## The body camera (src/Camera, 2026-12-04): the versions SpectraLab-P4 runs on the P4X.
-  ## esp_video 2.2.0 fixed STREAMON on P4 rev 3 (AWB subwindow); stay at 2.3.x until a newer
-  ## one is tried on the unit. esp_ipa is pinned with it (see tools/generate_esp_ipa_config.py).
+  ## esp_video 2.2.0 fixed STREAMON on P4 rev 3 (AWB subwindow). ESP-IDF 5.5.6 (pioarduino
+  ## 55.03.313) changed the CSI driver's colour conversion: esp_video below 2.4.1 then fails every
+  ## STREAMON ("failed to configure format conversion"); 2.6.0 also fixes rev < 3 (2026-12-06).
+  ## The three move together (esp_video's own dependencies); esp_ipa: see
+  ## tools/generate_esp_ipa_config.py.
   espressif/esp_video:
-    version: "2.3.0"
+    version: "2.6.0"
   espressif/esp_cam_sensor:
-    version: "2.3.0"
+    version: "2.7.0"
   espressif/esp_ipa:
-    version: "2.2.0~1"
+    version: "2.5.0"
 
   ## Pi link (PiLink.cpp).
   espressif/esp_websocket_client:

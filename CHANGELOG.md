@@ -5,6 +5,9 @@ Protocol changes are always listed explicitly.
 
 ## [Unreleased]
 
+### Fixed
+- **The body camera works again after the ESP-IDF 5.5.6 update** (user, 2026-12-06: *What is this?* answered "The picture didn't work"). ESP-IDF 5.5.6 brought ESP-IDF 6's colour conversion into the camera interface (CSI) driver; esp_video 2.3.0 still assumed it only from 6.0 and asked for raw→RGB565 there, which the driver now refuses, so every stream start failed (`esp_cam_new_csi_ctlr: failed to configure format conversion`, HTTP 500 in 0.45 s). Now **esp_video 2.6.0, esp_cam_sensor 2.7.0, esp_ipa 2.5.0** (esp_h264 1.4.1 and esp_sccb_intf 1.0.0 come with them). Checked: both body builds, bootloader 23 472 bytes, `esp_ipa` from `esp_video_ipa_config`, `esp_hosted` 2.12.9; on the unit three pictures in a row (171–177 KB, 1.3 s each through the Pi's HTTPS), colours right, free internal RAM 45 KB. UsersManual *PlatformIO versions*: take a picture after every platform update.
+
 ### Changed
 - **PlatformIO Core 6.2.0 and pioarduino 55.03.313 for both firmwares** (user, 2026-12-06: "keep up and use the latest stable versions"; the "Obsolete PIO Core" warning). The head moves from Arduino 3.3.11 to **3.3.13**, the body from ESP-IDF 5.5.4 to **5.5.6** (toolchains GCC 14.4); 55.03.313 expects Core 6.2.0 and its SCons 4.11.1, which ends the SCons clash that had kept the Core on 6.1.19. Checked: every build (`cores3`, both body boards), native tests (head 155, body 37), the body's bootloader 23 472 bytes (below 0x6000), `esp_ipa` linked from `esp_video_ipa_config`, `esp_hosted` still 2.12.9, the chip-revision and SDIO streaming keys unchanged. On the unit, both flashed over Wi-Fi and back on the Pi's TLS link; the head has more internal RAM (40.7 KB free, least 35 KB; before 32–36 KB and a least of under 1 KB). The 61.x line (Arduino 4 / ESP-IDF 6, mbedtls 4) is left for a separate migration.
 

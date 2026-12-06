@@ -1173,6 +1173,12 @@ pioarduino release (github.com/pioarduino/platform-espressif32/releases), change
 installs with `Directory not empty` and the link then fails with `cannot find -lm`, the new toolchain
 was half-written over the old one: move `~/.platformio/packages/toolchain-xtensa-esp-elf` (or
 `toolchain-riscv32-esp`) and the same folder under `~/.platformio/tools/` out of the way and build again.
+**Then take a picture with the body camera** (*Take photo* on the Camera card): an ESP-IDF update can
+break the camera without any build error. ESP-IDF 5.5.6 changed the camera interface's colour conversion,
+and esp_video 2.3.0 then failed every picture ("The picture didn't work"; the body's log shows
+`failed to configure format conversion`); esp_video 2.6.0 fixed it. esp_video, esp_cam_sensor and esp_ipa
+move together (`p4-body-firmware/src/idf_component.yml`); after changing them run `pio run -t clean` once,
+or a stale build cache misses new include paths (`esp_flash_encrypt.h: No such file`).
 The 61.x line (Arduino 4 / ESP-IDF 6, mbedtls 4) is a separate migration: the login and certificate code
 uses mbedtls 3 functions.
 
