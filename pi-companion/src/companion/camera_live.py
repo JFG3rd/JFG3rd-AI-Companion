@@ -79,12 +79,19 @@ class Dechunker:
         return bytes(out)
 
 
+class Frame(bytes):
+    """A JPEG from the stream, with its part headers (lower-case names), e.g. the head's ``x-head`` stamp."""
+
+    head: dict[str, str]
+
+
 class PartParser:
-    """multipart/x-mixed-replace with Content-Length -> whole JPEGs."""
+    """multipart/x-mixed-replace with Content-Length -> whole JPEGs (as Frame, with their part headers)."""
 
     def __init__(self) -> None:
         self._buf = bytearray()
         self._need: int | None = None  # the body length of the part being read
+        self._head: dict[str, str] = {}
 
     def feed(self, data: bytes) -> list[bytes]:
         self._buf += data
@@ -99,8 +106,10 @@ class PartParser:
                 head = bytes(self._buf[:head_end]).decode("latin-1")
                 del self._buf[: head_end + 4]
                 length = None
+                self._head = {}
                 for line in head.split("\r\n"):
                     name, _, value = line.partition(":")
+                    self._head[name.strip().lower()] = value.strip()
                     if name.strip().lower() == "content-length":
                         with contextlib.suppress(ValueError):
                             length = int(value.strip())
@@ -109,7 +118,9 @@ class PartParser:
                 self._need = length
             if len(self._buf) < self._need:
                 break
-            frames.append(bytes(self._buf[: self._need]))
+            frame = Frame(self._buf[: self._need])
+            frame.head = self._head
+            frames.append(frame)
             del self._buf[: self._need]
             self._need = None
             # the CRLF after the part, before the next boundary
@@ -128,7 +139,8 @@ class Viewer:
 
 
 class LiveRelay:
-    def __init__(self, target: Target) -> None:
+    def __init__(self, target: Target, name: str = "body") -> None:
+        self.name = name
         self._target = target
         self._viewers: set[Viewer] = set()
         self._stream: asyncio.Task[None] | None = None
@@ -186,11 +198,11 @@ class LiveRelay:
         except StreamError as exc:
             why = str(exc)
         except (OSError, TimeoutError, asyncio.IncompleteReadError, ssl.SSLError):
-            why = "the body stopped answering"
+            why = f"the {self.name} stopped answering"
         except Exception:
             log.exception("camera live view failed")
             why = "the live view failed; see the companion log"
-        log.info("camera live view: %s (%d frames)", why, self.frames)
+        log.info("%s camera live view: %s (%d frames)", self.name, why, self.frames)
         for viewer in list(self._viewers):
             self._viewers.discard(viewer)
             if viewer.task is not None:
@@ -202,7 +214,7 @@ class LiveRelay:
     async def _stream_frames(self) -> None:
         target = self._target()
         if target is None:
-            raise StreamError("the body has no camera, or is not connected")
+            raise StreamError(f"the {self.name} has no camera, or is not connected")
         host, port, key, tls = target
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, port, ssl=tls, server_hostname=host if tls else None),
@@ -233,9 +245,9 @@ class LiveRelay:
                         401: "the camera is locked (no camera key yet)",
                         403: "privacy is on",
                         503: "the camera is busy",
-                    }.get(code, f"the body refused the live view (HTTP {code})")
+                    }.get(code, f"the {self.name} refused the live view (HTTP {code})")
                 )
-            log.info("camera live view: started for %d viewer(s)", len(self._viewers))
+            log.info("%s camera live view: started for %d viewer(s)", self.name, len(self._viewers))
             dechunk = Dechunker() if chunked else None
             parser = PartParser()
             while True:

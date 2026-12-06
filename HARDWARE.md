@@ -323,7 +323,9 @@ bus. The internal bus (port 1) is opened as Arduino's `Wire1` before `M5StackCha
 uses the bus (they are not locked against each other). The firmware uses ESP-IDF's camera stack (the DVP
 controller, `esp_cam_sensor`, `esp_new_jpeg`), not esp32-camera, which cost ~20 KB of internal RAM. The
 framework's GC0308 driver offers only 640 × 480 YUYV; its pixel clock is halved (register 0x28 = 0x10, ~8 frames a
-second), or the DMA into PSRAM lost bytes (torn frames) while the display and Wi-Fi used PSRAM too.
+second), or the DMA into PSRAM lost bytes (torn frames) while the display and Wi-Fi used PSRAM too. Its field of
+view for eye contact is `CAM_HFOV_DEG` / `CAM_VFOV_DEG` in `Config.h` (62° × 48° assumed; to be measured: a face at
+a known angle on the Head live view with the face boxes).
 
 **Internal I2C devices (G11/G12):**
 

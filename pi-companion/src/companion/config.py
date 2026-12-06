@@ -79,6 +79,15 @@ class WebConfig:
 
 
 @dataclass
+class VisionConfig:
+    """Eye contact (M9 slice 2): faces found on the Pi in the head camera's live view."""
+
+    backend: str = "cpu"  # cpu (OpenCV YuNet) | hailo (the Hailo-8L, after the Pi swap)
+    model: str = "models/face_detection_yunet_2023mar.onnx"  # tools/get_vision.sh fetches it
+    score: float = 0.7  # the detector's own threshold
+
+
+@dataclass
 class AppConfig:
     stackchan: StackChanConfig = field(default_factory=StackChanConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
@@ -86,6 +95,7 @@ class AppConfig:
     llm: LLMConfig = field(default_factory=LLMConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
     web: WebConfig = field(default_factory=WebConfig)
+    vision: VisionConfig = field(default_factory=VisionConfig)
     personality_file: str = "config/personality.yaml"
     base_dir: Path = PACKAGE_ROOT
 

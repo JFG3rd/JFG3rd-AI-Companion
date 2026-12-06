@@ -30,6 +30,7 @@ from companion.audio.stt import WhisperStt
 from companion.audio.tts import PiperTts
 from companion.audio.voices import VoiceSettings
 from companion.camera import BodyCamera
+from companion.camera_live import LiveRelay
 from companion.captions import Captions
 from companion.cards.show import CardShow
 from companion.cards.store import CardStore
@@ -55,6 +56,7 @@ from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.wake import WakeOnPoke
 from companion.stackchan.websocket import DeviceServer
 from companion.status_bar import announce_status
+from companion.vision.faces import FaceFinder, make_detector
 from companion.web.server import WebPanel
 from companion.workspace import ConversationLog
 
@@ -177,6 +179,21 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
             await mirror.tell()
 
         security.hooks[Role.HEAD].append(tell_head_privacy)
+    # Eye contact (M9 slice 2): the head camera's live stream, shared by the panel and the face finder.
+    head_relay = LiveRelay(head_camera.live_target, name="head")
+    runner.head_relay = head_relay
+    detector, no_detector = make_detector(cfg.vision.backend, cfg.resolve(cfg.vision.model), cfg.vision.score)
+    if detector is None:
+        log.info("eye contact: no face detector (%s)", no_detector)
+    faces = FaceFinder(
+        server,
+        head_relay,
+        lambda: not mirror.wanted(),
+        detector,
+        no_detector,
+        cfg.resolve("state/vision.json"),
+    )
+    runner.faces = faces
     looking: set[asyncio.Task[str]] = set()
 
     def on_card_action(card_id: str, action: str) -> None:
@@ -252,6 +269,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
     camera_task = asyncio.create_task(_watch_camera(camera, head_camera))  # whether each has a camera
     privacy_task = asyncio.create_task(mirror.run())  # the head follows the body's privacy
+    faces_task = asyncio.create_task(faces.run())  # eye contact: faces in the head camera
     panel = WebPanel(cfg.web, server, runner, security) if cfg.web.enabled else None
     if panel:
         await panel.start()
@@ -266,6 +284,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         purge_task.cancel()
         camera_task.cancel()
         privacy_task.cancel()
+        faces_task.cancel()
         archive.close()
         if cli_task:
             cli_task.cancel()

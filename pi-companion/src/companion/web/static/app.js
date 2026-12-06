@@ -187,6 +187,28 @@ function showCamera(body, head, privacy) {
     b.disabled = !ok || b.dataset.busy === "1" || (isHead && id === "camScan");
     if (!ok) b.title = why;
   }
+  showEyeContact(head && head.eye_contact, isHead);
+}
+
+// Eye contact (M9 slice 2): the Pi's face finder; the boxes over the Head live view.
+function showEyeContact(ec, isHead) {
+  $("camView").style.aspectRatio = isHead ? "4 / 3" : "";  // the head's picture is 4:3 (the boxes must fit it)
+  const on = $("eyeOn");
+  if (!ec) { on.disabled = true; $("eyeState").textContent = "no face finder"; return; }
+  on.disabled = false;
+  if (document.activeElement !== on) on.checked = !!ec.enabled;
+  const head = ec.head || {};
+  const steer = head.active ? ` · steering ${head.yaw >= 0 ? "+" : ""}${head.yaw}° / ${head.pitch >= 0 ? "+" : ""}${head.pitch}°` : "";
+  $("eyeState").textContent = !ec.enabled ? "off"
+    : ec.running ? `looking · ${ec.fps} frames/s · ${ec.detect_ms} ms · ${ec.faces.length} face${ec.faces.length === 1 ? "" : "s"}${steer}`
+    : ec.why;
+  const boxes = $("camBoxes");
+  const show = isHead && camLiveOn ? ec.faces || [] : [];
+  boxes.replaceChildren(...show.map(([cx, cy, w, h]) => {
+    const d = document.createElement("div");
+    Object.assign(d.style, { left: `${(cx - w / 2) * 100}%`, top: `${(cy - h / 2) * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` });
+    return d;
+  }));
 }
 
 function setupCamera() {
@@ -205,6 +227,7 @@ function setupCamera() {
     ask(`camera ${what}`, (r) => { b.dataset.busy = ""; logLine(`camera ${what}`, r.text, r.ok); });
   };
   look("camScan", "scan");
+  $("eyeOn").onchange = (e) => { send(`vision faces ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
   $("camWhich").onchange = (e) => {
     if (camLiveOn) camLiveStop();
     showCamera(camState.body, camState.head, camState.privacy);

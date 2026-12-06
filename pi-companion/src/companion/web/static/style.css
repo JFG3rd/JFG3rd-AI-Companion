@@ -179,3 +179,8 @@ ul.archive-list li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
 .chat-pic.file-chip { padding-right: 18px; }
 .archive-files { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .archive-files img { height: 72px; border-radius: 6px; display: block; }
+/* Eye contact: the faces the Pi found, over the head camera's live view (2026-12-06). */
+.cam-wrap { position: relative; max-width: 640px; margin-top: 8px; }
+.cam-wrap .cam-view { margin-top: 0; }
+.cam-boxes { position: absolute; inset: 0; pointer-events: none; }
+.cam-boxes div { position: absolute; border: 2px solid #3ddc84; border-radius: 4px; }

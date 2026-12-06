@@ -75,7 +75,10 @@ class WebPanel:
         self._live = LiveRelay(
             lambda: cam.live_target() if (cam := self._runner.camera) is not None else None
         )
-        self._live_head = LiveRelay(self._head_live_target)  # the head camera (2026-12-06)
+        # The head camera (2026-12-06): the relay the face finder shares (assistant.py), else our own.
+        self._live_head = getattr(runner, "head_relay", None) or LiveRelay(
+            self._head_live_target, name="head"
+        )
         self._viewers: dict[ServerConnection, tuple[Viewer, LiveRelay]] = {}
         self._server: Server | None = None
         self._chat_task: asyncio.Task[None] | None = None  # the workspace's question being answered
@@ -512,6 +515,12 @@ class WebPanel:
                     "sensor": hcam.sensor,
                     "pictures": hcam.pictures,
                     "live": self._live_head.viewers,
+                    # Eye contact (M9 slice 2): the Pi's face finder, and what the head makes of it.
+                    "eye_contact": (
+                        {**faces.status(), "head": (self._devices.state.last_state or {}).get("eye_contact")}
+                        if (faces := getattr(self._runner, "faces", None)) is not None
+                        else None
+                    ),
                 }
                 if (hcam := getattr(self._runner, "head_camera", None)) is not None
                 else None

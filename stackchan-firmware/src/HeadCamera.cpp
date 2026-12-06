@@ -212,7 +212,13 @@ HeadCamera::Result HeadCamera::liveBegin()
 
 void HeadCamera::liveEnd() { _viewers.fetch_sub(1); }
 
-int HeadCamera::liveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms)
+void HeadCamera::setPose(float yaw_deg, float pitch_deg)
+{
+    _pose_yaw_c.store(static_cast<int32_t>(yaw_deg * 100.0f));
+    _pose_pitch_c.store(static_cast<int32_t>(pitch_deg * 100.0f));
+}
+
+int HeadCamera::liveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms, Stamp* stamp)
 {
     const uint32_t until = nowMs() + timeout_ms;
     while (static_cast<int32_t>(until - nowMs()) > 0) {
@@ -223,6 +229,7 @@ int HeadCamera::liveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, 
             std::memcpy(dst, _live_jpeg, _live_len);
             *len = _live_len;
             *seq = _live_seq.load();
+            if (stamp) *stamp = _live_stamp;
             return 1;
         }
         vTaskDelay(pdMS_TO_TICKS(20));
@@ -408,7 +415,7 @@ void HeadCamera::finishPhoto(Result r)
 
 // 640x480 -> 320x240 YUYV: every other row; in a row, each output pair takes the Y of input pixels 4k and
 // 4k+2 and the colour of the first pair.
-void HeadCamera::encodeLive(const uint8_t* yuyv, int w, int h)
+void HeadCamera::encodeLive(const uint8_t* yuyv, int w, int h, const Stamp& stamp)
 {
     if (!_live_rgb || !_live_jpeg || w != kPhotoW || h != kPhotoH) return;
     uint8_t* dst = _live_rgb;
@@ -431,7 +438,8 @@ void HeadCamera::encodeLive(const uint8_t* yuyv, int w, int h)
     if (out_len <= kLiveFrameMax) {
         std::lock_guard<std::mutex> lock(_live_mutex);
         std::memcpy(_live_jpeg, out, out_len);
-        _live_len = out_len;
+        _live_len   = out_len;
+        _live_stamp = stamp;
         _live_seq.fetch_add(1);
     }
     free(out);
@@ -497,13 +505,17 @@ void HeadCamera::run()
         _busy  = idx;
         _ready = -1;
         uint8_t* frame = _bufs[idx];
+        Stamp stamp;  // where the head pointed about when this frame was taken
+        stamp.yaw_deg   = _pose_yaw_c.load() / 100.0f;
+        stamp.pitch_deg = _pose_pitch_c.load() / 100.0f;
+        stamp.ms        = nowMs();
         esp_cache_msync(frame, kFrameBytes, ESP_CACHE_MSYNC_FLAG_DIR_M2C);  // what the DMA wrote
         const uint32_t now = nowMs();
         _last_use_ms.store(now);
         const bool settled = now - _opened_at.load() >= config::CAM_SETTLE_MS;
         if (settled && live && now - _live_last_ms >= config::CAM_LIVE_INTERVAL_MS) {
             _live_last_ms = now;
-            encodeLive(frame, kPhotoW, kPhotoH);
+            encodeLive(frame, kPhotoW, kPhotoH, stamp);
         }
         if (settled && photo) {
             uint8_t* out   = nullptr;

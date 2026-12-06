@@ -35,12 +35,20 @@ public:
     // The live view (320x240, ~5 a second): at most kMaxViewers at a time.
     Result liveBegin();
     void liveEnd();
-    // Copies the newest frame newer than *seq into dst; 1 a frame, 0 none yet, -1 stop (privacy, closed).
-    int liveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms);
+    // Where the head pointed when a live frame was taken (eye contact, 2026-12-06): the Pi finds the face and
+    // sends it back with this stamp, so the head places it relative to where it was, not where it is now.
+    struct Stamp {
+        float yaw_deg   = 0.0f;
+        float pitch_deg = 0.0f;
+        uint32_t ms     = 0;  // the head's millis()
+    };
+    // Copies the newest frame newer than *seq into dst (and its stamp); 1 a frame, 0 none yet, -1 stop.
+    int liveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms, Stamp* stamp);
 
     // From the main loop.
     void service(uint32_t now_ms);  // opens / closes the camera (the only place that uses the I2C bus)
     void setPrivacy(bool on);   // the Pi's privacy state (heard on this session)
+    void setPose(float yaw_deg, float pitch_deg);  // the commanded head pose, each loop (for the stamps)
     void setLink(bool up);      // the Pi link; down: privacy counts as not heard again
     bool isOpen() const { return _open.load(); }
     bool present() const { return _present.load(); }
@@ -67,7 +75,7 @@ private:
     bool openCamera();
     void closeCamera();
     void finishPhoto(Result r);
-    void encodeLive(const uint8_t* yuyv, int w, int h);
+    void encodeLive(const uint8_t* yuyv, int w, int h, const Stamp& stamp);
 
     TaskHandle_t _task = nullptr;
     SemaphoreHandle_t _use  = nullptr;  // one photo at a time (taken by take(), given by done())
@@ -109,6 +117,9 @@ private:
     uint8_t* _live_jpeg = nullptr;  // PSRAM, kLiveFrameMax
     size_t _live_len    = 0;
     std::atomic<uint32_t> _live_seq{0};
+    Stamp _live_stamp;                    // of _live_jpeg (under _live_mutex)
+    std::atomic<int32_t> _pose_yaw_c{0};    // the pose in 1/100 degree (atomic: set by the main loop)
+    std::atomic<int32_t> _pose_pitch_c{0};
     uint8_t* _live_rgb  = nullptr;  // the downscaled frame (PSRAM)
 
     std::atomic<uint32_t> _last_use_ms{0};

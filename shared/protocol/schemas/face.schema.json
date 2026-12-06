@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:face",
+  "title": "face (Pi -> head)",
+  "description": "Eye contact (M9 slice 2, 2026-12-06): a face the Pi found in a frame of the head's live view, with the stamp the head put on that frame (its pose and clock, the X-Head part header). Not acked; a few a second while the Pi looks. seen=false: no face in the latest frame.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "seen"
+  ],
+  "properties": {
+    "type": {
+      "const": "face"
+    },
+    "seen": {
+      "type": "boolean"
+    },
+    "x": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1,
+      "description": "the face centre from the image centre, to the image's right"
+    },
+    "y": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1,
+      "description": "down"
+    },
+    "size": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "its width as a share of the image width"
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "yaw": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "description": "the stamp: the head's yaw when the frame was taken"
+    },
+    "pitch": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "the stamp: the head's clock then"
+    }
+  },
+  "if": {
+    "properties": {
+      "seen": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "x",
+      "y",
+      "size",
+      "score",
+      "yaw",
+      "pitch",
+      "ms"
+    ]
+  }
+}

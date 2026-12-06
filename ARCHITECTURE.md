@@ -222,7 +222,13 @@ heard (never the sound), the profile and the notes go to Anthropic; nothing leav
 1. **Reflex loop (on the StackChan).** LD2450 → UART → `LD2450Parser` → `RadarTracker` → (M2: target selection) → `GazeController` → `MotionController` → BSP motion task → servos. With the body display the radar is wired to the P4X, which forwards each raw frame over one UDP hop straight to the head (no Pi, measured 0 loss); everything from `LD2450Parser` on is unchanged and runs on the head.
 2. **Awareness (StackChan → Pi).** A `RadarSnapshot` is summarized into `presence` at 5 / 1 Hz, with `state` and `diag` at 1 Hz. The Pi keeps a `TargetState` for high-level decisions such as "someone arrived" or "who am I talking to".
 3. **Intent (Pi → StackChan).** Commands (`look`, `head`, `auto`, `selftest`, `track`, `emotion`, `gesture`, `face_style`, `radar_cal`, `mouth`; later `speech`) carry a `request_id` when the Pi needs an `ack`.
-4. **Conversation (Pi, M4–7), fully overlapped:**
+4. **Eye contact (head camera → Pi → head, M9 slice 2, 2026-12-06).** The head stamps each live frame
+   (`X-Head`: its pose and clock); the Pi (`vision/faces.py`) finds the face (`FaceDetector`: OpenCV YuNet on the
+   CPU, ~7 ms a 320×240 frame on the Pi 5; the Hailo-8L after the Pi swap) and sends `face` with the stamp; the
+   head (`lib/EyeContact`) turns it into a small correction of the radar direction. Runs only while useful and
+   allowed (eye contact on, privacy off, someone near, following); finding faces on the head did not fit (the
+   framework's ESP-DL lacks the model's layers; it cost ~10 KB of internal RAM).
+5. **Conversation (Pi, M4–7), fully overlapped:**
    ```
    VAD start ──► attentive face (local, immediate)
    speech ─► partial STT ─► end of speech ─► Claude stream ─► first sentence ─► TTS ─► playback

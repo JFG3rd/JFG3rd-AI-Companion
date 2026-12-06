@@ -1094,6 +1094,38 @@ void test_privacy_state_and_report()
     TEST_ASSERT_TRUE(d["privacy"].as<bool>());
 }
 
+void test_parse_face_and_state_eye_contact()
+{
+    const char* m = R"({"v":1,"type":"face","seen":true,"x":0.25,"y":-0.1,"size":0.3,"score":0.92,"yaw":5.5,"pitch":-2,"ms":123456})";
+    Inbound in;
+    parseStr(m, in);
+    TEST_ASSERT_EQUAL(InType::Face, in.type);
+    FaceUpdate f;
+    TEST_ASSERT_TRUE(parseFace(m, std::strlen(m), f));
+    TEST_ASSERT_TRUE(f.seen);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4, 0.25f, f.x);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4, -0.1f, f.y);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4, 5.5f, f.yaw_deg);
+    TEST_ASSERT_EQUAL_UINT32(123456, f.ms);
+    const char* none = R"({"v":1,"type":"face","seen":false})";
+    TEST_ASSERT_TRUE(parseFace(none, std::strlen(none), f));
+    TEST_ASSERT_FALSE(f.seen);
+    const char* bad = R"({"v":1,"type":"face","seen":true,"x":1.5,"y":0,"size":0.3,"score":0.9,"yaw":0,"pitch":0,"ms":1})";
+    TEST_ASSERT_FALSE(parseFace(bad, std::strlen(bad), f));  // x out of range
+    const char* nostamp = R"({"v":1,"type":"face","seen":true,"x":0,"y":0,"size":0.3,"score":0.9})";
+    TEST_ASSERT_FALSE(parseFace(nostamp, std::strlen(nostamp), f));
+
+    char buf[1024];
+    StateReport st;
+    st.eye_present = true;
+    st.eye_active  = true;
+    st.eye_yaw_deg = 3.24f;
+    encodeState(buf, sizeof(buf), st, 1, 2);
+    JsonDocument d = reparse(buf);
+    TEST_ASSERT_TRUE(d["eye_contact"]["active"].as<bool>());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 3.2f, d["eye_contact"]["yaw"].as<float>());
+}
+
 void test_state_power()
 {
     char buf[1024];
@@ -1182,6 +1214,7 @@ int main(int, char**)
     RUN_TEST(test_presence_raw_and_state_radar_cal);
     RUN_TEST(test_parse_track_and_state_attention);
     RUN_TEST(test_state_power);
+    RUN_TEST(test_parse_face_and_state_eye_contact);
     RUN_TEST(test_privacy_state_and_report);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);

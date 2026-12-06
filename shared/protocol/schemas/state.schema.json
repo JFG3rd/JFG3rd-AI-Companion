@@ -208,6 +208,21 @@
     "privacy": {
       "type": "boolean",
       "description": "the body's privacy as the Pi told the head on this session (2026-12-06); left out until then"
+    },
+    "eye_contact": {
+      "type": "object",
+      "description": "eye contact (M9 slice 2): whether a face is steering and the correction added to the radar direction",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "yaw": {
+          "type": "number"
+        },
+        "pitch": {
+          "type": "number"
+        }
+      }
     }
   }
 }

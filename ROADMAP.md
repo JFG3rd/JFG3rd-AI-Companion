@@ -345,6 +345,15 @@ and moves with the head: low resolution, but it sees where the robot looks, for 
   *What is this?* and *Scan*), the Camera card's Body/Head choice, `camera head see|snap`; locked to the Pi (the same
   camera key); the head follows the body's privacy (a crossed-out eye, the camera off, fail closed). ESP-IDF's camera
   stack (2.2 KB of internal RAM while open); 640 × 480 at ~8 frames a second, ~1 s a picture.
+- [x] **Eye contact, first version** (2026-12-06, slice 2): faces found **on the Pi** (OpenCV YuNet, ~7 ms a frame on
+  the Pi 5) in the head's live view, each frame stamped with the head's pose; the head (`lib/EyeContact`) adds a
+  limited, smoothed correction to the radar direction for the person it follows. On the head itself it did not fit:
+  the framework's ESP-DL lacks the face model's layers (PRelu and six more) and cost ~10 KB of internal RAM (the
+  trial is kept in `git stash`). Still to do on the unit: measure the camera's field of view, tune the gate and
+  the limits.
+- [ ] **Eye contact on the Hailo-8L** after the Pi swap: a `HailoDetector` (HailoRT, a face model compiled for the
+  Hailo-8L, e.g. SCRFD or RetinaFace from the Hailo Model Zoo), `vision.backend: hailo`; then also faces in the body
+  camera's wide view and recognition (M10), and a faster head stream.
 - **Eye contact:** after the radar has turned the head, the face in view fine-tunes the aim and the gaze.
 - Face present / facing the robot feeds attention, later identity.
 - A snapshot of what the head looks at, when it points at something.
@@ -381,7 +390,7 @@ only on an explicit request and stay on the Pi, with retention limits and delete
   5. Companion: `tools/pi_swap.sh check`; `sudo tools/pi_swap.sh hailo`, reboot, `hailortcli fw-control identify`; head and body connect (they find `jfgpirobot1.local`), the panel opens; reserve its old address for its new MAC in the FRITZ!Box.
   6. Scrypted: on its fixed address, cameras and recordings work, the backup SSD mounted; then the Pironman software (`pironman5`: fans, display, power button).
   7. Back if needed: `sudo tools/pi_swap.sh undo` on the companion's card, the media back in their boards.
-  Later: the companion onto an NVMe on the HAT (the 256 GB drive if the slot takes 2242); the Hailo serves the cameras (M9) and perhaps speech-to-text.
+  Later: the companion onto an NVMe on the HAT (the 256 GB drive if the slot takes 2242); the Hailo serves the cameras (M9: eye contact moves to the Hailo-8L, `vision.backend: hailo`) and perhaps speech-to-text.
 - [x] Pi reinstalled from scratch 2026-11-29 with the scripts (a `pi_setup.sh --service` bug fixed on the way); body and head updates over Wi-Fi both work
 - [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup

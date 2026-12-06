@@ -26,6 +26,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"caption", InType::Caption},    {"cost", InType::Cost},         {"status_bar", InType::StatusBar},
     {"speech", InType::Speech},      {"camera_key", InType::CameraKey},
     {"cert", InType::Cert},          {"auth_config", InType::AuthConfig},
+    {"face", InType::Face},
 };
 
 // Indexed by the enum value; order must match Protocol.h.
@@ -179,6 +180,8 @@ const char* toString(InType t)
             return "camera_key";
         case InType::Cert:
             return "cert";
+        case InType::Face:
+            return "face";
         case InType::AuthConfig:
             return "auth_config";
         case InType::Reserved:
@@ -1042,6 +1045,37 @@ bool parseCost(const char* json, size_t len, CostUpdate& out)
     return true;
 }
 
+bool parseFace(const char* json, size_t len, FaceUpdate& out)
+{
+    out = FaceUpdate{};
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    if (type == nullptr || std::strcmp(type, "face") != 0 || !obj["seen"].is<bool>()) {
+        return false;
+    }
+    out.seen = obj["seen"].as<bool>();
+    if (!out.seen) return true;
+    auto num = [&](const char* key, float lo, float hi, float& dst) {
+        JsonVariantConst v = obj[key];
+        if (!v.is<float>()) return false;
+        const float f = v.as<float>();
+        if (!(f >= lo && f <= hi)) return false;  // also refuses NaN
+        dst = f;
+        return true;
+    };
+    if (!num("x", -1.0f, 1.0f, out.x) || !num("y", -1.0f, 1.0f, out.y) || !num("size", 0.0f, 1.0f, out.size) ||
+        !num("score", 0.0f, 1.0f, out.score) || !num("yaw", -180.0f, 180.0f, out.yaw_deg) ||
+        !num("pitch", -90.0f, 90.0f, out.pitch_deg) || !obj["ms"].is<uint32_t>()) {
+        return false;
+    }
+    out.ms = obj["ms"].as<uint32_t>();
+    return true;
+}
+
 bool parseTrack(const char* json, size_t len, TrackUpdate& out)
 {
     out = TrackUpdate{};
@@ -1189,6 +1223,12 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
     }
     if (s.privacy >= 0) {
         doc["privacy"] = s.privacy == 1;
+    }
+    if (s.eye_present) {
+        JsonObject e = doc["eye_contact"].to<JsonObject>();
+        e["active"]  = s.eye_active;
+        e["yaw"]     = round1(s.eye_yaw_deg);
+        e["pitch"]   = round1(s.eye_pitch_deg);
     }
     if (s.power.present) {
         JsonObject p = doc["power"].to<JsonObject>();

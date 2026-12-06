@@ -99,6 +99,13 @@ constexpr int CAM_JPEG_QUALITY_PHOTO = 85;  // fmt2jpg: 1..100
 constexpr int CAM_JPEG_QUALITY_LIVE  = 60;
 constexpr uint32_t CAM_LIVE_INTERVAL_MS = 200;  // ~5 frames a second
 constexpr uint32_t CAM_SETTLE_MS = 700;         // after opening: the auto exposure settles
+// Eye contact (M9 slice 2): the Pi finds faces in the head camera's live view (lib/EyeContact).
+constexpr float CAM_HFOV_DEG = 62.0f;   // the GC0308's field of view (to be measured on the unit)
+constexpr float CAM_VFOV_DEG = 48.0f;
+constexpr float CAM_X_SIGN   = 1.0f;    // +1: image right is the robot's right
+constexpr float EYE_GATE_DEG = 15.0f;   // a face further than this from the radar target is someone else
+constexpr float EYE_MAX_CORR_DEG = 10.0f;
+constexpr uint32_t EYE_HOLD_MS = 1000;  // a face this old no longer counts
 constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostics to serial log
 
 // ------------------------------------------------------------------ head (project convention: +yaw = right, +pitch = up)

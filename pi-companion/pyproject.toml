@@ -18,6 +18,11 @@ dependencies = [
 
 [project.optional-dependencies]
 # Speech on the Pi (Milestone 4): Piper voices; voices themselves: tools/get_voices.sh
+# Eye contact on the Pi (M9 slice 2): the face detector; its model: tools/get_vision.sh
+vision = [
+    "opencv-python-headless>=4.10",
+    "numpy>=1.24",
+]
 voice = [
     "piper-tts>=1.2",
     "numpy>=1.24",

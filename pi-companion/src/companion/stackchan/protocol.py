@@ -60,6 +60,7 @@ class MsgType(StrEnum):
     RADAR_CAL = "radar_cal"
     TRACK = "track"
     MOUTH = "mouth"
+    FACE = "face"  # eye contact: a face the Pi found in the head camera (no ack)
     # Pi -> body
     DISPLAY_SHOW = "display_show"
     DISPLAY_CLEAR = "display_clear"

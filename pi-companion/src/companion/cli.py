@@ -53,6 +53,7 @@ camera what|scan [en|de]  the body camera: Claude says what it sees / reads a do
                     Workspace page, a summary spoken); camera snap: a picture into state/recordings/;
                     camera size WxH (the photo resolution, e.g. 1920x1080), camera countdown off|1..5
 camera head see|snap  the head camera (in the face): Claude says what the robot sees / a picture
+vision [faces on|off]  eye contact: the Pi finds faces in the head camera while someone is near
 pair [list]         robot CA fingerprint, devices waiting to pair (with their codes), paired devices;
                     pair accept|reject|forget DEVICE_ID (as on the panel's Login & security card)
 privacy on          privacy on: it stops listening (only the red key on the body switches it off)
@@ -556,6 +557,12 @@ def parse_command(line: str) -> Command | None:
         if what in ("accept", "reject", "forget") and len(raw_args) == 2:
             return Command("pair", (what, raw_args[1]))
         raise CommandError("pair [list] | pair accept|reject|forget DEVICE_ID")
+    if name == "vision":  # eye contact (M9 slice 2)
+        if not raw_args:
+            return Command("vision", ("status",))
+        if len(raw_args) == 2 and raw_args[0].lower() == "faces" and raw_args[1].lower() in ("on", "off"):
+            return Command("vision", (raw_args[1].lower(),))
+        raise CommandError("vision | vision faces on|off")
     if name == "mute":
         if len(raw_args) != 1 or raw_args[0].lower() not in ("on", "off"):
             raise CommandError("mute on|off")
@@ -801,6 +808,8 @@ class CommandRunner:
         self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
         self.camera: Any = None  # BodyCamera (camera.py): the body camera (2026-12-04)
         self.head_camera: Any = None  # the head's camera (camera.py, role HEAD; 2026-12-06)
+        self.faces: Any = None  # eye contact: the face finder (vision/faces.py)
+        self.head_relay: Any = None  # the head camera's live stream (camera_live.LiveRelay)
         self._calm: asyncio.Task[None] | None = None  # back to neutral after an answer (slice C)
         self._moody = False  # an answer's tag set an emotion
         self._recorder: MicRecorder | None = None
@@ -947,6 +956,8 @@ class CommandRunner:
                         return await self._listen_once()
             case "camera":
                 return await self._camera(str(cmd.args[0]), cmd.args[1])
+            case "vision":
+                return self._vision(str(cmd.args[0]))
             case "pair":
                 return self._pair(str(cmd.args[0]), str(cmd.args[1]))
             case "mute":
@@ -1531,6 +1542,16 @@ class CommandRunner:
         if self.listen is None:
             return "the listening service is not running"
         return await self.listen.look(what, lang)
+
+    def _vision(self, what: str) -> str:
+        if self.faces is None:
+            return "no face finder"
+        if what in ("on", "off"):
+            return self.faces.set_enabled(what == "on")
+        s = self.faces.status()
+        state = "on" if s["enabled"] else "off"
+        run = f"running, {s['fps']} frames/s, {s['detect_ms']} ms a frame" if s["running"] else s["why"]
+        return f"eye contact {state} ({s['backend'] or 'no detector'}): {run}; faces seen {s['faces_seen']}"
 
     async def _snap(self, camera: Any, which: str) -> str:
         """A picture into state/recordings/ (camera-[head-]YYYYmmdd-HHMMSS.jpg)."""

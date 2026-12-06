@@ -141,6 +141,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `speaking` | Stays `false` until Milestone 4 |
 | `idle` | The face's idle state: `awake`, `drowsy` (no interaction for 5 min), `asleep` (15 min), `waking` |
 | `radar_cal` | The radar calibration in use: `calibrated`, `x_sign`, `aim_deg`, `offset_x_mm`, `offset_y_mm`, `height_mm` (see `radar_cal`) |
+| `eye_contact` | Eye contact (since 2026-12-06): `active` (a face is steering), `yaw`, `pitch` (the correction added to the radar direction) |
 | `privacy` | The body's privacy as the Pi told the head on this session (since 2026-12-06); left out until it has |
 | `power` | The head's power, read every 5 s (since 2026-12-06): `usb_mv` (the CoreS3's USB-C input), `battery_mv`, `battery_pct`, `charging` (its own battery), `base_mv`, `base_ma` (the StackChan base's INA226; current positive while the battery discharges); a value not known is left out |
 
@@ -320,6 +321,24 @@ Console: `face color|background|eyes|pupils|features|hair-color|lips #RRGGBB`, `
 ```json
 {"v":1,"type":"face_style","seq":60,"t_ms":95000,"request_id":"pi-21","face":"#F2C9A0","background":"#1B2433",
  "shape":"oval","hair":"long","hair_color":"#3A2A20","nose":"triangle","brows":true}
+```
+
+### `face`
+Eye contact (M9 slice 2, 2026-12-06): a face the Pi found in a frame of the head's live view. Not acked, a few a
+second while the Pi looks (eye contact on, privacy off, someone near, the head following people). `seen: false`:
+no face in the latest frame. Otherwise:
+- `x`, `y`: the face centre, −1…1 from the image centre (`x` to the image's right, `y` down); `size`: its width
+  as a share of the image; `score`: 0…1;
+- `yaw`, `pitch`, `ms`: the stamp the head put on that frame (each part of `GET /api/camera.mjpg` carries the
+  header `X-Head: <yaw>,<pitch>,<ms>`: the commanded pose and the head's clock when it was taken). The head places
+  the face relative to where it pointed then, not where it points when the message arrives.
+
+The head adds a correction to the radar direction while a fresh face (≤ 1 s) lies within 15° of the radar
+target: limited to 10°, smoothed, fading out when no face comes. `state` reports it as `eye_contact`
+(`active`, `yaw`, `pitch`).
+
+```json
+{"v":1,"type":"face","seq":91,"t_ms":120400,"seen":true,"x":0.21,"y":-0.12,"size":0.28,"score":0.93,"yaw":6.4,"pitch":3.1,"ms":845210}
 ```
 
 ### `track`

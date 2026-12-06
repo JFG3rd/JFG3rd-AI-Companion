@@ -794,6 +794,16 @@ moves with the head, so it sees what the robot is looking at, usually you. Since
 - A small **camera symbol** shows at the right of the head's face while its camera is on (it switches off 30 s
   after the last picture).
 
+**Eye contact** (since 2026-12-06): while the head follows people and the radar sees someone, the Pi looks for
+faces in the head camera (about 2 pictures a second) and the head then looks at your face, not just where the
+radar guesses it (the radar is off by a few degrees and aims at a guessed face height). The correction is small
+(at most 10°) and only for the person the radar already follows; with no face it fades back to the radar alone.
+The camera symbol shows on the head's face while it looks; nothing is kept or sent anywhere. Switch it on or off
+with *Eye contact* on the panel's **Camera** card (its status line shows whether it looks, how fast, and how much
+it steers; with *Head* and *Live view* on, the faces it finds are framed in green) or `vision faces on|off`;
+`vision` shows the status. It needs the face detector on the Pi once: `tools/get_vision.sh` (OpenCV and a small
+model, ~230 KB), then restart the companion. After the Pi swap the Hailo-8L can take this over.
+
 **Privacy covers the head too.** The body's red key still switches privacy; the Pi passes it on to the head, which
 then shows a **crossed-out eye** at the right of its face and keeps its camera off. The head camera also stays off
 until the head has heard the privacy state from the Pi after it starts, and whenever it is not connected to the Pi.

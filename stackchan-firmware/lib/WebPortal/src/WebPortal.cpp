@@ -423,13 +423,14 @@ void liveTask(void* arg)
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
         while (esp_timer_get_time() < until) {
             size_t len  = 0;
-            const int r = callbacks.live_frame(buf, kLiveFrameMax, &len, &seq, 1000);
+            char extra[64] = "";
+            const int r    = callbacks.live_frame(buf, kLiveFrameMax, &len, &seq, 1000, extra, sizeof(extra));
             if (r < 0) break;
             if (r == 0) continue;
-            char head[96];
+            char head[160];
             const int n = std::snprintf(head, sizeof(head),
-                                        "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
-                                        static_cast<unsigned>(len));
+                                        "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n%s\r\n",
+                                        static_cast<unsigned>(len), extra);
             if (httpd_resp_send_chunk(req, head, n) != ESP_OK ||
                 httpd_resp_send_chunk(req, reinterpret_cast<const char*>(buf), static_cast<ssize_t>(len)) != ESP_OK ||
                 httpd_resp_send_chunk(req, "\r\n", 2) != ESP_OK) {

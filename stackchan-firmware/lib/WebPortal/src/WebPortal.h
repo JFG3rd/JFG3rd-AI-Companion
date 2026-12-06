@@ -39,8 +39,11 @@ struct PortalCallbacks {
     std::function<void()> camera_done;
     std::function<int()> live_begin;  // 200: stream, then live_end
     std::function<void()> live_end;
-    // 1 a frame copied into dst, 0 none yet, -1 stop.
-    std::function<int(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms)> live_frame;
+    // 1 a frame copied into dst, 0 none yet, -1 stop. `extra`: more part headers for this frame (each ending
+    // in CRLF, e.g. the head's pose stamp "X-Head: yaw,pitch,ms"), "" for none.
+    std::function<int(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms, char* extra,
+                      size_t extra_cap)>
+        live_frame;
 };
 
 class WebPortal {

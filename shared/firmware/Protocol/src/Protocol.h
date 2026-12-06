@@ -60,6 +60,7 @@ enum class InType : uint8_t {
     CameraKey,     // body: the key the camera routes require; read with parseCameraKey()
     Cert,          // head, body (M1.4): the device's certificate from the robot CA; parseCert()
     AuthConfig,    // head, body (M1.4): the one login of the three pages; parseAuthConfig()
+    Face,          // head: a face the Pi found in the head camera (eye contact); parseFace()
 };
 
 // speech (Pi -> head): timed to the body's playback, like `mouth`.
@@ -236,6 +237,22 @@ struct TrackUpdate {
     bool has_face_rise = false;  int16_t face_rise_mm = 0;
 };
 bool parseTrack(const char* json, size_t len, TrackUpdate& out);
+
+// face (Pi -> head, no ack; eye contact, 2026-12-06): a face the Pi found in a frame of the head's live view.
+// x, y: its centre, -1..1 from the image centre (x to the image's right, y down); size: its width as a share
+// of the image width; yaw/pitch/ms: the stamp the head put on that frame (its pose and clock). seen == false:
+// no face in the latest frame (the rest is then not read).
+struct FaceUpdate {
+    bool seen       = false;
+    float x         = 0.0f;
+    float y         = 0.0f;
+    float size      = 0.0f;
+    float score     = 0.0f;
+    float yaw_deg   = 0.0f;
+    float pitch_deg = 0.0f;
+    uint32_t ms     = 0;
+};
+bool parseFace(const char* json, size_t len, FaceUpdate& out);
 
 // radar_view (Pi -> body): what the Pi makes of the radar, drawn over the body's
 // own live plot on a "radar" card. Raw sensor coordinates in mm. Each field is
@@ -465,6 +482,10 @@ struct StateReport {
     int8_t top_touch       = 0;        // the top touch sensor's sensitivity 1..16; 0 leaves it out
     PowerReport power;                 // present == false leaves it out
     int8_t privacy         = -1;       // 1 on, 0 off (as the Pi said), -1 not heard yet: left out
+    bool eye_present       = false;    // eye contact (M9 slice 2): left out when false
+    bool eye_active        = false;    // a fresh face near the radar target is steering
+    float eye_yaw_deg      = 0.0f;     // the correction added to the radar direction
+    float eye_pitch_deg    = 0.0f;
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };

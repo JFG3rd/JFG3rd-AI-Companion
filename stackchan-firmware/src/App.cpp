@@ -137,6 +137,16 @@ void App::begin()
     mbedtls_platform_set_calloc_free(tlsCalloc, heap_caps_free);  // before any TLS
     hw::begin();
     readPower();  // the first state already carries it
+    {
+        eyecontact::Config ec;
+        ec.hfov_deg     = config::CAM_HFOV_DEG;
+        ec.vfov_deg     = config::CAM_VFOV_DEG;
+        ec.x_sign       = config::CAM_X_SIGN;
+        ec.gate_deg     = config::EYE_GATE_DEG;
+        ec.max_corr_deg = config::EYE_MAX_CORR_DEG;
+        ec.hold_ms      = config::EYE_HOLD_MS;
+        _eye.setConfig(ec);
+    }
 
     const uint64_t mac = ESP.getEfuseMac();
     std::snprintf(_device_id, sizeof(_device_id), "%s-%06lx", config::DEVICE_ID_PREFIX,
@@ -255,8 +265,15 @@ void App::begin()
         }
     };
     pc.live_end   = [this]() { _camera.liveEnd(); };
-    pc.live_frame = [this](uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms) {
-        return _camera.liveFrame(dst, cap, len, seq, timeout_ms);
+    pc.live_frame = [this](uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms, char* extra,
+                           size_t extra_cap) {
+        HeadCamera::Stamp st;
+        const int r = _camera.liveFrame(dst, cap, len, seq, timeout_ms, &st);
+        if (r == 1) {  // the pose stamp for eye contact (the Pi sends it back with the face)
+            std::snprintf(extra, extra_cap, "X-Head: %.2f,%.2f,%lu\r\n", static_cast<double>(st.yaw_deg),
+                          static_cast<double>(st.pitch_deg), static_cast<unsigned long>(st.ms));
+        }
+        return r;
     };
     _portal.begin(_device_id, config::FIRMWARE_VERSION, pc, _wifi, _bridge, OTA_PASSWORD);
     {
@@ -352,6 +369,7 @@ void App::tick()
         if (!cam_link) _privacy = -1;
         _camera.setLink(cam_link);
     }
+    _camera.setPose(_motion.commanded().yaw_deg, _motion.commanded().pitch_deg);
     _camera.service(now);
 
     if (_session) {
@@ -473,6 +491,23 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             ESP_LOGI(TAG, "privacy %s (from the Pi)", on ? "on" : "off");
             sendAck(in, true, nullptr, now);
             sendState(now);
+            break;
+        }
+
+        case InType::Face: {  // eye contact: a face the Pi found in our live view (no ack, a few a second)
+            proto::FaceUpdate f;
+            if (!proto::parseFace(_rx, std::strlen(_rx), f)) break;
+            if (!f.seen) {
+                _eye.none(now);
+                break;
+            }
+            eyecontact::Face ef;
+            ef.x         = f.x;
+            ef.y         = f.y;
+            ef.score     = f.score;
+            ef.yaw_deg   = f.yaw_deg;
+            ef.pitch_deg = f.pitch_deg;
+            _eye.face(ef, now);
             break;
         }
 
@@ -861,6 +896,10 @@ void App::sendState(uint32_t now)
     st.top_touch       = static_cast<int8_t>(_top_touch);
     st.power           = _power;
     st.privacy         = _privacy;
+    st.eye_present     = true;
+    st.eye_active      = _eye.correction().active;
+    st.eye_yaw_deg     = _eye.correction().yaw_deg;
+    st.eye_pitch_deg   = _eye.correction().pitch_deg;
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -1029,8 +1068,14 @@ void App::updateGaze(uint32_t now)
     }
 
     const attention::Output& a = _attention.output();
+    const float eye_dt = _eye_at ? (now - _eye_at) / 1000.0f : 0.0f;
+    _eye_at            = now;
     if (a.has_target) {
-        const HeadPose dir = GazeController::directionTo(a.x_mm, a.y_mm, _face_rise_mm);
+        HeadPose dir = GazeController::directionTo(a.x_mm, a.y_mm, _face_rise_mm);
+        // Eye contact: the face the Pi found near the radar target fine-tunes it (zero without one).
+        const eyecontact::Correction& ec = _eye.update(dir.yaw_deg, dir.pitch_deg, now, eye_dt);
+        dir.yaw_deg += ec.yaw_deg;
+        dir.pitch_deg += ec.pitch_deg;
         _gaze.setDirection(dir.yaw_deg, dir.pitch_deg);
         const GazeOutput& g = _gaze.update(now);
         if (g.move) {
@@ -1040,15 +1085,18 @@ void App::updateGaze(uint32_t now)
         _eyes_steered = true;
         _eye_x        = g.eye_x;
         _eye_y        = g.eye_y;
-    } else if (_head_tracked) {
-        // Everyone has left (released, then no target): ease back to neutral once.
-        _gaze.setDirection(config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG);
-        const GazeOutput& g = _gaze.update(now);
-        if (g.move) _motion.submit(MotionOwner::AutoTrack, g.pose, config::GAZE_RETURN_SPEED);
-        const HeadPose est = _gaze.headEstimate();
-        if (std::fabs(est.yaw_deg - config::HEAD_NEUTRAL_YAW_DEG) < 1.0f &&
-            std::fabs(est.pitch_deg - config::HEAD_NEUTRAL_PITCH_DEG) < 1.0f) {
-            _head_tracked = false;
+    } else {
+        _eye.idle(eye_dt);  // no one to look at: the correction fades
+        if (_head_tracked) {
+            // Everyone has left (released, then no target): ease back to neutral once.
+            _gaze.setDirection(config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG);
+            const GazeOutput& g = _gaze.update(now);
+            if (g.move) _motion.submit(MotionOwner::AutoTrack, g.pose, config::GAZE_RETURN_SPEED);
+            const HeadPose est = _gaze.headEstimate();
+            if (std::fabs(est.yaw_deg - config::HEAD_NEUTRAL_YAW_DEG) < 1.0f &&
+                std::fabs(est.pitch_deg - config::HEAD_NEUTRAL_PITCH_DEG) < 1.0f) {
+                _head_tracked = false;
+            }
         }
     }
 }
@@ -1124,6 +1172,13 @@ void App::portalStatus(JsonDocument& doc)
     doc["camera_locked"] = WebPortal::cameraLocked();
     doc["camera_pictures"] = _camera.pictures();
     if (_camera.error()[0]) doc["camera_error"] = _camera.error();
+    {
+        JsonObject ec = doc["eye_contact"].to<JsonObject>();  // M9 slice 2
+        ec["active"]  = _eye.correction().active;
+        ec["yaw"]     = std::round(_eye.correction().yaw_deg * 10.0f) / 10.0f;
+        ec["pitch"]   = std::round(_eye.correction().pitch_deg * 10.0f) / 10.0f;
+        if (_eye.hasFace()) ec["face_age_ms"] = _eye.faceAgeMs(millis());
+    }
     if (_camera.freeInternalOpen()) doc["camera_free_internal"] = _camera.freeInternalOpen();
     if (_privacy >= 0) doc["privacy"] = _privacy == 1;
     if (_power.present) {
