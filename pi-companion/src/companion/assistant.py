@@ -19,6 +19,7 @@ import contextlib
 import logging
 import signal
 from pathlib import Path
+from typing import Any
 
 from companion import __version__
 from companion.archive import Archive
@@ -46,6 +47,7 @@ from companion.secret_store import SecretStore
 from companion.security import Security
 from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
+from companion.stackchan.power import ALERTS as POWER_ALERTS
 from companion.stackchan.power import HeadPower
 from companion.stackchan.protocol import MsgType, Role
 from companion.stackchan.state import BodyState, StackChanState
@@ -216,8 +218,18 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     head_power = HeadPower(cfg.resolve(cfg.logging.dir) / "head_power.csv")  # the head's supply
     server.on_head_state = head_power.on_state
     server.on_head_gone = head_power.on_disconnect
+    power_tasks: set[asyncio.Task[Any]] = set()
+
+    def power_alert(kind: str, _reading: dict[str, Any]) -> None:
+        # The robot says it once (in the language last heard); the status bar shows "On battery".
+        lang = "de" if listen.last_lang == "de" else "en"
+        task = asyncio.get_running_loop().create_task(runner.say(POWER_ALERTS[kind][lang], lang))
+        power_tasks.add(task)
+        task.add_done_callback(power_tasks.discard)
+
+    head_power.on_alert = power_alert
     listen.start()
-    status_task = asyncio.create_task(announce_status(server, costs))  # the body's status bar
+    status_task = asyncio.create_task(announce_status(server, costs, power=head_power))  # status bar
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
     camera_task = asyncio.create_task(_watch_camera(camera))  # whether the body has a camera

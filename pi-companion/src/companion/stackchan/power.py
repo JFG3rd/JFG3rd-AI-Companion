@@ -5,7 +5,10 @@ The head lost power twice on a USB charger, for hours, with no crash: the reset 
 `state`). Here the Pi:
   - writes a reading each minute to `logs/head_power.csv` (one old copy kept, `.1`, at 1 MB);
   - warns when the USB input sags or goes away, and when it comes back;
-  - logs the last reading when the head drops off, so a power cut shows what the supply did just before.
+  - logs the last reading when the head drops off, so a power cut shows what the supply did just before;
+  - tells you (user, 2026-12-06): USB gone for a minute -> `on_alert("lost")` (the robot says it runs on
+    battery, the body's status bar shows "On battery"), the battery nearly empty -> "low", USB back after
+    that -> "back". Each is said once per outage; the status bar stays while it lasts.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,11 +26,29 @@ log = logging.getLogger(__name__)
 CSV_EVERY_S = 60.0
 CSV_MAX_BYTES = 1_000_000
 CSV_HEADER = "time,usb_mv,battery_mv,battery_pct,charging,base_mv,base_ma\n"
-# A good supply gives 4.9-5.2 V at the head; this one read 4.49-4.69 V (2026-12-06). Hysteresis, so a
-# reading hovering near the line does not flap: sagging below USB_LOW_MV, fine again from USB_OK_MV.
-USB_LOW_MV = 4400
-USB_OK_MV = 4600
+# The USB cable goes into the StackChan base, which passes the power on to the CoreS3: from a 5.1 V
+# supply the CoreS3 reads 4.5-4.7 V (2026-12-06). Hysteresis, so dips while the servos move do not
+# flap: sagging below USB_LOW_MV, fine again from USB_OK_MV.
+USB_LOW_MV = 4200
+USB_OK_MV = 4400
 USB_GONE_MV = 3000  # below this there is no USB input at all
+LOST_AFTER_S = 60.0  # USB gone this long: tell the user (a plug swap or a charger renegotiating is shorter)
+LOW_BATTERY_MV = 3550  # the battery nearly empty (a Li-ion cell; the head ran down from 4.19 V)
+# What the robot says (once each per outage).
+ALERTS = {
+    "lost": {
+        "en": "My power is off. I'm running on battery. Please check my charger.",
+        "de": "Mein Strom ist weg. Ich laufe mit dem Akku. Bitte prüf mein Ladegerät.",
+    },
+    "low": {
+        "en": "My battery is almost empty. Please plug me in.",
+        "de": "Mein Akku ist fast leer. Bitte schließ mich an.",
+    },
+    "back": {
+        "en": "My power is back. Thank you.",
+        "de": "Mein Strom ist wieder da. Danke.",
+    },
+}
 FIELDS = ("usb_mv", "battery_mv", "battery_pct", "charging", "base_mv", "base_ma")
 
 
@@ -54,6 +76,18 @@ class HeadPower:
         self.last_at: float | None = None  # time.time() of the last reading
         self._csv_at = 0.0
         self._usb_state = "unknown"  # "ok" | "low" | "gone" | "unknown"
+        # Called with "lost", "low" or "back" and the reading (assistant.py: speaks, the status bar).
+        self.on_alert: Callable[[str, dict[str, Any]], None] | None = None
+        self._gone_since: float | None = None  # monotonic time USB went away
+        self.on_battery = False  # "lost" was told and USB is not back yet (kept while the head is off)
+        self._low_told = False
+
+    def status_text(self) -> str | None:
+        """The body's status bar while the head runs on battery (at most 15 bytes), else None."""
+        if not self.on_battery:
+            return None
+        mv = (self.last or {}).get("battery_mv")
+        return f"On battery {mv / 1000:.1f}V" if isinstance(mv, int) else "On battery"
 
     def on_state(self, msg: dict[str, Any]) -> None:
         power = msg.get("power")
@@ -62,6 +96,7 @@ class HeadPower:
         now = time.time()
         self.last, self.last_at = power, now
         self._watch_usb(power)
+        self._watch_battery(power)
         if now - self._csv_at >= CSV_EVERY_S:
             self._csv_at = now
             self._write(power, now)
@@ -95,6 +130,36 @@ class HeadPower:
             log.warning("the head's USB power is sagging: %s", describe(power))
         elif before != "unknown":
             log.info("the head's USB power is back: %s", describe(power))
+
+    def _watch_battery(self, power: dict[str, Any]) -> None:
+        usb = power.get("usb_mv")
+        if not isinstance(usb, int):
+            return
+        mono = time.monotonic()
+        if usb >= USB_GONE_MV:
+            self._gone_since = None
+            if self.on_battery:
+                self.on_battery, self._low_told = False, False
+                self._alert("back", power)
+            return
+        if self._gone_since is None:
+            self._gone_since = mono
+        if not self.on_battery and mono - self._gone_since >= LOST_AFTER_S:
+            self.on_battery = True
+            self._alert("lost", power)
+        battery = power.get("battery_mv")
+        if self.on_battery and not self._low_told and isinstance(battery, int) and battery < LOW_BATTERY_MV:
+            self._low_told = True
+            self._alert("low", power)
+
+    def _alert(self, kind: str, power: dict[str, Any]) -> None:
+        log.warning("head power alert: %s (%s)", kind, describe(power))
+        if self.on_alert is None:
+            return
+        try:
+            self.on_alert(kind, power)
+        except Exception:  # never take the head's session down for this
+            log.exception("power alert handler failed")
 
     def _write(self, power: dict[str, Any], now: float) -> None:
         if self._path is None:

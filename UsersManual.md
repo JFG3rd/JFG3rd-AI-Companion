@@ -253,8 +253,17 @@ tail -f ~/JFG3rd-AI-Companion/pi-companion/logs/companion.log   # the full log
 **The head's power** (2026-12-06, after it lost power twice on a USB charger): the head reports its USB
 input, its battery and charging every 5 s. The Pi writes one reading a minute to
 `pi-companion/logs/head_power.csv` (the previous file kept as `head_power.csv.1` from 1 MB on). It logs a
-warning when the USB input sags below 4.4 V or goes away, and the last reading whenever the head drops
-off, so a power cut shows what the supply did just before. A good supply and cable give 4.9–5.2 V at the head.
+warning when the USB input sags below 4.2 V or goes away, and the last reading whenever the head drops
+off, so a power cut shows what the supply did just before. The cable goes into the StackChan's foot, which
+passes the power on: from a 5.1 V supply the head reads 4.5–4.7 V, which is normal. Without USB the base's
+battery carries the head (about 270 mA); `base_ma` is positive while it discharges.
+
+**When the head loses its power, the robot tells you.** If the USB input stays gone for a minute (a plug
+swap or a charger renegotiating is shorter), it says *"My power is off. I'm running on battery. Please
+check my charger."* (in German if you last spoke German) and the body's status bar shows **On battery**
+with the battery voltage in red, in place of the Claude cost. When the battery is nearly empty (below
+3.55 V) it says so once more; when the power is back, *"My power is back. Thank you."* Each is said once
+per outage. With the body muted you see only the status bar.
 After a restart the log also says why (`the head restarted: ...`), with the crash dump if a crash caused
 it; the head erases the dump once read, so it is reported only once.
 

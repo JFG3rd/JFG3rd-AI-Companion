@@ -24,8 +24,14 @@ def local_tz(path: Path = Path("/etc/localtime")) -> str | None:
 
 
 async def announce_status(
-    server: Any, costs: Any, poll_s: float = 1.0, every_s: float = 10.0, tz: str | None = None
+    server: Any,
+    costs: Any,
+    poll_s: float = 1.0,
+    every_s: float = 10.0,
+    tz: str | None = None,
+    power: Any = None,
 ) -> None:
+    """power: HeadPower (stackchan/power.py); while the head runs on battery its text replaces the cost."""
     last: tuple[str, str] | None = None
     sent_at = 0.0
     session: Any = None
@@ -41,6 +47,9 @@ async def announce_status(
                 await server.send(MsgType.STATUS_BAR, to=Role.BODY, **status_bar_fields(tz=zone))
         session = now_session
         shown = costs.body_text() if costs is not None else None
+        on_battery = power.status_text() if power is not None else None
+        if on_battery:
+            shown = (on_battery, "over")
         now = (shown[0][:15], shown[1]) if shown else ("", "ok")
         if now == last and time.monotonic() - sent_at < every_s:
             continue

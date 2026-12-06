@@ -201,7 +201,7 @@
         },
         "base_ma": {
           "type": "integer",
-          "description": "the base battery's current (positive: charging)"
+          "description": "the base battery's current as the INA226 reads it (positive: discharging)"
         }
       }
     }

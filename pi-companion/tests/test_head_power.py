@@ -45,9 +45,9 @@ def test_usb_warnings_once_per_change(caplog):
     hp = HeadPower(None)
     with caplog.at_level(logging.INFO, logger="companion.stackchan.power"):
         hp.on_state(state(usb_mv=5000))
-        hp.on_state(state(usb_mv=4500))  # near the line: no warning
-        hp.on_state(state(usb_mv=4300))  # sagging
-        hp.on_state(state(usb_mv=4500))  # still sagging (hysteresis)
+        hp.on_state(state(usb_mv=4300))  # near the line: no warning
+        hp.on_state(state(usb_mv=4100))  # sagging
+        hp.on_state(state(usb_mv=4300))  # still sagging (hysteresis)
         hp.on_state(state(usb_mv=100))  # gone
         hp.on_state(state(usb_mv=5050))  # back
     texts = [r.getMessage() for r in caplog.records]
@@ -67,3 +67,89 @@ def test_disconnect_logs_last_reading(caplog):
     texts = [r.getMessage() for r in caplog.records]
     assert len(texts) == 1
     assert "USB 4.10 V" in texts[0] and "battery 3.60 V" in texts[0]
+
+
+def test_alerts_lost_low_back(monkeypatch):
+    mono = [100.0]
+    monkeypatch.setattr(power_mod.time, "monotonic", lambda: mono[0])
+    hp = HeadPower(None)
+    told = []
+    hp.on_alert = lambda kind, reading: told.append(kind)
+    hp.on_state(state(usb_mv=4600, battery_mv=4190))
+    hp.on_state(state(usb_mv=0, battery_mv=4000))  # gone, not yet a minute
+    mono[0] += 30
+    hp.on_state(state(usb_mv=4600, battery_mv=4100))  # back within the minute: a plug swap
+    assert told == [] and hp.status_text() is None
+    hp.on_state(state(usb_mv=0, battery_mv=3950))
+    mono[0] += 61
+    hp.on_state(state(usb_mv=0, battery_mv=3940))
+    assert told == ["lost"]
+    assert hp.status_text() == "On battery 3.9V"
+    assert len(hp.status_text().encode()) <= 15
+    hp.on_state(state(usb_mv=0, battery_mv=3500))
+    hp.on_state(state(usb_mv=0, battery_mv=3450))  # low only once
+    hp.on_disconnect()  # the head ran flat: still "on battery" for the status bar
+    assert hp.status_text() == "On battery"  # no reading while it is off
+    hp.on_state(state(usb_mv=4600, battery_mv=3700))  # power back, the head started again
+    assert told == ["lost", "low", "back"]
+    assert hp.status_text() is None
+
+
+def test_alert_handler_errors_are_contained(monkeypatch):
+    mono = [0.0]
+    monkeypatch.setattr(power_mod.time, "monotonic", lambda: mono[0])
+    hp = HeadPower(None)
+
+    def boom(kind, reading):
+        raise RuntimeError("tts down")
+
+    hp.on_alert = boom
+    hp.on_state(state(usb_mv=0))
+    mono[0] += 61
+    hp.on_state(state(usb_mv=0))  # does not raise
+    assert hp.on_battery
+
+
+def test_alert_texts_fit():
+    for kind in ("lost", "low", "back"):
+        assert set(power_mod.ALERTS[kind]) == {"en", "de"}
+
+
+def test_status_bar_shows_on_battery():
+    import asyncio
+
+    from companion.stackchan.protocol import MsgType, Role
+    from companion.status_bar import announce_status
+
+    sent = []
+    the_session = object()
+
+    class Server:
+        def session(self, role: Role) -> object:
+            return the_session
+
+        async def send(self, kind: MsgType, to: Role, **fields: object) -> None:
+            if kind == MsgType.COST:
+                sent.append(fields)
+
+    class Power:
+        text = None
+
+        def status_text(self):
+            return self.text
+
+    power = Power()
+
+    async def run() -> None:
+        task = asyncio.create_task(announce_status(Server(), None, poll_s=0.01, tz=None, power=power))
+        await asyncio.sleep(0.05)
+        power.text = "On battery 3.9V"
+        await asyncio.sleep(0.05)
+        power.text = None
+        await asyncio.sleep(0.05)
+        task.cancel()
+
+    asyncio.run(run())
+    assert sent[0] == {"text": "", "level": "ok"}
+    assert {"text": "On battery 3.9V", "level": "over"} in sent
+    assert sent[-1] == {"text": "", "level": "ok"}

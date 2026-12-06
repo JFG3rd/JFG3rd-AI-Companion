@@ -441,7 +441,7 @@ struct PowerReport {
     int32_t battery_pct = -1;
     int8_t charging     = -1;  // 1 charging, 0 not, -1 not known
     int32_t base_mv     = -1;  // the StackChan base's battery (INA226)
-    int32_t base_ma     = 0;   // its current (positive: charging)
+    int32_t base_ma     = 0;   // its current (positive: discharging; 270 mA on battery alone, 2026-12-06)
 };
 
 struct StateReport {
