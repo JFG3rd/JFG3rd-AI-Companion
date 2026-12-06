@@ -1069,6 +1069,31 @@ void test_presence_raw_and_state_radar_cal()
     TEST_ASSERT_NULL(std::strstr(buf, "power"));
 }
 
+void test_privacy_state_and_report()
+{
+    bool on = false;
+    const char* yes = R"({"v":1,"type":"privacy","on":true,"request_id":"pi-3"})";
+    TEST_ASSERT_TRUE(parsePrivacyState(yes, std::strlen(yes), on));
+    TEST_ASSERT_TRUE(on);
+    const char* no = R"({"v":1,"type":"privacy","on":false})";
+    TEST_ASSERT_TRUE(parsePrivacyState(no, std::strlen(no), on));
+    TEST_ASSERT_FALSE(on);
+    const char* bad = R"({"v":1,"type":"privacy","on":"yes"})";
+    TEST_ASSERT_FALSE(parsePrivacyState(bad, std::strlen(bad), on));
+    Inbound in;
+    parseStr(yes, in);
+    TEST_ASSERT_EQUAL(InType::Privacy, in.type);
+
+    char buf[1024];
+    StateReport st;
+    encodeState(buf, sizeof(buf), st, 1, 2);
+    TEST_ASSERT_NULL(std::strstr(buf, "privacy"));  // not heard yet: left out
+    st.privacy = 1;
+    encodeState(buf, sizeof(buf), st, 1, 2);
+    JsonDocument d = reparse(buf);
+    TEST_ASSERT_TRUE(d["privacy"].as<bool>());
+}
+
 void test_state_power()
 {
     char buf[1024];
@@ -1157,6 +1182,7 @@ int main(int, char**)
     RUN_TEST(test_presence_raw_and_state_radar_cal);
     RUN_TEST(test_parse_track_and_state_attention);
     RUN_TEST(test_state_power);
+    RUN_TEST(test_privacy_state_and_report);
     RUN_TEST(test_malformed_and_missing_type);
     RUN_TEST(test_parse_hello_ack_and_pong);
     RUN_TEST(test_encode_hello);

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stackchan:protocol:v1:privacy",
-  "title": "privacy (body -> Pi; Pi -> body)",
-  "description": "Body -> Pi: privacy mode changed on the body (Key 2, the menu, or a request below). The body owns the switch; the Pi must stop microphone and camera use while on. Pi -> body (acked): a request to switch privacy ON (a voice command); the body refuses on=false: only its red key switches privacy off.",
+  "title": "privacy (body -> Pi; Pi -> body; Pi -> head)",
+  "description": "Body -> Pi: privacy mode changed on the body (Key 2, the menu, or a request below). The body owns the switch; the Pi must stop microphone and camera use while on. Pi -> body (acked): a request to switch privacy ON (a voice command); the body refuses on=false: only its red key switches privacy off. Pi -> head (acked, since 2026-12-06): the body's privacy state, on true or false; the head follows it (closes its camera, shows a mark) and reports it in state.",
   "allOf": [
     {
       "$ref": "urn:stackchan:protocol:v1:envelope"

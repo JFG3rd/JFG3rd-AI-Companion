@@ -9,6 +9,7 @@
 #include "ExpressionMixer.h"
 #include "FaceEngine.h"
 #include "GazeController.h"
+#include "HeadCamera.h"
 #include "IdleBehaviour.h"
 #include "Gestures.h"
 #include "SpeechBehaviour.h"
@@ -132,6 +133,9 @@ private:
     RateLimiter _rate_link_ping;
     RateLimiter _rate_power;
     proto::PowerReport _power;  // the last reading (readPower), for state and /api/status
+    HeadCamera _camera;         // the GC0308 in the face (2026-12-06)
+    int8_t _privacy = -1;       // the body's privacy as the Pi said on this session: 1, 0, -1 not heard
+    bool _cam_link  = false;    // the trusted Pi link, as the camera last saw it
     RateLimiter _rate_radar_log;
     RateLimiter _rate_face;
     RateLimiter _rate_touch;

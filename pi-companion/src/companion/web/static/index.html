@@ -217,6 +217,12 @@
     <div class="page" data-page="robot" data-title="Robot">
   <section class="card" id="camera">
     <h2>Camera <small id="camState">the body camera</small></h2>
+    <div class="row inline-inputs">
+      <label for="camWhich">Camera</label>
+      <select id="camWhich" title="The body camera (fixed, 2 MP: things you hold up, documents) or the head camera (in the face, 0.3 MP: what the robot looks at)">
+        <option value="body">Body (2 MP)</option><option value="head">Head (in the face)</option>
+      </select>
+    </div>
     <div class="buttons">
       <button id="camLive" title="A live picture from the body camera, straight from the body (~8 frames a second); stops when you close this page, after 5 minutes, or with privacy on">▶ Live view</button>
       <button id="camSnap" title="A photo after 3 s of the viewfinder on the body, shown here">📷 Take photo</button>
@@ -234,7 +240,8 @@
     </div>
     <img id="camView" class="cam-view" alt="the body camera" hidden>
     <p class="hint">Live view and photos come only when you ask, never all the time. With privacy on (the red key)
-      the camera is off. While it runs, a camera symbol shows on the body's status bar.</p>
+      the camera is off (both cameras). While one runs, a camera symbol shows: on the body's status bar, or on
+      the head's face.</p>
   </section>
   <section class="card" id="looks">
     <h2>Looks <small>face and body together, one click</small></h2>

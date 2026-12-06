@@ -51,7 +51,7 @@ bool secretIp(const char* ip, const char* gateway, const char* netmask, const ch
 }
 
 constexpr int kMaxInboundPerTick = 8;
-const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal", "attention", "touch_top"};
+const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic", "gestures", "status_view", "ota", "radar_cal", "attention", "touch_top", "camera_gc0308"};
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
@@ -235,7 +235,43 @@ void App::begin()
     pc.track     = [this](JsonObjectConst body) { return portalTrack(body); };
     pc.head      = [this](const char* action) { return portalHead(action); };
     pc.forget_pi = [this]() { _forget_pi.store(true); };
+    // The camera routes run in the server's task: HeadCamera is thread-safe.
+    pc.camera_take = [this](const uint8_t** jpeg, size_t* len) {
+        switch (_camera.take(jpeg, len, 4000)) {
+            case HeadCamera::Result::Ok: return 200;
+            case HeadCamera::Result::Privacy: return 403;
+            case HeadCamera::Result::NoCamera: return 404;
+            case HeadCamera::Result::Busy: return 503;
+            default: return 500;
+        }
+    };
+    pc.camera_done = [this]() { _camera.done(); };
+    pc.live_begin  = [this]() {
+        switch (_camera.liveBegin()) {
+            case HeadCamera::Result::Ok: return 200;
+            case HeadCamera::Result::Privacy: return 403;
+            case HeadCamera::Result::NoCamera: return 404;
+            default: return 503;
+        }
+    };
+    pc.live_end   = [this]() { _camera.liveEnd(); };
+    pc.live_frame = [this](uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms) {
+        return _camera.liveFrame(dst, cap, len, seq, timeout_ms);
+    };
     _portal.begin(_device_id, config::FIRMWARE_VERSION, pc, _wifi, _bridge, OTA_PASSWORD);
+    {
+        // The camera key the Pi gave us earlier (none yet: the camera answers 401 until it does).
+        char key[proto::kCameraKeyLen + 1] = "";
+        Preferences p;
+        if (p.begin("trust", true)) {
+            if (p.getBytesLength("camkey") == sizeof(key)) p.getBytes("camkey", key, sizeof(key));
+            p.end();
+        }
+        if (std::strlen(key) == proto::kCameraKeyLen) WebPortal::setCameraKey(key);
+        std::memset(key, 0, sizeof(key));
+        ESP_LOGI(TAG, "camera key: %s", WebPortal::cameraLocked() ? "none yet (camera locked)" : "set");
+    }
+    _camera.begin();
     {
         static proto::AuthConfig auth;  // the login settings the Pi gave us earlier
         Preferences p;
@@ -308,6 +344,15 @@ void App::tick()
     if (_rate_power.due(now)) {
         readPower();
     }
+    // The head camera: open/close only here (the same I2C bus). It follows the trusted Pi link and the
+    // privacy the Pi reports; a new link must report privacy again before the camera may open.
+    const bool cam_link = _session && _bridge.secure();
+    if (cam_link != _cam_link) {
+        _cam_link = cam_link;
+        if (!cam_link) _privacy = -1;
+        _camera.setLink(cam_link);
+    }
+    _camera.service(now);
 
     if (_session) {
         const bool occupied = _radar.snapshot().count > 0;
@@ -416,6 +461,47 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 ESP_LOGE(TAG, "Pi rejected hello (protocol mismatch, not paired?)");
             }
             break;
+
+        case InType::Privacy: {  // the body's privacy, which the head follows (camera, a mark on the face)
+            bool on = true;
+            if (!proto::parsePrivacyState(_rx, std::strlen(_rx), on)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _privacy = on ? 1 : 0;
+            _camera.setPrivacy(on);
+            ESP_LOGI(TAG, "privacy %s (from the Pi)", on ? "on" : "off");
+            sendAck(in, true, nullptr, now);
+            sendState(now);
+            break;
+        }
+
+        case InType::CameraKey: {  // the key the camera routes require; only over TLS, saved, never logged
+            char key[proto::kCameraKeyLen + 1];
+            if (!_bridge.secure()) {
+                sendAck(in, false, "not_tls", now);
+                break;
+            }
+            if (!proto::parseCameraKey(_rx, std::strlen(_rx), key, sizeof(key))) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            char saved[proto::kCameraKeyLen + 1] = "";
+            Preferences p;
+            if (p.begin("trust", false)) {
+                if (p.getBytesLength("camkey") == sizeof(saved)) p.getBytes("camkey", saved, sizeof(saved));
+                if (std::strncmp(saved, key, sizeof(key)) != 0) {
+                    p.putBytes("camkey", key, sizeof(key));
+                    ESP_LOGW(TAG, "camera key %s by the Pi", saved[0] ? "changed" : "set");
+                }
+                p.end();
+            }
+            WebPortal::setCameraKey(key);
+            std::memset(key, 0, sizeof(key));
+            std::memset(saved, 0, sizeof(saved));
+            sendAck(in, true, nullptr, now);
+            break;
+        }
 
         case InType::Cert: {  // M1.4: our certificate (after Accept, or renewed)
             static auto* der = static_cast<uint8_t*>(heap_caps_malloc(proto::kDerMax, MALLOC_CAP_SPIRAM));
@@ -774,6 +860,7 @@ void App::sendState(uint32_t now)
     st.idle            = face::toString(_idle.state());
     st.top_touch       = static_cast<int8_t>(_top_touch);
     st.power           = _power;
+    st.privacy         = _privacy;
     transmit(proto::encodeState(_tx, sizeof(_tx), st, ++_seq, now));
 }
 
@@ -1032,6 +1119,13 @@ void App::portalStatus(JsonDocument& doc)
     doc["link_tls"]         = _bridge.secure();
     doc["reset_reason"]  = runlog::resetReason();
     doc["net_rejoins"]   = _bridge.status().rejoins;
+    doc["camera"]        = _camera.sensor();
+    doc["camera_mode"]   = _camera.mode();
+    doc["camera_locked"] = WebPortal::cameraLocked();
+    doc["camera_pictures"] = _camera.pictures();
+    if (_camera.error()[0]) doc["camera_error"] = _camera.error();
+    if (_camera.freeInternalOpen()) doc["camera_free_internal"] = _camera.freeInternalOpen();
+    if (_privacy >= 0) doc["privacy"] = _privacy == 1;
     if (_power.present) {
         JsonObject power = doc["power"].to<JsonObject>();
         if (_power.usb_mv >= 0) power["usb_mv"] = _power.usb_mv;
@@ -1554,7 +1648,11 @@ void App::renderFace(uint32_t now, bool force)
     p.right.closure    = std::max(_blink.right(), _idle.sleepClosure());
     // The body's speaker is muted: a crossed-out speaker in the top right corner (listen_state, 2026-12-04).
     const bool fresh = _session && _listen_at != 0 && now - _listen_at < 15000;
-    _screen.showFace(p, 0.0f, fresh && _listen.muted == 1);
+    uint8_t marks    = 0;
+    if (fresh && _listen.muted == 1) marks |= FaceEngine::kMarkMuted;
+    if (_privacy == 1) marks |= FaceEngine::kMarkPrivacy;  // privacy on (the body's switch, 2026-12-06)
+    if (_camera.isOpen()) marks |= FaceEngine::kMarkCamera;  // the head camera is open
+    _screen.showFace(p, 0.0f, marks);
 }
 
 void App::renderStatus()

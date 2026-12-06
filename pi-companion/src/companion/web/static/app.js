@@ -130,6 +130,8 @@ function setupQuick() {
 // the camera's key never reaches the browser.
 let camLiveOn = false;
 let camFrameUrl = null;
+let camState = { body: null, head: null, privacy: false };  // the last status, for the camera choice
+const camWhich = () => $("camWhich").value;  // "body" | "head" (2026-12-06)
 
 function camLiveFrame(blob) {
   if (!camLiveOn) return;
@@ -151,9 +153,14 @@ function camLiveStop(tell = true) {
   $("camLive").textContent = "▶ Live view";
 }
 
-function showCamera(cam, privacy) {
+function showCamera(body, head, privacy) {
+  camState = { body, head, privacy };
+  const isHead = camWhich() === "head";
+  const cam = isHead ? head : body;
+  const bodyOk = !!(body && body.available) && !privacy;
   const ok = !!(cam && cam.available) && !privacy;
-  const why = !cam || !cam.available ? "No camera on the body (or the body is offline)" : "Privacy is on: the camera is off";
+  const where = isHead ? "head" : "body";
+  const why = !cam || !cam.available ? `No camera on the ${where} (or the ${where} is offline)` : "Privacy is on: the camera is off";
   $("camState").textContent = !cam || !cam.available ? "no camera" : privacy ? "privacy on: off"
     : `${cam.sensor} · ${cam.pictures} photo${cam.pictures === 1 ? "" : "s"} this run`;
   if (!ok && camLiveOn) camLiveStop();
@@ -164,13 +171,20 @@ function showCamera(cam, privacy) {
     sel.replaceChildren(...sizes.map((s) => Object.assign(document.createElement("option"), { value: s, textContent: s.replace("x", " × ") })));
   }
   if (document.activeElement !== sel && cam && cam.size) sel.value = cam.size;
-  sel.disabled = !sizes.length;
+  sel.disabled = isHead || !sizes.length;
   const cd = $("camCountdown");
-  if (document.activeElement !== cd && cam) cd.value = String(cam.countdown ?? 3);
-  for (const id of ["qWhat", "qScan", "chatCamera", "camLive", "camSnap", "camWhat", "camScan"]) {
+  cd.disabled = isHead;  // the head has no viewfinder
+  if (document.activeElement !== cd && body) cd.value = String(body.countdown ?? 3);
+  $("camWhat").textContent = isHead ? "What do you see?" : "What is this?";
+  // The menu's and the workspace's buttons stay on the body camera; the card's follow the choice.
+  for (const id of ["qWhat", "qScan", "chatCamera"]) {
     const b = $(id);
     if (!b) continue;
-    b.disabled = !ok || b.dataset.busy === "1";
+    b.disabled = !bodyOk || b.dataset.busy === "1";
+  }
+  for (const id of ["camLive", "camSnap", "camWhat", "camScan"]) {
+    const b = $(id);
+    b.disabled = !ok || b.dataset.busy === "1" || (isHead && id === "camScan");
     if (!ok) b.title = why;
   }
 }
@@ -185,13 +199,23 @@ function setupCamera() {
   };
   look("qWhat", "what");
   look("qScan", "scan");
-  look("camWhat", "what");
+  $("camWhat").onclick = () => {
+    const b = $("camWhat"), what = camWhich() === "head" ? "head see" : "what";
+    b.dataset.busy = "1"; b.disabled = true;
+    ask(`camera ${what}`, (r) => { b.dataset.busy = ""; logLine(`camera ${what}`, r.text, r.ok); });
+  };
   look("camScan", "scan");
+  $("camWhich").onchange = (e) => {
+    if (camLiveOn) camLiveStop();
+    showCamera(camState.body, camState.head, camState.privacy);
+    e.target.blur();
+  };
   $("camSnap").onclick = () => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const b = $("camSnap");
     b.dataset.busy = "1"; b.disabled = true;
-    $("camState").textContent = "aim at the body's screen: 3, 2, 1…";
+    const head = camWhich() === "head";
+    $("camState").textContent = head ? "taking a picture…" : "aim at the body's screen: 3, 2, 1…";
     const id = nextId++;
     pending.set(id, (r) => {
       b.dataset.busy = "";
@@ -201,13 +225,13 @@ function setupCamera() {
       v.src = r.data;
       v.hidden = false;
     });
-    ws.send(JSON.stringify({ type: "camera_snap", id }));
+    ws.send(JSON.stringify({ type: "camera_snap", id, camera: head ? "head" : "body" }));
   };
   $("camLive").onclick = () => {
     if (camLiveOn) { camLiveStop(); return; }
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     camLiveOn = true;
-    ws.send(JSON.stringify({ type: "camera_live", on: true }));
+    ws.send(JSON.stringify({ type: "camera_live", on: true, camera: camWhich() }));
     $("camState").textContent = "live view starting…";
     $("camLive").textContent = "■ Stop live view";
   };
@@ -238,7 +262,7 @@ function showState(s) {
   showPages(s.pages || {});
   showSecurity(s.security);
   showQuick(s.connected.body, b);
-  showCamera(s.camera, !!b.privacy);
+  showCamera(s.camera, s.head_camera, !!b.privacy);
   const idle = h.idle && h.idle !== "awake" ? ` · ${h.idle}` : "";
   $("headOwner").textContent = s.connected.head ? `${h.owner ?? ""} · torque ${h.torque ? "on" : "off"}${idle}` : "";
   const pose = h.pose || {};

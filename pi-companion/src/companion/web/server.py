@@ -71,11 +71,12 @@ class WebPanel:
         )
         self._conns: set[ServerConnection] = set()
         self._plain: Server | None = None  # with TLS: port 8080, the CA page and redirects
-        # The camera's live view, relayed (camera_live.py): one body stream for every viewer.
+        # The cameras' live views, relayed (camera_live.py): one stream per device for every viewer.
         self._live = LiveRelay(
             lambda: cam.live_target() if (cam := self._runner.camera) is not None else None
         )
-        self._viewers: dict[ServerConnection, Viewer] = {}
+        self._live_head = LiveRelay(self._head_live_target)  # the head camera (2026-12-06)
+        self._viewers: dict[ServerConnection, tuple[Viewer, LiveRelay]] = {}
         self._server: Server | None = None
         self._chat_task: asyncio.Task[None] | None = None  # the workspace's question being answered
 
@@ -125,6 +126,7 @@ class WebPanel:
 
     async def stop(self) -> None:
         await self._live.stop()
+        await self._live_head.stop()
         for srv in (self._server, self._plain):
             if srv:
                 srv.close()
@@ -270,8 +272,8 @@ class WebPanel:
             self._conns.discard(conn)
             if unlisten:
                 unlisten()
-            if (viewer := self._viewers.pop(conn, None)) is not None:
-                await self._live.leave(viewer)
+            if (watching := self._viewers.pop(conn, None)) is not None:
+                await watching[1].leave(watching[0])
             for task in (pusher, chat):
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -293,10 +295,10 @@ class WebPanel:
             await self._on_chat(conn, msg)
             return
         if msg.get("type") == "camera_live":  # the Camera card's live view, through the Pi
-            await self._on_camera_live(conn, bool(msg.get("on")))
+            await self._on_camera_live(conn, bool(msg.get("on")), msg.get("camera") == "head")
             return
-        if msg.get("type") == "camera_snap":  # the workspace page's "Take a picture"
-            await self._on_camera_snap(conn, req_id)
+        if msg.get("type") == "camera_snap":  # the workspace page's "Take a picture", the card's photo
+            await self._on_camera_snap(conn, req_id, msg.get("camera") == "head")
             return
         if msg.get("type") in ("login_password", "logout_all", "pair", "forget_device"):
             await self._on_security(conn, msg, req_id)
@@ -408,17 +410,23 @@ class WebPanel:
                         await session.conn.close(1008, "forgotten")
         await result(ok, f"forgot {device_id}" if ok else "no such device")
 
+    def _head_live_target(self) -> tuple[str, int, str, Any] | None:
+        cam = getattr(self._runner, "head_camera", None)
+        return cam.live_target() if cam is not None else None
+
     def _live_target(self) -> tuple[str, int, str, Any] | None:
         cam = self._runner.camera
         return cam.live_target() if cam is not None else None
 
-    async def _on_camera_live(self, conn: ServerConnection, on: bool) -> None:
-        """Start or stop this page's live view: JPEGs as binary messages, then camera_live off + why."""
-        viewer = self._viewers.pop(conn, None)
-        if viewer is not None:
-            await self._live.leave(viewer)
+    async def _on_camera_live(self, conn: ServerConnection, on: bool, head: bool = False) -> None:
+        """Start or stop this page's live view (the body's or the head's camera): JPEGs as binary messages,
+        then camera_live off + why."""
+        watching = self._viewers.pop(conn, None)
+        if watching is not None:
+            await watching[1].leave(watching[0])
         if not on:
             return
+        relay = self._live_head if head else self._live
 
         async def send(frame: bytes) -> None:
             with contextlib.suppress(ConnectionClosed):
@@ -428,19 +436,21 @@ class WebPanel:
             self._viewers.pop(conn, None)
             await _send(conn, {"type": "camera_live", "on": False, "why": why})
 
-        self._viewers[conn] = self._live.watch(send, ended)
-        log.info("panel: camera live view on (%d viewer(s))", self._live.viewers)
+        self._viewers[conn] = (relay.watch(send, ended), relay)
+        log.info("panel: %s camera live view on (%d viewer(s))", "head" if head else "body", relay.viewers)
 
-    async def _on_camera_snap(self, conn: ServerConnection, req_id: Any) -> None:
-        """A picture from the body camera for the message being written (the page attaches it)."""
+    async def _on_camera_snap(self, conn: ServerConnection, req_id: Any, head: bool = False) -> None:
+        """A picture from the body camera (or the head's) for the page: the message being written, or the
+        Camera card."""
         from companion.camera import CameraError
 
-        camera = self._runner.camera
+        camera = getattr(self._runner, "head_camera", None) if head else self._runner.camera
         if camera is None:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": "no camera"})
             return
         try:
-            pic = await camera.snapshot(aim_s=camera.countdown)  # the viewfinder on the body first
+            # The viewfinder on the body first; the head has none.
+            pic = await camera.snapshot(aim_s=0 if head else camera.countdown)
         except CameraError as exc:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": str(exc)})
             return
@@ -494,6 +504,16 @@ class WebPanel:
                     "countdown": cam.countdown,
                 }
                 if (cam := self._runner.camera) is not None
+                else None
+            ),
+            "head_camera": (
+                {
+                    "available": hcam.available,
+                    "sensor": hcam.sensor,
+                    "pictures": hcam.pictures,
+                    "live": self._live_head.viewers,
+                }
+                if (hcam := getattr(self._runner, "head_camera", None)) is not None
                 else None
             ),
             "captions": bool(self._runner.captions and self._runner.captions.on),

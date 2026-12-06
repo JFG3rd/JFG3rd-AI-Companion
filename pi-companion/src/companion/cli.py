@@ -52,6 +52,7 @@ mute on|off         the body's speaker mute (saved on the body)
 camera what|scan [en|de]  the body camera: Claude says what it sees / reads a document (text on the
                     Workspace page, a summary spoken); camera snap: a picture into state/recordings/;
                     camera size WxH (the photo resolution, e.g. 1920x1080), camera countdown off|1..5
+camera head see|snap  the head camera (in the face): Claude says what the robot sees / a picture
 pair [list]         robot CA fingerprint, devices waiting to pair (with their codes), paired devices;
                     pair accept|reject|forget DEVICE_ID (as on the panel's Login & security card)
 privacy on          privacy on: it stops listening (only the red key on the body switches it off)
@@ -535,10 +536,17 @@ def parse_command(line: str) -> Command | None:
             if raw_args[1].isdigit():
                 return Command("camera", ("countdown", int(raw_args[1])))
             raise CommandError("camera countdown off|1..5")
+        if what == "head":  # the head camera (2026-12-06)
+            sub = raw_args[1].lower() if len(raw_args) > 1 else ""
+            lang = raw_args[2].lower() if len(raw_args) > 2 else None
+            if sub not in ("see", "snap") or len(raw_args) > 3 or lang not in (None, "en", "de"):
+                raise CommandError("camera head see [en|de] | camera head snap")
+            return Command("camera", ("head_" + sub, lang))
         lang = raw_args[1].lower() if len(raw_args) > 1 else None
         if what not in ("what", "scan", "snap") or len(raw_args) > 2 or lang not in (None, "en", "de"):
             raise CommandError(
-                "camera what|scan [en|de], camera snap, camera size WxH, camera countdown off|1..5"
+                "camera what|scan [en|de], camera snap, camera size WxH, camera countdown off|1..5, "
+                "camera head see|snap"
             )
         return Command("camera", (what, lang))
     if name == "pair":  # M1.4: pairing requests and paired devices (the panel's Login & security card)
@@ -792,6 +800,7 @@ class CommandRunner:
         self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
         self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
         self.camera: Any = None  # BodyCamera (camera.py): the body camera (2026-12-04)
+        self.head_camera: Any = None  # the head's camera (camera.py, role HEAD; 2026-12-06)
         self._calm: asyncio.Task[None] | None = None  # back to neutral after an answer (slice C)
         self._moody = False  # an answer's tag set an emotion
         self._recorder: MicRecorder | None = None
@@ -1503,6 +1512,14 @@ class CommandRunner:
         )
 
     async def _camera(self, what: str, lang: Any) -> str:
+        if what in ("head_see", "head_snap"):
+            if self.head_camera is None:
+                return "no head camera"
+            if what == "head_see":
+                if self.listen is None:
+                    return "the listening service is not running"
+                return await self.listen.look("see", lang)
+            return await self._snap(self.head_camera, "head")
         if self.camera is None:
             return "no camera"
         if what == "size":
@@ -1510,19 +1527,24 @@ class CommandRunner:
         if what == "countdown":
             return self.camera.set_countdown(int(lang))
         if what == "snap":
-            from companion.camera import CameraError
-
-            try:
-                pic = await self.camera.snapshot()
-            except CameraError as exc:
-                return f"no picture: {exc}"
-            self._recordings_dir.mkdir(parents=True, exist_ok=True)
-            path = self._recordings_dir / time.strftime("camera-%Y%m%d-%H%M%S.jpg")
-            path.write_bytes(pic.data)
-            return f"a picture ({len(pic.data) // 1024} KB) -> {path}"
+            return await self._snap(self.camera, "body")
         if self.listen is None:
             return "the listening service is not running"
         return await self.listen.look(what, lang)
+
+    async def _snap(self, camera: Any, which: str) -> str:
+        """A picture into state/recordings/ (camera-[head-]YYYYmmdd-HHMMSS.jpg)."""
+        from companion.camera import CameraError
+
+        try:
+            pic = await camera.snapshot()
+        except CameraError as exc:
+            return f"no picture: {exc}"
+        self._recordings_dir.mkdir(parents=True, exist_ok=True)
+        prefix = "camera-head-" if which == "head" else "camera-"
+        path = self._recordings_dir / time.strftime(f"{prefix}%Y%m%d-%H%M%S.jpg")
+        path.write_bytes(pic.data)
+        return f"a picture ({len(pic.data) // 1024} KB) -> {path}"
 
     async def _echo_test(self, lang: str) -> str:
         """Slice F, stage 0: a sentence on the speaker while the body sends its mic and its codec's echo

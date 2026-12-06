@@ -744,8 +744,9 @@ exactly as if the robot had heard it: spoken, with the cards; for trying things 
 
 The body has a camera (a 2 MP camera on the body board, facing forward). It takes a picture only when you ask:
 
-- **What is this?** Hold something up and say "What is this?" (or "What do you see?", "Was ist das?", "Was siehst
-  du?"), or press **📷 What is this?** in the panel's menu or the body's menu (≡ Menu). Claude says what it sees.
+- **What is this?** Hold something up and say "What is this?" (or "Look at this", "What am I holding?", "Was ist
+  das?"), or press **📷 What is this?** in the panel's menu or the body's menu (≡ Menu). Claude says what it sees.
+  (*What do you see?* uses the head camera: see below.)
 - **Scan:** hold up a page and say "Scan this" (or "Read this", "Scanne das", "Lies mir das vor"), or press
   **📷 Scan**. Claude writes out the whole text on the **Workspace** page; the robot says "Let me see" and
   then reads only a short summary.
@@ -776,6 +777,27 @@ The pictures go to Claude (Anthropic) only at these moments, and are kept with t
 With privacy on (the red key) the camera takes no pictures, and a camera symbol shows on the body's status bar
 whenever it takes one. The lens has a fixed focus: hold things at least 30–40 cm away. Console: `camera what|scan
 [en|de]`, `camera snap` (a picture into `state/recordings/`).
+
+### The head camera: "What do you see?"
+
+The head has a small camera of its own, in the face above the screen (the CoreS3's 0.3 MP camera, 640 × 480). It
+moves with the head, so it sees what the robot is looking at, usually you. Since 2026-12-06:
+
+- **What do you see?** Say "What do you see?" (or "What can you see?", "Look at me", "What are you looking at?",
+  "Was siehst du?", "Sieh mich an", "Schau mich an"). The head takes a picture at once (no countdown) and Claude
+  says what is in front of the robot. If the head is away or has no camera, the body camera answers instead.
+- *What is this?* and *Scan* stay with the body camera: it is sharper and fixed, better for things you hold up and
+  for text.
+- The panel's **Camera** card has a *Camera* choice, **Body** or **Head**: *Live view*, *Take photo* and *What do
+  you see?* then use the head camera (its live view: about 2 pictures a second; resolution and countdown are the
+  body's only). Console: `camera head see [en|de]`, `camera head snap`.
+- A small **camera symbol** shows at the right of the head's face while its camera is on (it switches off 30 s
+  after the last picture).
+
+**Privacy covers the head too.** The body's red key still switches privacy; the Pi passes it on to the head, which
+then shows a **crossed-out eye** at the right of its face and keeps its camera off. The head camera also stays off
+until the head has heard the privacy state from the Pi after it starts, and whenever it is not connected to the Pi.
+Like the body's, the head's camera answers only the Pi (its key), and pictures go to Claude only when you ask.
 
 ### The workspace: write to the robot, with text, pictures and documents
 

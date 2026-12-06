@@ -55,13 +55,17 @@ public:
     // always redraws (e.g. after another screen covered the face).
     // Returns true when a frame was pushed.
     bool render(const face::FaceParams& p, float blink_closure, bool force = false);
-    // The body's speaker is muted: a crossed-out speaker in the screen's top right corner,
-    // outside the face area (drawn with the next frame, which is then drawn in full).
-    void setMuted(bool on)
+    // Marks in the strip right of the face area, top down (drawn with the next frame, which is then
+    // drawn in full): the body's speaker muted (a crossed-out speaker), privacy on (a crossed-out eye,
+    // 2026-12-06), the head camera open (a camera with a red dot).
+    static constexpr uint8_t kMarkMuted   = 1;
+    static constexpr uint8_t kMarkPrivacy = 2;
+    static constexpr uint8_t kMarkCamera  = 4;
+    void setMarks(uint8_t marks)
     {
-        if (on != _muted) {
-            _muted         = on;
-            _style_changed = true;  // the corner is repainted with the rest of the screen
+        if (marks != _marks) {
+            _marks         = marks;
+            _style_changed = true;  // the strip is repainted with the rest of the screen
         }
     }
     // Time the last pushed frame took (draw + push), in microseconds.
@@ -73,7 +77,7 @@ private:
     void drawNose();
     void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
-    void drawMuted();  // the symbol, straight on the display
+    void drawMarks();  // the symbols, straight on the display
     // Face-area coordinates scaled by the face size around the bottom centre
     // of the screen (screen x 160, y 240 = area x 116, y 236): the head sits on
     // the body's neck, so a smaller face stays on the bottom edge.
@@ -100,7 +104,7 @@ private:
     float _ky = 0.95f;  // FaceStyle::height_pct / 100
     float _fk = 1.0f;   // the features' extra scale (0.72 in the helmet's visor)
     bool _style_changed = true;
-    bool _muted         = false;
+    uint8_t _marks      = 0;
     bool _ok = false;
     int32_t _key[16] = {};
     bool _have_key   = false;

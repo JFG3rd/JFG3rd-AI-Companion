@@ -24,11 +24,11 @@ bool ScreenTask::begin(FaceEngine& face, StatusView& view, int core, uint32_t st
     return true;
 }
 
-void ScreenTask::showFace(const face::FaceParams& p, float closure, bool muted)
+void ScreenTask::showFace(const face::FaceParams& p, float closure, uint8_t marks)
 {
     xSemaphoreTake(_mutex, portMAX_DELAY);
     _pending.status  = false;
-    _pending.muted   = muted;
+    _pending.marks   = marks;
     _pending.params  = p;
     _pending.closure = closure;
     _have_pending    = true;
@@ -94,7 +94,7 @@ void ScreenTask::run()
             _view->render(req.model);
             drawn = true;
         } else {
-            _face->setMuted(req.muted);
+            _face->setMarks(req.marks);
             drawn = _face->render(req.params, req.closure, last_status);
         }
         last_status = req.status;

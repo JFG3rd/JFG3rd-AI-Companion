@@ -204,6 +204,10 @@
           "description": "the base battery's current as the INA226 reads it (positive: discharging)"
         }
       }
+    },
+    "privacy": {
+      "type": "boolean",
+      "description": "the body's privacy as the Pi told the head on this session (2026-12-06); left out until then"
     }
   }
 }

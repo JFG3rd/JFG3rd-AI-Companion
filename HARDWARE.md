@@ -316,6 +316,15 @@ edit in `Config.h`.
 | G47, G48 | Camera | GC0308 data | CoreS3 docs |
 | USB | Console | USB-CDC serial (`Serial`), flashing | board definition |
 
+**Head camera (GC0308, 2026-12-06):** DVP on G39–G42, G15, G16, G48, G47 (D0–D7), VSYNC G46, HREF G38, PCLK G45; no
+XCLK (the board's own clock), power from the AXP2101's ALDO3 (switched on by M5GFX); SCCB at 0x21 on the internal
+bus. The internal bus (port 1) is opened as Arduino's `Wire1` before `M5StackChan.begin()`, so the camera's SCCB
+(ESP-IDF `esp_cam_sensor`) and M5GFX share it; the camera opens and closes only from the main loop, where M5 also
+uses the bus (they are not locked against each other). The firmware uses ESP-IDF's camera stack (the DVP
+controller, `esp_cam_sensor`, `esp_new_jpeg`), not esp32-camera, which cost ~20 KB of internal RAM. The
+framework's GC0308 driver offers only 640 × 480 YUYV; its pixel clock is halved (register 0x28 = 0x10, ~8 frames a
+second), or the DMA into PSRAM lost bytes (torn frames) while the display and Wi-Fi used PSRAM too.
+
 **Internal I2C devices (G11/G12):**
 
 | Address | Device | Where |

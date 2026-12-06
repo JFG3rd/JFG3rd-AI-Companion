@@ -129,7 +129,7 @@ async def test_what_is_this_and_scan(server, body, tmp_path) -> None:
 async def test_the_voice_and_console_triggers() -> None:
     assert match_command("What is this?").intent == "camera_what"
     assert match_command("Lies mir das vor.").intent == "camera_scan"
-    assert match_command("Was siehst du?").intent == "camera_what"
+    assert match_command("Was siehst du?").intent == "camera_see"  # the head camera since 2026-12-06
     looked: list[tuple[str, str]] = []
 
     async def look(kind: str, lang: str) -> str:

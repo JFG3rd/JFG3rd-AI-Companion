@@ -1,6 +1,7 @@
 #include "HardwareInit.h"
 
 #include <M5StackChan.h>
+#include <Wire.h>
 #include <esp_log.h>
 
 #include "Config.h"
@@ -22,6 +23,13 @@ void begin()
     //       Servo::init() reads the current position and leaves torque OFF, so the
     //       head does not move at boot.
     //   Motion task: FreeRTOS "motion_task", prio 10, 20 ms period, spring animation.
+    // The internal I2C bus (port 1, G12/G11) is opened here first, as Arduino's Wire1 (an ESP-IDF
+    // i2c_master bus), so that the camera's SCCB can use it (HeadCamera, sccb_i2c_port 1) and M5GFX shares
+    // it instead of taking the port over ("foreign bus", M5GFX 0.2.30 common.inl). The two sides are not
+    // locked against each other: the camera opens and closes only from the main loop (2026-12-06).
+    if (!Wire1.begin(config::INTERNAL_I2C_SDA, config::INTERNAL_I2C_SCL, config::INTERNAL_I2C_HZ)) {
+        ESP_LOGE(TAG, "internal I2C bus not opened: no head camera");
+    }
     M5StackChan.begin();
 
     M5.Display.setBrightness(config::DISPLAY_BRIGHTNESS);

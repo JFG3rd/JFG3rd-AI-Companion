@@ -54,9 +54,16 @@ BARGE_MARGIN_RANGE = (3, 30)
 # The body camera (2026-12-04): what is shown on the Workspace page, and what Claude is asked.
 LOOK_SHOWN = {
     "what": {"en": "What is this?", "de": "Was ist das?"},
+    "see": {"en": "What do you see?", "de": "Was siehst du?"},
     "scan": {"en": "Scan this document.", "de": "Scanne dieses Dokument."},
 }
 LOOK_PROMPT = {
+    "see": {
+        "en": "What do you see? (A picture from your own camera in your face: what is in front of you, where "
+        "you are looking. If a person is there, it is likely the one talking to you.)",
+        "de": "Was siehst du? (Ein Bild von deiner eigenen Kamera in deinem Gesicht: was vor dir ist, "
+        "wohin du schaust. Ist eine Person zu sehen, ist es wahrscheinlich die, die mit dir spricht.)",
+    },
     "what": {
         "en": "What is this? (A picture from your own camera in your body: I am showing you something.)",
         "de": "Was ist das? (Ein Bild von deiner eigenen Kamera in deinem Körper: Ich zeige dir etwas.)",
@@ -184,6 +191,7 @@ class ListenService:
         self.express: Callable[[list[Any]], Awaitable[None]] | None = None  # emotion tags (slice C)
         self.calm_later: Callable[[float], None] | None = None  # back to neutral after them
         self.camera: Any = None  # BodyCamera (camera.py): what is this? / scan; set by the companion
+        self.head_camera: Any = None  # the head's camera (camera.py, role HEAD): what do you see?
         self.last_lang = "en"  # the language last heard: the panel's camera buttons answer in it
         self._source = "voice"  # where the next question comes from (voice, or typed: listen hear)
         # Words likely now, for Whisper (e.g. "thanks" while a card waits to be closed); set by the companion.
@@ -861,24 +869,29 @@ class ListenService:
 
     async def look(self, kind: str, lang: str | None = None) -> str:
         """The body camera: "what" (Claude says what it sees) or "scan" (the full text on the Workspace
-        page, a short summary spoken). Returns a line for the console or the panel."""
+        page, a short summary spoken); the head camera: "see" (what the robot sees where it looks; the
+        body's if the head has none or is away). Returns a line for the console or the panel."""
         from companion.camera import SPOKEN as CAMERA_SPOKEN
         from companion.camera import CameraError
 
         lang = "de" if (lang or self.last_lang) == "de" else "en"
-        if self.camera is None or self.brain is None:
+        camera = self.camera
+        if kind == "see" and self.head_camera is not None and self.head_camera.available:
+            camera = self.head_camera
+        if camera is None or self.brain is None:
             return "the camera or Claude is not set up"
         if self.brain.busy or self.asking:
             return "still answering the last question"
         try:
-            pic = await self.camera.snapshot(aim_s=self.camera.countdown)  # the viewfinder first: 3, 2, 1
+            # The body's viewfinder first (3, 2, 1); the head has none.
+            pic = await camera.snapshot(aim_s=0 if camera is self.head_camera else camera.countdown)
         except CameraError as exc:
             if self.say is not None:
                 with contextlib.suppress(Exception):
                     await self.say(CAMERA_SPOKEN[exc.kind][lang], lang)
             return f"no picture: {exc}"
         shown, prompt = LOOK_SHOWN[kind][lang], LOOK_PROMPT[kind][lang]
-        if kind == "what":
+        if kind in ("what", "see"):
             await self.ask_typed(shown, lang, [pic], speak=True, prompt=prompt)
             return "a picture went to Claude; the answer is spoken"
         if self.say is not None:

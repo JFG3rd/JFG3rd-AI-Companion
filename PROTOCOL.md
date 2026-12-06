@@ -141,6 +141,7 @@ Sent at ~1 Hz and right after `hello_ack`.
 | `speaking` | Stays `false` until Milestone 4 |
 | `idle` | The face's idle state: `awake`, `drowsy` (no interaction for 5 min), `asleep` (15 min), `waking` |
 | `radar_cal` | The radar calibration in use: `calibrated`, `x_sign`, `aim_deg`, `offset_x_mm`, `offset_y_mm`, `height_mm` (see `radar_cal`) |
+| `privacy` | The body's privacy as the Pi told the head on this session (since 2026-12-06); left out until it has |
 | `power` | The head's power, read every 5 s (since 2026-12-06): `usb_mv` (the CoreS3's USB-C input), `battery_mv`, `battery_pct`, `charging` (its own battery), `base_mv`, `base_ma` (the StackChan base's INA226; current positive while the battery discharges); a value not known is left out |
 
 ```json
@@ -516,9 +517,11 @@ seconds (so a body that just connected catches up). Not acked.
 ```
 
 ### `camera_key`
-Pi → body (acked): the key the body's camera routes require (the HTTP header `X-Camera-Key`, see "The body camera
+Pi → body, Pi → head (acked; the head since 2026-12-06): the key the camera routes require (the HTTP header `X-Camera-Key`, see "The body camera
 over HTTP"). 32 lowercase hex digits. The Pi makes it once (`state/secrets.json`, mode 600) and sends it on every
-body session; the body saves it (NVS) and reports only `camera_locked` in `/api/status`. Neither side logs it.
+body and every head session (both get the same key, only over the TLS link); the device saves it (NVS) and reports
+only `camera_locked` in `/api/status`. Nobody logs it. The head's routes are `GET /api/camera.jpg` (640 × 480) and
+`GET /api/camera.mjpg` (320 × 240, about 2 frames a second); its cap `camera_gc0308`.
 
 ```json
 {"v":1,"type":"camera_key","seq":3,"t_ms":1200,"request_id":"pi-2","key":"0123456789abcdef0123456789abcdef"}
@@ -640,6 +643,11 @@ The body refuses `on: false` (`only_on`): only its red key switches privacy off.
 ```json
 {"v":1,"type":"privacy","seq":62,"t_ms":73000,"request_id":"pi-20","on":true}
 ```
+
+**Pi → head** (acked, since 2026-12-06): the body's privacy state, which the head follows: `on` true or false. The
+Pi sends it on every head session and on every change (and `on: true` while the body's state is not known). The
+head closes its camera and shows a crossed-out eye while it is on, keeps the camera closed until it has heard the
+state on the current session, and reports it in `state` as `privacy`.
 
 ### `card_action`
 A button on a prompt card was tapped: `card_id` is the prompt's `id`, `action` the button's id. Not acked;

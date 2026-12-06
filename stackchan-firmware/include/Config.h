@@ -75,6 +75,30 @@ constexpr uint32_t STATUS_ON_TAP_MS                 = 10000; // a tap shows the 
 constexpr float WEBSOCKET_TELEMETRY_RATE_HZ         = 1.0f;  // periodic `state` + `diag`
 constexpr uint32_t LINK_PING_INTERVAL_MS            = 2000;  // StackChan->Pi ping for RTT display
 constexpr uint32_t POWER_READ_INTERVAL_MS           = 5000;  // USB input and batteries (state.power), main loop
+
+// ------------------------------------------------------------------ head camera (CoreS3 GC0308, 2026-12-06)
+// DVP pins (CoreS3 schematic; M5's own CoreS3 camera example). The GC0308 runs on the board's own clock
+// (M5GFX reads its ID at start without one), so no XCLK pin; its power (AXP2101 ALDO3) is switched on by
+// M5GFX. SCCB on the internal I2C bus (port 1, SDA G12 / SCL G11), shared with M5 (HardwareInit).
+constexpr int CAM_PIN_PCLK  = 45;
+constexpr int CAM_PIN_VSYNC = 46;
+constexpr int CAM_PIN_HREF  = 38;
+constexpr int CAM_PIN_D0    = 39;
+constexpr int CAM_PIN_D1    = 40;
+constexpr int CAM_PIN_D2    = 41;
+constexpr int CAM_PIN_D3    = 42;
+constexpr int CAM_PIN_D4    = 15;
+constexpr int CAM_PIN_D5    = 16;
+constexpr int CAM_PIN_D6    = 48;
+constexpr int CAM_PIN_D7    = 47;
+constexpr int INTERNAL_I2C_PORT = 1;   // M5Unified's In_I2C port on the CoreS3
+constexpr int INTERNAL_I2C_SDA  = 12;
+constexpr int INTERNAL_I2C_SCL  = 11;
+constexpr uint32_t INTERNAL_I2C_HZ = 400000;
+constexpr int CAM_JPEG_QUALITY_PHOTO = 85;  // fmt2jpg: 1..100
+constexpr int CAM_JPEG_QUALITY_LIVE  = 60;
+constexpr uint32_t CAM_LIVE_INTERVAL_MS = 200;  // ~5 frames a second
+constexpr uint32_t CAM_SETTLE_MS = 700;         // after opening: the auto exposure settles
 constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostics to serial log
 
 // ------------------------------------------------------------------ head (project convention: +yaw = right, +pitch = up)

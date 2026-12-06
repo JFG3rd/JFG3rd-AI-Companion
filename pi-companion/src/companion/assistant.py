@@ -49,6 +49,7 @@ from companion.services.latency import LatencyTracker
 from companion.services.logging import setup_logging
 from companion.stackchan.power import ALERTS as POWER_ALERTS
 from companion.stackchan.power import HeadPower
+from companion.stackchan.privacy import PrivacyMirror
 from companion.stackchan.protocol import MsgType, Role
 from companion.stackchan.state import BodyState, StackChanState
 from companion.stackchan.wake import WakeOnPoke
@@ -159,6 +160,23 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         security.hooks[Role.BODY].append(send_camera_key)
     listen.camera = camera
     runner.camera = camera
+    # The head's camera (2026-12-06): the same key, sent on every trusted head session; what do you see?
+    head_camera = BodyCamera(server, None, secret_store=secret_store, role=Role.HEAD)
+    if security is not None:
+
+        async def send_head_camera_key(_session: object) -> None:
+            await head_camera.send_key()
+
+        security.hooks[Role.HEAD].append(send_head_camera_key)
+    listen.head_camera = head_camera
+    runner.head_camera = head_camera
+    mirror = PrivacyMirror(server)  # the head follows the body's privacy (its camera, a mark on its face)
+    if security is not None:
+
+        async def tell_head_privacy(_session: object) -> None:
+            await mirror.tell()
+
+        security.hooks[Role.HEAD].append(tell_head_privacy)
     looking: set[asyncio.Task[str]] = set()
 
     def on_card_action(card_id: str, action: str) -> None:
@@ -232,7 +250,8 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     status_task = asyncio.create_task(announce_status(server, costs, power=head_power))  # status bar
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
-    camera_task = asyncio.create_task(_watch_camera(camera))  # whether the body has a camera
+    camera_task = asyncio.create_task(_watch_camera(camera, head_camera))  # whether each has a camera
+    privacy_task = asyncio.create_task(mirror.run())  # the head follows the body's privacy
     panel = WebPanel(cfg.web, server, runner, security) if cfg.web.enabled else None
     if panel:
         await panel.start()
@@ -246,6 +265,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         clock_task.cancel()
         purge_task.cancel()
         camera_task.cancel()
+        privacy_task.cancel()
         archive.close()
         if cli_task:
             cli_task.cancel()
@@ -257,11 +277,12 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         latency.close()
 
 
-async def _watch_camera(camera: BodyCamera) -> None:
-    """Whether the body has a camera (its /api/status), for the panel's buttons."""
+async def _watch_camera(*cameras: BodyCamera) -> None:
+    """Whether the body and the head have a camera (their /api/status), for the panel's buttons."""
     while True:
-        with contextlib.suppress(Exception):
-            await camera.refresh()
+        for camera in cameras:
+            with contextlib.suppress(Exception):
+                await camera.refresh()
         await asyncio.sleep(10)
 
 

@@ -788,6 +788,18 @@ bool parsePrivacyRequest(const char* json, size_t len)
     return on.is<bool>() && on.as<bool>();
 }
 
+bool parsePrivacyState(const char* json, size_t len, bool& on)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonVariantConst v = doc["on"];
+    if (!v.is<bool>()) return false;
+    on = v.as<bool>();
+    return true;
+}
+
 bool parseCameraKey(const char* json, size_t len, char* out, size_t cap)
 {
     if (cap < kCameraKeyLen + 1) return false;
@@ -1174,6 +1186,9 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
             a["yaw_deg"]   = round1(s.attention.yaw_deg);
             a["pitch_deg"] = round1(s.attention.pitch_deg);
         }
+    }
+    if (s.privacy >= 0) {
+        doc["privacy"] = s.privacy == 1;
     }
     if (s.power.present) {
         JsonObject p = doc["power"].to<JsonObject>();

@@ -273,6 +273,9 @@ bool parseTopTouch(const char* json, size_t len, int& sensitivity);
 // privacy (Pi -> body): the Pi may switch privacy ON (a voice command), never off: that stays the
 // body's red key. True only for {"on": true}.
 bool parsePrivacyRequest(const char* json, size_t len);
+// privacy (Pi -> head, acked; 2026-12-06): the body's privacy state, which the head follows (it closes its
+// camera and shows a mark). Both values are valid; false if `on` is missing or not a bool.
+bool parsePrivacyState(const char* json, size_t len, bool& on);
 
 // camera_key (Pi -> body, acked): the key every camera route requires (header X-Camera-Key), 32
 // lowercase hex digits. Copies it into out (kCameraKeyLen + 1); false if missing or malformed.
@@ -461,6 +464,7 @@ struct StateReport {
     const char* idle       = nullptr;  // "awake" | "drowsy" | "asleep" | "waking"; nullptr leaves it out
     int8_t top_touch       = 0;        // the top touch sensor's sensitivity 1..16; 0 leaves it out
     PowerReport power;                 // present == false leaves it out
+    int8_t privacy         = -1;       // 1 on, 0 off (as the Pi said), -1 not heard yet: left out
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };

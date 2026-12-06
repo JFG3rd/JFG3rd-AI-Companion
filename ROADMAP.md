@@ -341,6 +341,10 @@ and moves with the head: low resolution, but it sees where the robot looks, for 
   someone looks at it.
 
 **Head camera (CoreS3 GC0308):**
+- [x] **Pictures on request and a live view** (2026-12-06, slice 1): *What do you see?* / *Look at me* (the body keeps
+  *What is this?* and *Scan*), the Camera card's Body/Head choice, `camera head see|snap`; locked to the Pi (the same
+  camera key); the head follows the body's privacy (a crossed-out eye, the camera off, fail closed). ESP-IDF's camera
+  stack (2.2 KB of internal RAM while open); 640 × 480 at ~8 frames a second, ~1 s a picture.
 - **Eye contact:** after the radar has turned the head, the face in view fine-tunes the aim and the gaze.
 - Face present / facing the robot feeds attention, later identity.
 - A snapshot of what the head looks at, when it points at something.

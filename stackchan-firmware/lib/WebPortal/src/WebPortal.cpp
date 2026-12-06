@@ -6,7 +6,9 @@
 
 #include "esp_http_server.h"
 #include "esp_https_server.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -349,6 +351,125 @@ esp_err_t hPage(httpd_req_t* r) { return sendStatic(r, "text/html; charset=utf-8
 esp_err_t hStyle(httpd_req_t* r) { return sendStatic(r, "text/css; charset=utf-8", kStyleCss); }
 esp_err_t hWifiPage(httpd_req_t* r) { return sendStatic(r, "text/html; charset=utf-8", kWifiSetupHtml); }
 esp_err_t hAppJs(httpd_req_t* r) { return sendStatic(r, "application/javascript; charset=utf-8", kAppJs); }
+// ------------------------------------------------------------------ the head camera (2026-12-06)
+// In the server's task (a picture takes about a second; the main loop must not wait for it). Every
+// camera route needs the Pi's camera key (X-Camera-Key), not the login: only the Pi takes pictures.
+
+char s_camera_key[33]       = "";
+portMUX_TYPE s_camkey_lock  = portMUX_INITIALIZER_UNLOCKED;
+constexpr size_t kLiveFrameMax  = 48 * 1024;
+constexpr int64_t kLiveMaxUs    = 5LL * 60 * 1000 * 1000;  // a live view ends after 5 minutes
+
+bool cameraKeyOk(httpd_req_t* req)
+{
+    char given[40] = "";
+    if (httpd_req_get_hdr_value_str(req, "X-Camera-Key", given, sizeof(given)) != ESP_OK) return false;
+    char key[33];
+    taskENTER_CRITICAL(&s_camkey_lock);
+    std::memcpy(key, s_camera_key, sizeof(key));
+    taskEXIT_CRITICAL(&s_camkey_lock);
+    if (!key[0]) return false;  // no key yet: locked (fails closed)
+    const size_t a = std::strlen(given), b = std::strlen(key);
+    unsigned diff  = static_cast<unsigned>(a ^ b);
+    for (size_t i = 0; i < a && i < b; ++i) diff |= static_cast<unsigned>(given[i] ^ key[i]);
+    std::memset(key, 0, sizeof(key));
+    return diff == 0;
+}
+
+esp_err_t plainReply(httpd_req_t* req, const char* status, const char* text)
+{
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, text);
+}
+
+esp_err_t cameraRefused(httpd_req_t* req, int code)
+{
+    switch (code) {
+        case 403: return plainReply(req, "403 Forbidden", "privacy is on");
+        case 404: return plainReply(req, "404 Not Found", "no camera");
+        case 503: return plainReply(req, "503 Service Unavailable", "the camera is busy");
+        default: return plainReply(req, "500 Internal Server Error", "the picture failed");
+    }
+}
+
+esp_err_t hCameraJpg(httpd_req_t* req)
+{
+    if (!cameraKeyOk(req)) {
+        ESP_LOGW(TAG, "camera: %s refused (no or wrong X-Camera-Key)", req->uri);
+        return plainReply(req, "401 Unauthorized", "the camera needs its key");
+    }
+    if (!callbacks.camera_take) return cameraRefused(req, 404);
+    const uint8_t* jpeg = nullptr;
+    size_t len          = 0;
+    const int code      = callbacks.camera_take(&jpeg, &len);
+    if (code != 200 || !jpeg) return cameraRefused(req, code);
+    httpd_resp_set_type(req, "image/jpeg");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const esp_err_t r = httpd_resp_send(req, reinterpret_cast<const char*>(jpeg), static_cast<ssize_t>(len));
+    if (callbacks.camera_done) callbacks.camera_done();
+    return r;
+}
+
+void liveTask(void* arg)
+{
+    auto* req    = static_cast<httpd_req_t*>(arg);
+    auto* buf    = static_cast<uint8_t*>(heap_caps_malloc(kLiveFrameMax, MALLOC_CAP_SPIRAM));
+    const int64_t until = esp_timer_get_time() + kLiveMaxUs;
+    uint32_t seq = 0;
+    if (buf) {
+        httpd_resp_set_type(req, "multipart/x-mixed-replace; boundary=frame");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        while (esp_timer_get_time() < until) {
+            size_t len  = 0;
+            const int r = callbacks.live_frame(buf, kLiveFrameMax, &len, &seq, 1000);
+            if (r < 0) break;
+            if (r == 0) continue;
+            char head[96];
+            const int n = std::snprintf(head, sizeof(head),
+                                        "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
+                                        static_cast<unsigned>(len));
+            if (httpd_resp_send_chunk(req, head, n) != ESP_OK ||
+                httpd_resp_send_chunk(req, reinterpret_cast<const char*>(buf), static_cast<ssize_t>(len)) != ESP_OK ||
+                httpd_resp_send_chunk(req, "\r\n", 2) != ESP_OK) {
+                break;  // the client went
+            }
+        }
+        httpd_resp_send_chunk(req, nullptr, 0);
+        free(buf);
+    }
+    callbacks.live_end();
+    httpd_req_async_handler_complete(req);
+    vTaskDeleteWithCaps(nullptr);
+}
+
+esp_err_t hCameraLive(httpd_req_t* req)
+{
+    if (!cameraKeyOk(req)) {
+        ESP_LOGW(TAG, "camera: %s refused (no or wrong X-Camera-Key)", req->uri);
+        return plainReply(req, "401 Unauthorized", "the camera needs its key");
+    }
+    if (!callbacks.live_begin || !callbacks.live_frame || !callbacks.live_end) return cameraRefused(req, 404);
+    const int code = callbacks.live_begin();
+    if (code != 200) return cameraRefused(req, code);
+    httpd_req_t* copy = nullptr;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) {
+        callbacks.live_end();
+        return cameraRefused(req, 500);
+    }
+    // Its stack in PSRAM: internal RAM is scarce on the head.
+    if (xTaskCreatePinnedToCoreWithCaps(liveTask, "live_view", 6144, copy, 2, nullptr, 0,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        callbacks.live_end();
+        httpd_req_async_handler_complete(copy);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+bool siteOpenRoute(const char* uri) { return std::strncmp(uri, "/api/camera", 11) == 0; }
+
 esp_err_t hStatus(httpd_req_t* r) { return queued(r, sendStatus); }
 esp_err_t hTrack(httpd_req_t* r) { return queued(r, postTrack); }
 esp_err_t hHead(httpd_req_t* r) { return queued(r, postHead); }
@@ -384,6 +505,8 @@ const httpd_uri_t kRoutes[] = {
     {"/api/network/ip", HTTP_POST, nullptr, reinterpret_cast<void*>(hIp)},
     {"/api/pair/forget", HTTP_POST, nullptr, reinterpret_cast<void*>(hForgetPi)},
     {"/reboot", HTTP_POST, nullptr, reinterpret_cast<void*>(hReboot)},
+    {"/api/camera.jpg", HTTP_GET, nullptr, reinterpret_cast<void*>(hCameraJpg)},
+    {"/api/camera.mjpg", HTTP_GET, nullptr, reinterpret_cast<void*>(hCameraLive)},
 };
 constexpr size_t kRouteCount = sizeof(kRoutes) / sizeof(kRoutes[0]);
 
@@ -420,7 +543,7 @@ esp_err_t startHttps()
 {
     if (!s_cert || !s_key) return ESP_ERR_INVALID_STATE;
     httpd_ssl_config_t cfg       = HTTPD_SSL_CONFIG_DEFAULT();
-    cfg.httpd.max_open_sockets   = 3;
+    cfg.httpd.max_open_sockets   = 4;  // 3 + the camera's live view (2026-12-06)
     cfg.httpd.max_uri_handlers   = kRouteCount + 2;
     cfg.httpd.stack_size         = 8192;  // TLS, PBKDF2 for a login; internal RAM is scarce
     cfg.httpd.lru_purge_enable   = true;
@@ -466,6 +589,7 @@ void WebPortal::begin(const char* device_id, const char* firmware, const PortalC
     site.is_https       = siteIsHttps;
     site.https_up       = siteHttpsUp;
     site.maintenance    = siteMaintenance;
+    site.open_route     = siteOpenRoute;
     s_ota_password      = ota_password ? ota_password : "";
     wa_init(&site, ota_password);
 }
@@ -535,4 +659,22 @@ void WebPortal::tick(const WebSocketBridge& br)
     if (restart_at != 0 && static_cast<int32_t>(millis() - restart_at) >= 0) {
         ESP.restart();  // a Wi-Fi change: rejoin with it
     }
+}
+
+void WebPortal::setCameraKey(const char* key)
+{
+    char copy[sizeof(s_camera_key)] = "";
+    if (key) std::snprintf(copy, sizeof(copy), "%s", key);  // outside the critical section
+    taskENTER_CRITICAL(&s_camkey_lock);
+    std::memcpy(s_camera_key, copy, sizeof(s_camera_key));
+    taskEXIT_CRITICAL(&s_camkey_lock);
+    std::memset(copy, 0, sizeof(copy));
+}
+
+bool WebPortal::cameraLocked()
+{
+    taskENTER_CRITICAL(&s_camkey_lock);
+    const bool locked = s_camera_key[0] == '\0';
+    taskEXIT_CRITICAL(&s_camkey_lock);
+    return locked;
 }

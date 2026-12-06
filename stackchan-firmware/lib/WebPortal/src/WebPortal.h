@@ -31,6 +31,16 @@ struct PortalCallbacks {
     std::function<const char*(const char* action)> head;
     // POST /api/pair/forget: forget the Pi (its CA, the head's certificate) and pair again.
     std::function<void()> forget_pi;
+
+    // The head camera (2026-12-06). These run in the server's task, NOT the main loop (a picture takes
+    // ~1 s): they must be thread-safe (HeadCamera is). HTTP-like codes: 200, 403 privacy, 404 no camera,
+    // 503 busy, 500 failed.
+    std::function<int(const uint8_t** jpeg, size_t* len)> camera_take;  // 200: send it, then camera_done
+    std::function<void()> camera_done;
+    std::function<int()> live_begin;  // 200: stream, then live_end
+    std::function<void()> live_end;
+    // 1 a frame copied into dst, 0 none yet, -1 stop.
+    std::function<int(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms)> live_frame;
 };
 
 class WebPortal {
@@ -44,6 +54,11 @@ public:
     // The HTTPS certificate and key (DER; copied). Before the server starts, or later: HTTPS then
     // restarts with them (call from the main loop).
     void setTls(const uint8_t* cert, size_t cert_len, const uint8_t* key, size_t key_len);
+
+    // The key every camera route needs (header X-Camera-Key, from the Pi's camera_key); "" locks the
+    // camera (401). Copied; never logged.
+    static void setCameraKey(const char* key);
+    static bool cameraLocked();
 
 private:
     void startServers();

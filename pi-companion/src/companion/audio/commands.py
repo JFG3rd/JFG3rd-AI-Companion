@@ -77,9 +77,11 @@ PHRASES: dict[str, tuple[str, ...]] = {
                     "can you see me", "where do you see me", "wo bin ich", "wie weit bin ich weg",
                     "wie weit bin ich entfernt", "siehst du mich", "wo siehst du mich"),
     # The body camera (2026-12-04): a picture to Claude, only when asked like this.
-    "camera_what": ("what is this", "what's this", "whats this", "what is that", "what do you see",
-                    "what can you see", "look at this", "what am i holding", "was ist das", "was siehst du",
-                    "schau dir das an", "schau mal", "was halte ich"),
+    "camera_what": ("what is this", "what's this", "whats this", "what is that", "look at this",
+                    "what am i holding", "was ist das", "schau dir das an", "schau mal", "was halte ich"),
+    # The head camera (2026-12-06): what the robot sees where it looks.
+    "camera_see": ("what do you see", "what can you see", "look at me", "what are you looking at",
+                   "was siehst du", "sieh mich an", "schau mich an", "was schaust du an"),
     "camera_scan": ("scan this", "scan", "scan the document", "scan this document", "read this",
                     "read this to me", "scanne das", "scanne", "scanne das dokument", "lies das",
                     "lies mir das vor"),
@@ -226,10 +228,11 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
             if ctx.stop_speaking:
                 await ctx.stop_speaking()
             return ""  # silence is the answer
-        case "camera_what" | "camera_scan":
+        case "camera_what" | "camera_scan" | "camera_see":
             if ctx.look is None:
                 return None  # no camera: ordinary talk
-            await ctx.look("what" if m.intent == "camera_what" else "scan", lang)
+            kind = {"camera_what": "what", "camera_scan": "scan", "camera_see": "see"}[m.intent]
+            await ctx.look(kind, lang)
             return ""  # it says the answer itself
         case "radar_where":
             if ctx.radar_where is None:

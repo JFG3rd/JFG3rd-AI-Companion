@@ -157,25 +157,44 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
         drawBrow(static_cast<int>(FX(kEyeRightX)), p.right, false);
     }
     _canvas.pushSprite(_display, kAreaX, kAreaY);
-    if (force && _muted) {
-        drawMuted();  // outside the face area: stays until the next full repaint
+    if (force && _marks) {
+        drawMarks();  // outside the face area: stays until the next full repaint
     }
     _last_frame_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
     return true;
 }
 
-// A speaker crossed out in red, in the top right corner (x 284..316, y 4..30): right of the
-// face area (which ends at x 276), so the face frames never draw over it.
-void FaceEngine::drawMuted()
+// The marks in the strip right of the face area (which ends at x 276; marks from x 281, 30 px each),
+// so the face frames never draw over them.
+void FaceEngine::drawMarks()
 {
     lgfx::LovyanGFX& d = *_display;
-    const uint16_t ink = 0xFFFF, red = 0xF800;  // white on dark grey: readable on every face colour
-    constexpr int x = 284, y = 6;
-    d.fillRoundRect(x - 3, y - 3, 35, 30, 6, 0x2104);
-    d.fillRect(x, y + 8, 7, 9, ink);                      // the speaker's box
-    d.fillTriangle(x + 6, y + 12, x + 15, y + 2, x + 15, y + 23, ink);  // its cone
-    d.drawWideLine(x + 18, y + 6, x + 28, y + 18, 3, red);  // crossed out
-    d.drawWideLine(x + 28, y + 6, x + 18, y + 18, 3, red);
+    const uint16_t ink = 0xFFFF, red = 0xF800, back = 0x2104;  // white on dark grey: readable on every face
+    constexpr int x = 284;
+    int y = 6;
+    if (_marks & kMarkMuted) {
+        d.fillRoundRect(x - 3, y - 3, 35, 30, 6, back);
+        d.fillRect(x, y + 8, 7, 9, ink);                                    // the speaker's box
+        d.fillTriangle(x + 6, y + 12, x + 15, y + 2, x + 15, y + 23, ink);  // its cone
+        d.drawWideLine(x + 18, y + 6, x + 28, y + 18, 3, red);              // crossed out
+        d.drawWideLine(x + 28, y + 6, x + 18, y + 18, 3, red);
+        y += 34;
+    }
+    if (_marks & kMarkPrivacy) {  // an eye crossed out, as the body's status bar shows privacy
+        d.fillRoundRect(x - 3, y - 3, 35, 30, 6, back);
+        d.fillEllipse(x + 14, y + 12, 13, 7, ink);
+        d.fillCircle(x + 14, y + 12, 4, back);
+        d.drawWideLine(x + 2, y + 22, x + 26, y + 1, 3, red);
+        y += 34;
+    }
+    if (_marks & kMarkCamera) {  // the head camera is open
+        d.fillRoundRect(x - 3, y - 3, 35, 30, 6, back);
+        d.fillRoundRect(x + 1, y + 6, 26, 16, 3, ink);  // the body
+        d.fillRect(x + 9, y + 3, 10, 4, ink);           // the top
+        d.fillCircle(x + 14, y + 14, 5, back);          // the lens
+        d.fillCircle(x + 14, y + 14, 3, ink);
+        d.fillCircle(x + 26, y + 3, 3, red);            // capturing
+    }
 }
 
 void FaceEngine::drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure,
