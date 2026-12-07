@@ -805,6 +805,12 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 if (u.small_talk >= 0) {
                     _small_talk = u.small_talk;  // the menu's switch follows the Pi
                 }
+                // -1 while no head is connected (the switch is disabled). Just after a touch the head may
+                // not have reported the change yet: the switch keeps what was touched for 3 s.
+                if (_follow_set_at == 0 || now - _follow_set_at > 3000) {
+                    _follow        = u.follow;
+                    _follow_set_at = 0;
+                }
             }
             break;
         }
@@ -1089,6 +1095,7 @@ void App::fillMenu(MenuInfo& m, uint32_t now)
         m.brightness = _settings.brightness;
         m.status_layout = _status_layout;
         m.small_talk    = _session ? _small_talk : -1;
+        m.follow        = _session ? _follow : -1;
         m.camera        = _session && !_privacy && std::strcmp(_camera.sensor(), "none") != 0;
     }
     if (!host[0]) {
@@ -1164,6 +1171,14 @@ void App::applyMenu(const MenuChanges& c, uint32_t now)
         transmit(proto::encodeCardAction(_tx, sizeof(_tx), "body-menu",
                                          c.small_talk ? "small_talk_on" : "small_talk_off", ++_seq, now));
         ESP_LOGI(TAG, "small talk %s (menu)", c.small_talk ? "on" : "off");
+    }
+    if (c.follow >= 0 && _session) {
+        // The head owns the setting: the Pi passes it on; the switch follows its next listen_state.
+        _follow        = static_cast<int8_t>(c.follow);
+        _follow_set_at = now ? now : 1;
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), kMenuCardId, c.follow ? "follow_on" : "follow_off",
+                                         ++_seq, now));
+        ESP_LOGI(TAG, "follow people %s (menu)", c.follow ? "on" : "off");
     }
     if (c.camera != 0 && _session) {
         const char* action = c.camera == 1 ? "camera_what" : "camera_scan";

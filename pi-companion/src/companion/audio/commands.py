@@ -52,9 +52,17 @@ PHRASES: dict[str, tuple[str, ...]] = {
              "sei still", "ruhe", "hör auf", "hoer auf", "genug"),
     "privacy": ("privacy", "privacy on", "privacy mode", "stop listening", "don't listen", "dont listen",
                 "privatsphäre", "privatsphäre an", "privatmodus", "hör auf zuzuhören", "nicht zuhören"),
-    "follow_on": ("follow me", "follow people", "start following", "folge mir", "folg mir", "verfolge mich"),
+    # "Tracking" too (user, 2026-12-07: "stop tracking me" went to Claude, which cannot switch it).
+    "follow_on": ("follow me", "follow people", "start following", "track me", "start tracking",
+                  "start tracking me", "tracking on", "turn tracking on", "turn on tracking", "follow on",
+                  "folge mir", "folg mir", "verfolge mich", "verfolg mich", "tracking an", "verfolgung an",
+                  "folgen an"),
     "follow_off": ("stop following", "stop following me", "don't follow me", "dont follow me",
-                   "nicht folgen", "hör auf zu folgen", "folge mir nicht"),
+                   "stop tracking", "stop tracking me", "don't track me", "dont track me", "tracking off",
+                   "turn tracking off", "turn off tracking", "no tracking", "follow off",
+                   "nicht folgen", "hör auf zu folgen", "folge mir nicht", "hör auf mich zu verfolgen",
+                   "hoer auf mich zu verfolgen", "verfolge mich nicht", "nicht verfolgen", "tracking aus",
+                   "verfolgung aus", "folgen aus"),
     "look": ("look at me", "look here", "look over here", "watch me", "schau mich an", "schau her",
              "sieh mich an", "guck mich an", "guck her"),
     "louder": ("louder", "speak up", "volume up", "lauter", "sprich lauter"),
@@ -174,6 +182,8 @@ SPOKEN = {
                 "de": "Privatsphäre an. Ich höre jetzt nicht zu. Die rote Taste schaltet sie wieder aus."},
     "follow_on": {"en": "I'll follow you.", "de": "Ich folge dir."},
     "follow_off": {"en": "I'll stop following.", "de": "Ich folge nicht mehr."},
+    "follow_failed": {"en": "I couldn't change that: my head is not connected.",
+                      "de": "Das ging nicht: mein Kopf ist nicht verbunden."},
     "look": {"en": "I'm looking at you.", "de": "Ich schaue dich an."},
     "louder": {"en": "Is this better?", "de": "Ist es so besser?"},
     "quieter": {"en": "Is this better?", "de": "Ist es so besser?"},
@@ -246,11 +256,17 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
             return reply
         case "follow_on" | "look":
             if ctx.run:
-                await ctx.run("track on")
+                done = await ctx.run("track on")
                 await ctx.run("auto")
+                if not done.startswith("ok"):  # say what really happened (2026-12-07)
+                    log.info("voice: follow on: %s", done)
+                    return SPOKEN["follow_failed"][lang]
         case "follow_off":
             if ctx.run:
-                await ctx.run("track off")
+                done = await ctx.run("track off")
+                if not done.startswith("ok"):
+                    log.info("voice: follow off: %s", done)
+                    return SPOKEN["follow_failed"][lang]
         case "louder" | "quieter":
             now = ctx.volume() if ctx.volume else None
             if ctx.run is None or now is None:

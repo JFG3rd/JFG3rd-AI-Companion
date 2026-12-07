@@ -91,6 +91,11 @@ class WebPanel:
         self._server: Server | None = None
         self._chat_task: asyncio.Task[None] | None = None  # the workspace's question being answered
 
+    async def announce(self, text: str, ok: bool = True, cmd: str = "") -> None:
+        """A line on the Console of every open panel, unasked (e.g. a measurement that has finished)."""
+        for conn in list(self._conns):
+            await _send(conn, {"type": "result", "ok": ok, "cmd": cmd, "text": text})
+
     @property
     def auth(self) -> WebAuth:
         return self._auth

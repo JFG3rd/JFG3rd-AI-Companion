@@ -1321,6 +1321,14 @@ const ATTENTION_TEXT = {
 };
 
 function showAttention(a, headConnected) {
+  // The side menu's switch (2026-12-07): on or off at a glance, one click to change.
+  const follow = $("qFollow");
+  follow.disabled = !headConnected || !a;
+  follow.setAttribute("aria-pressed", a && a.enabled ? "true" : "false");
+  follow.textContent = !headConnected || !a ? "Follow people" : a.enabled ? "👀 Following: on" : "Following: off";
+  follow.title = !headConnected ? "The head is not connected"
+    : a && a.enabled ? "The head turns to the nearest person. Click: stop following"
+    : "The head holds still. Click: follow people (it turns to the nearest person)";
   const box = $("trackEnable"), faces = $("trackFaces");
   box.disabled = faces.disabled = !headConnected || !a;
   if (!a) {
@@ -1343,6 +1351,7 @@ function showAttention(a, headConnected) {
 }
 
 function setupTracking() {
+  $("qFollow").onclick = () => send(`track ${$("qFollow").getAttribute("aria-pressed") === "true" ? "off" : "on"}`);
   $("trackEnable").onchange = (e) => {
     if (e.target.checked && !confirm("Follow people? The head will turn by itself whenever someone is in view.")) {
       e.target.checked = false;

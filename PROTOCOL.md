@@ -538,6 +538,8 @@ seconds (so a body that just connected catches up). Not acked.
 - `mode`: `tap` (the Talk key), `wake` (the wake phrase), `always`.
 - `phrase` (optional, ≤ 24 bytes): the wake phrase in mode `wake`.
 - `small_talk` (optional, bool): Claude's small talk, for the body's menu switch.
+- `follow` (optional, bool, 2026-12-07): whether the head follows people (`track`), for the body's menu switch;
+  absent while no head is connected (the switch is then disabled).
 - `muted` (optional, bool, since 2026-12-04): the body's speaker mute; the head shows a crossed-out speaker
   in its top right corner while it is on.
 
@@ -683,7 +685,7 @@ A button on a prompt card was tapped: `card_id` is the prompt's `id`, `action` t
 the Pi answers with its next card. The body's own full-screen menu (≡ Menu, or a long press on the status bar)
 uses it for its calibration buttons, with `card_id: "body-menu"`: `action: "radar_cal_start_100"` starts the
 radar calibration with the line 100 cm away (`radar_cal_start` alone = the Pi's default, 1 m); `small_talk_on` /
-`small_talk_off`; and (since 2026-12-04) `camera_what` / `camera_scan`, the body camera's buttons. Everything else
+`small_talk_off`; `follow_on` / `follow_off` (2026-12-07: the head follows people or not); and (since 2026-12-04) `camera_what` / `camera_scan`, the body camera's buttons. Everything else
 in the menu (volume, mute, privacy, brightness, Close) stays on the body.
 
 **The body camera over HTTP** (not this link). **Every camera route needs the header `X-Camera-Key`** (the key from

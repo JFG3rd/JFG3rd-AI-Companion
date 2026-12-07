@@ -175,6 +175,8 @@ private:
     proto::CostUpdate _cost;           // what Claude has cost (cost), for the status bar
     uint32_t _cost_at = 0;             // when the Pi last said; quiet for long = not shown
     int8_t _small_talk = -1;           // Claude's small talk as the Pi said (listen_state), -1 unknown
+    int8_t _follow     = -1;           // the head follows people, as the Pi said (listen_state), -1 unknown
+    uint32_t _follow_set_at = 0;       // the menu's switch was touched: the Pi's word waits a moment
     uint8_t _shift_mm = body::kDefaultShiftMm;  // landscape: the body this far left (NVS "shift"; the panel)
     uint8_t _status_layout = 0;        // proto::StatusLayout (NVS "status_view"; the menu or the Pi)
     char _tz[proto::kTzLen] = "";      // the local time zone from the Pi (NVS "tz"), for the clock

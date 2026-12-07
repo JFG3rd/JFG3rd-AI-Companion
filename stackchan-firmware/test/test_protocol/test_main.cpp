@@ -620,6 +620,12 @@ void test_listen_state_small_talk()
     const char* bad = R"({"type":"listen_state","state":"idle","mode":"tap","small_talk":"yes")";
     TEST_ASSERT_FALSE(parseListenState(bad, std::strlen(bad), u));
     TEST_ASSERT_EQUAL_INT8(-1, u.muted);  // the body's mute (the head's symbol): not said
+    TEST_ASSERT_EQUAL_INT8(-1, u.follow);  // follow people (the body's menu switch): not said
+    const char* follow = R"({"type":"listen_state","state":"idle","mode":"tap","follow":false})";
+    TEST_ASSERT_TRUE(parseListenState(follow, std::strlen(follow), u));
+    TEST_ASSERT_EQUAL_INT8(0, u.follow);
+    const char* follow_bad = R"({"type":"listen_state","state":"idle","mode":"tap","follow":1})";
+    TEST_ASSERT_FALSE(parseListenState(follow_bad, std::strlen(follow_bad), u));
     const char* muted = R"({"type":"listen_state","state":"idle","mode":"tap","muted":true})";
     TEST_ASSERT_TRUE(parseListenState(muted, std::strlen(muted), u));
     TEST_ASSERT_EQUAL_INT8(1, u.muted);

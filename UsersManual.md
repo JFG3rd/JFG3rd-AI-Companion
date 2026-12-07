@@ -396,6 +396,11 @@ the panel opens on the page you used last:
     are lost at a restart (what the head kept from a crash comes with the Pi's log: *the head restarted: …*).
 - **Console:** any terminal command, with a log of results.
 
+Below the pages, the menu has the robot's quick controls: the volume, *Mute*, *Privacy*, the camera buttons
+and (since 2026-12-07) **Follow people**: it shows whether the head turns to the nearest person by itself
+(*👀 Following: on*) or holds still (*Following: off*); one click switches it (`track on|off`). The same
+switch is in the body's menu and on the *Head* card; by voice: "stop tracking me", "track me".
+
 At the bottom of the menu, **Auto · Light · Dark** chooses the colours: Auto follows the computer or phone,
 Light and Dark stay as chosen (remembered in this browser). The head's and the body's own pages have the same
 choice on their button (it cycles Auto, Light, Dark).
@@ -966,8 +971,8 @@ music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
 |---|---|
 | stop · be quiet · stopp · sei still | stops talking |
 | privacy on · stop listening · Privatsphäre an | switches privacy on (only the red key switches it off) |
-| follow me · look at me · folge mir · schau mich an | follows you with the head |
-| stop following · nicht folgen | stops following |
+| follow me · track me · start tracking · tracking on · look at me · folge mir · verfolge mich · schau mich an | follows you with the head |
+| stop following · stop tracking (me) · don't track me · tracking off · nicht folgen · hör auf, mich zu verfolgen · nicht verfolgen | stops following (it says so if the head is not connected) |
 | louder · quieter · lauter · leiser | the speaker's volume up or down by 15 % |
 | calibrate the radar [at 70 centimeters] · Radar kalibrieren | starts the radar calibration (1 m if no distance) |
 | where am I · how far am I · can you see me · wo bin ich · siehst du mich | says how far away and to which side the radar sees you (and anyone else), for checking the calibration |
@@ -1136,7 +1141,8 @@ takes the whole screen and closes with **Close**, or by itself after a minute un
 - **Radar plot**: the people the radar sees right now, from above, in the sensor's own view (rings every
   metre, up to 6 m).
 - **Controls**: speaker **Volume** and **Brightness** sliders, **Speaker mute** and **Privacy (mic off)**
-  switches, and **Calibrate radar at 70 cm / 1 m** (needs the Pi). The volume is shared with the Pi: the
+  switches, **Small talk**, **Follow people** (since 2026-12-07, beside *Status*: the head turns to the nearest
+  person; green when on, grey while no head is connected), and **Calibrate radar at 70 cm / 1 m** (needs the Pi). The volume is shared with the Pi: the
   last change wins, from the menu or from the Pi, and the control panel shows the body's current volume
   and mute. Mute is the body's own switch: speech still arrives and is dropped. Changes are saved on the
   body.

@@ -169,7 +169,7 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_t* bar = plain(controls);
     lv_obj_set_size(bar, LV_PCT(100), 48);
     row(bar, 16);
-    lv_obj_set_width(label(bar, &body_font_16, kText, "Status bar"), 110);
+    lv_obj_set_width(label(bar, &body_font_16, kText, "Status"), 58);
     _status_bar = lv_dropdown_create(bar);
     // The same order as proto::StatusLayout.
     lv_dropdown_set_options(_status_bar,
@@ -184,6 +184,11 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_set_height(_status_bar, 44);
     lv_obj_set_style_text_font(_status_bar, &body_font_16, 0);
     lv_obj_add_event_cb(_status_bar, onEvent, LV_EVENT_VALUE_CHANGED, this);
+    // Follow people (2026-12-07): the head turns to the nearest person; the Pi keeps it in step with the
+    // head (listen_state `follow`), disabled while there is no head. Green when on, like small talk.
+    _follow = switchRow(bar, "Follow people");
+    lv_obj_set_style_bg_color(_follow, lv_color_hex(0x2E9E5E),
+                              static_cast<lv_style_selector_t>(LV_PART_INDICATOR) | LV_STATE_CHECKED);
 
     lv_obj_t* cal = plain(controls);
     lv_obj_set_size(cal, LV_PCT(100), 56);
@@ -309,6 +314,15 @@ void MenuView::update(const MenuInfo& m)
             lv_obj_set_state(_small_talk, LV_STATE_CHECKED, m.small_talk == 1);
         }
     }
+    if (m.follow < 0) {
+        lv_obj_add_state(_follow, LV_STATE_DISABLED);
+    } else {
+        lv_obj_remove_state(_follow, LV_STATE_DISABLED);
+        if (!lv_obj_has_state(_follow, LV_STATE_PRESSED) &&
+            lv_obj_has_state(_follow, LV_STATE_CHECKED) != (m.follow == 1)) {
+            lv_obj_set_state(_follow, LV_STATE_CHECKED, m.follow == 1);
+        }
+    }
     if (!lv_dropdown_is_open(_status_bar) && lv_dropdown_get_selected(_status_bar) != m.status_layout) {
         lv_dropdown_set_selected(_status_bar, m.status_layout);
     }
@@ -353,6 +367,8 @@ void MenuView::onEvent(lv_event_t* e)
         c.privacy = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_small_talk) {
         c.small_talk = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
+    } else if (t == self->_follow) {
+        c.follow = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_status_bar) {
         c.status_layout = static_cast<int>(lv_dropdown_get_selected(t));
     } else if (t == self->_cam_what) {

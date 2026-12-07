@@ -12,6 +12,11 @@ def test_only_a_whole_short_utterance_is_a_command() -> None:
     assert match_command("Hey robot, please stop.") == Match("stop")
     assert match_command("Bitte lauter.") == Match("louder")
     assert match_command("Folge mir!") == Match("follow_on")
+    # "Tracking" words too (2026-12-07: "stop tracking me" had gone to Claude).
+    for said in ("Stop tracking me.", "Please stop tracking", "Tracking off", "Hör auf, mich zu verfolgen!"):
+        assert match_command(said) == Match("follow_off"), said
+    for said in ("Start tracking", "Track me!", "Tracking an"):
+        assert match_command(said) == Match("follow_on"), said
     assert match_command("Privacy on.") == Match("privacy")
     assert match_command("Save.") == Match("cal_save") and match_command("Safe.") == Match("cal_save")
     assert match_command("Noch einmal.") == Match("cal_retry")
@@ -51,7 +56,7 @@ async def test_commands_act_and_answer() -> None:
 
     async def run(line: str) -> str:
         lines.append(line)
-        return "ok"
+        return "ok: done"
 
     async def stop() -> None:
         stopped.append(True)
@@ -68,6 +73,13 @@ async def test_commands_act_and_answer() -> None:
     ]
     assert await run_command(Match("follow_on"), "en", ctx) == "I'll follow you."
     assert lines[-2:] == ["track on", "auto"]
+    assert await run_command(Match("follow_off"), "en", ctx) == "I'll stop following."
+
+    async def offline(line: str) -> str:
+        return "the head is not connected"
+
+    said = await run_command(Match("follow_off"), "en", CommandContext(run=offline))
+    assert "not connected" in said  # never "I'll stop" when nothing changed
     await run_command(Match("louder"), "en", ctx)
     assert lines[-1] == "volume 75"
     await run_command(Match("quieter"), "en", CommandContext(run=run, volume=lambda: 15))

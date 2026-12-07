@@ -765,6 +765,11 @@ bool parseListenState(const char* json, size_t len, ListenStateUpdate& out)
         if (!muted.is<bool>()) return false;
         out.muted = muted.as<bool>() ? 1 : 0;
     }
+    JsonVariantConst follow = obj["follow"];
+    if (!follow.isNull()) {
+        if (!follow.is<bool>()) return false;
+        out.follow = follow.as<bool>() ? 1 : 0;
+    }
     return copyOptionalString(obj["phrase"], out.phrase, sizeof(out.phrase));
 }
 

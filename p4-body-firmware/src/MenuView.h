@@ -33,6 +33,7 @@ struct MenuInfo {
     bool session         = false;  // calibration needs the Pi
     uint8_t status_layout = 0;     // proto::StatusLayout
     int8_t small_talk     = -1;    // 1 on, 0 off, -1 unknown (no Pi): the switch is disabled
+    int8_t follow         = -1;    // the head follows people: 1 on, 0 off, -1 unknown (no head): disabled
     bool camera           = false; // a camera is there (and the Pi): its buttons work
 };
 
@@ -45,6 +46,7 @@ struct MenuChanges {
     int privacy       = -1;
     int status_layout = -1;  // proto::StatusLayout chosen in the menu
     int small_talk    = -1;  // the small talk switch: 1 on, 0 off
+    int follow        = -1;  // the follow people switch: 1 on, 0 off
     int calibrate_cm  = 0;   // 70 or 100: start the radar calibration with the line that far away
     int camera        = 0;   // 1 "What is this?", 2 "Scan" (the Pi takes the picture)
     bool touched      = false;  // any interaction (keeps the menu open)
@@ -94,4 +96,5 @@ private:
     lv_obj_t* _cam_scan = nullptr;
     lv_obj_t* _status_bar = nullptr;  // the status bar's layout (a drop-down)
     lv_obj_t* _small_talk = nullptr;  // Claude's small talk (the Pi's setting)
+    lv_obj_t* _follow     = nullptr;  // the head follows people (the head's setting, via the Pi)
 };

@@ -1100,13 +1100,21 @@ class ListenService:
     async def _announce(self, poll_s: float = 0.25, every_s: float = 5.0) -> None:
         """listen_state to the body and the head: on every change, and every few seconds (a device
         that just connected catches up)."""
-        last: tuple[str, str, bool, bool, bool] | None = None
+        last: tuple[str, str, bool, bool, bool, bool | None] | None = None
         sent_at = 0.0
         while True:
             await asyncio.sleep(poll_s)
             privacy = bool(self._server.body.privacy)
             muted = self._server.body.last_body_state.get("muted") is True
-            now = (self.state, self.mode, privacy, bool(getattr(self.brain, "small_talk", False)), muted)
+            follow = self._follow()
+            now = (
+                self.state,
+                self.mode,
+                privacy,
+                bool(getattr(self.brain, "small_talk", False)),
+                muted,
+                follow,
+            )
             if now == last and time.monotonic() - sent_at < every_s:
                 continue
             roles = [r for r in (Role.BODY, Role.HEAD) if self._server.session(r) is not None]
@@ -1119,11 +1127,20 @@ class ListenService:
             if self.mode == "wake":
                 fields["phrase"] = self.status()["wake_phrase"][:24]
             fields["muted"] = muted  # the head shows a crossed-out speaker
+            if follow is not None:
+                fields["follow"] = follow  # the body's menu switch (2026-12-07)
             # The body's status bar, and the head's LEDs (green while it listens).
             for role in roles:
                 with contextlib.suppress(NotConnectedError, TimeoutError, ValueError):
                     await self._server.send(MsgType.LISTEN_STATE, to=role, **fields)
             last, sent_at = now, time.monotonic()
+
+    def _follow(self) -> bool | None:
+        """Whether the head follows people (its `track` setting), None while no head reports it."""
+        if self._server.session(Role.HEAD) is None:
+            return None
+        attention = (getattr(self._server.state, "last_state", None) or {}).get("attention")
+        return bool(attention.get("enabled")) if isinstance(attention, dict) else None
 
     # ------------------------------------------------------------------ the body's card
     def _card_free(self) -> bool:

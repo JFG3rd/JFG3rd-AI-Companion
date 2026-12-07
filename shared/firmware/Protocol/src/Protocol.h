@@ -278,6 +278,7 @@ struct ListenStateUpdate {
     char phrase[kListenPhraseLen] = "";  // the wake phrase (mode wake), else empty
     int8_t small_talk = -1;  // Claude's small talk: 1 on, 0 off, -1 not said (the body's menu switch)
     int8_t muted      = -1;  // the body's speaker mute: 1 on, 0 off, -1 not said (the head shows a symbol)
+    int8_t follow     = -1;  // the head follows people: 1 on, 0 off, -1 not said (no head; the body's menu switch)
 };
 bool parseListenState(const char* json, size_t len, ListenStateUpdate& out);
 

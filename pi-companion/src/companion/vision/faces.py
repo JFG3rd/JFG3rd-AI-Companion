@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -62,6 +63,9 @@ class YuNetDetector:
         self._cv2, self._np = cv2, np
         self._size = (320, 240)
         self._net = cv2.FaceDetectorYN.create(str(model), "", self._size, score, 0.3, 50)
+        # One caller at a time: the net keeps its buffers between calls, and two threads at once (eye
+        # contact and `vision fov`) failed in OpenCV ("buf.shape() == m.shape()", 2026-12-07).
+        self._lock = threading.Lock()
 
     def detect(self, jpeg: bytes) -> list[Face]:
         cv2, np = self._cv2, self._np
@@ -69,10 +73,11 @@ class YuNetDetector:
         if img is None:
             return []
         h, w = img.shape[:2]
-        if (w, h) != self._size:
-            self._size = (w, h)
-            self._net.setInputSize(self._size)
-        _, rows = self._net.detect(img)
+        with self._lock:
+            if (w, h) != self._size:
+                self._size = (w, h)
+                self._net.setInputSize(self._size)
+            _, rows = self._net.detect(img)
         if rows is None:
             return []
         faces = []

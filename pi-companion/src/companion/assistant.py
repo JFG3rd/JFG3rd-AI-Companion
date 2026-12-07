@@ -57,6 +57,7 @@ from companion.stackchan.wake import WakeOnPoke
 from companion.stackchan.websocket import DeviceServer
 from companion.status_bar import announce_status
 from companion.vision.faces import FaceFinder, make_detector
+from companion.vision.fov import FovCalibration
 from companion.web.server import WebPanel
 from companion.workspace import ConversationLog
 
@@ -199,12 +200,24 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         cfg.resolve("state/vision.json"),
     )
     runner.faces = faces
+    runner.fov = FovCalibration(server, head_relay, detector, lambda: not mirror.wanted())
     looking: set[asyncio.Task[str]] = set()
 
     def on_card_action(card_id: str, action: str) -> None:
-        """Prompts and the menu on the body's touchscreen: the radar calibration, small talk, the camera."""
+        """Prompts and the menu on the body's touchscreen: the radar calibration, small talk, following
+        people, the camera."""
         if card_id == "body-menu" and action in ("small_talk_on", "small_talk_off"):
             log.info("%s (body menu)", claude.set_small_talk(action == "small_talk_on"))
+            return
+        if card_id == "body-menu" and action in ("follow_on", "follow_off"):
+            line = "track on" if action == "follow_on" else "track off"
+
+            async def follow() -> None:
+                log.info("%s (body menu): %s", line, await runner.run(parse_command(line)))
+
+            task = asyncio.get_running_loop().create_task(follow())
+            looking.add(task)
+            task.add_done_callback(looking.discard)
             return
         if card_id == "body-menu" and action in ("camera_what", "camera_scan"):
             log.info("camera: %s (body menu)", action)
@@ -282,6 +295,11 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     )
     if panel:
         await panel.start()
+
+        async def fov_done(text: str, ok: bool) -> None:
+            await panel.announce(text, ok, "vision fov")
+
+        runner.fov.on_done = fov_done
     cli_task = asyncio.create_task(interactive(runner, stop)) if use_cli else None
     try:
         await stop.wait()

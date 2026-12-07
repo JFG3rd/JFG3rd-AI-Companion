@@ -102,8 +102,13 @@ constexpr int CAM_JPEG_QUALITY_LIVE  = 60;
 constexpr uint32_t CAM_LIVE_INTERVAL_MS = 200;  // ~5 frames a second
 constexpr uint32_t CAM_SETTLE_MS = 700;         // after opening: the auto exposure settles
 // Eye contact (M9 slice 2): the Pi finds faces in the head camera's live view (lib/EyeContact).
-constexpr float CAM_HFOV_DEG = 62.0f;   // the GC0308's field of view (to be measured on the unit)
-constexpr float CAM_VFOV_DEG = 48.0f;
+// The head camera's view in the head's own commanded degrees, measured on the unit (`vision fov`,
+// 2026-12-07: 52.4 across from yaw steps; 33.4 / 31.5 high from pitch steps in two runs). Taller than
+// the 4:3 picture would give (40): the camera sits above and in front of the tilt axis, so a tilt also
+// shifts it, and a commanded pitch degree moves the picture like ~1.2 real ones at arm's length. These
+// are what eye contact needs: how far a face moves in the picture per degree the head is told to move.
+constexpr float CAM_HFOV_DEG = 52.0f;
+constexpr float CAM_VFOV_DEG = 33.0f;
 constexpr float CAM_X_SIGN   = 1.0f;    // +1: image right is the robot's right
 constexpr float EYE_GATE_DEG = 15.0f;   // a face further than this from the radar target is someone else
 constexpr float EYE_MAX_CORR_DEG = 10.0f;

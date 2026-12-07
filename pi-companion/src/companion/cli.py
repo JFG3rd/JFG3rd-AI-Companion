@@ -56,6 +56,9 @@ camera what|scan [en|de]  the body camera: Claude says what it sees / reads a do
                     camera size WxH (the photo resolution, e.g. 1920x1080), camera countdown off|1..5
 camera head see|snap  the head camera (in the face): Claude says what the robot sees / a picture
 vision [faces on|off]  eye contact: the Pi finds faces in the head camera while someone is near
+vision fov [result]  measure the head camera's view and check the pitch degrees (sit
+                    still facing the head, ~60 s; the outcome shows when done, and
+                    again with `vision fov result`)
 wifi head           the head's Wi-Fi access point (a mesh has several), its signal and the pin;
                     wifi head pin AA:BB:CC:DD:EE:FF|here|auto (here: the one it is on; auto: the strongest)
 pair [list]         robot CA fingerprint, devices waiting to pair (with their codes), paired devices;
@@ -577,7 +580,11 @@ def parse_command(line: str) -> Command | None:
             return Command("vision", ("status",))
         if len(raw_args) == 2 and raw_args[0].lower() == "faces" and raw_args[1].lower() in ("on", "off"):
             return Command("vision", (raw_args[1].lower(),))
-        raise CommandError("vision | vision faces on|off")
+        if len(raw_args) == 1 and raw_args[0].lower() == "fov":
+            return Command("vision", ("fov",))
+        if len(raw_args) == 2 and raw_args[0].lower() == "fov" and raw_args[1].lower() == "result":
+            return Command("vision", ("fov_result",))
+        raise CommandError("vision | vision faces on|off | vision fov [result]")
     if name == "mute":
         if len(raw_args) != 1 or raw_args[0].lower() not in ("on", "off"):
             raise CommandError("mute on|off")
@@ -824,6 +831,7 @@ class CommandRunner:
         self.camera: Any = None  # BodyCamera (camera.py): the body camera (2026-12-04)
         self.head_camera: Any = None  # the head's camera (camera.py, role HEAD; 2026-12-06)
         self.faces: Any = None  # eye contact: the face finder (vision/faces.py)
+        self.fov: Any = None  # the camera's field of view, measured (vision/fov.py)
         self.head_relay: Any = None  # the head camera's live stream (camera_live.LiveRelay)
         self._calm: asyncio.Task[None] | None = None  # back to neutral after an answer (slice C)
         self._moody = False  # an answer's tag set an emotion
@@ -1567,6 +1575,12 @@ class CommandRunner:
         return await self.listen.look(what, lang)
 
     def _vision(self, what: str) -> str:
+        if what in ("fov", "fov_result"):
+            if self.fov is None:
+                return "no camera measurement here"
+            if what == "fov_result" or self.fov.running():
+                return self.fov.status()
+            return self.fov.start()
         if self.faces is None:
             return "no face finder"
         if what in ("on", "off"):

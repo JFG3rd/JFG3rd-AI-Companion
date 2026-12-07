@@ -8,7 +8,7 @@ from typing import ClassVar
 
 from companion.audio.listening import ListenService
 from companion.audio.stt import WhisperStt
-from companion.cli import parse_command
+from companion.cli import CommandRunner, parse_command
 from companion.stackchan.protocol import Role
 
 
@@ -487,3 +487,21 @@ async def test_talking_over_it_stops_the_speech_and_listens(server, tmp_path) ->
 
     assert parse_command("listen bargein off").args == ("barge", False, None)
     assert parse_command("listen bargein margin 14").args == ("barge", None, 14)
+
+
+async def test_the_body_hears_whether_the_head_follows_people(server, fake, fake_body, tmp_path) -> None:
+    # 2026-12-07: the body's menu switch shows the head's track setting (listen_state `follow`).
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    body = fake_body.fake
+    svc.start()
+    try:
+        async with asyncio.timeout(5):
+            while (body.listen_state or {}).get("follow") is not False:  # noqa: ASYNC110
+                await asyncio.sleep(0.02)
+        await CommandRunner(server).run(parse_command("track on"))
+        async with asyncio.timeout(5):
+            while body.listen_state.get("follow") is not True:  # noqa: ASYNC110
+                await asyncio.sleep(0.02)
+    finally:
+        await svc._stop_loop()
+        svc._announce_task.cancel()

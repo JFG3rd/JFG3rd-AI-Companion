@@ -47,6 +47,10 @@
     "muted": {
       "type": "boolean",
       "description": "the body's speaker mute, for the symbol on the head's screen"
+    },
+    "follow": {
+      "type": "boolean",
+      "description": "Whether the head follows people (track on/off), for the body's menu switch (which sends card_action body-menu follow_on|follow_off); absent while no head is connected"
     }
   }
 }
