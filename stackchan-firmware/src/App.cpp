@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "Config.h"
+#include "LogRing.h"
 #include "Credentials.h"
 #include "HardwareInit.h"
 #include "RunLog.h"
@@ -72,6 +73,10 @@ MotionConfig motionConfig()
     c.head_update_hz   = config::HEAD_UPDATE_RATE_HZ;
     c.selftest_speed   = config::SELFTEST_SPEED;
     c.selftest_step_ms = config::SELFTEST_STEP_MS;
+    c.smooth           = config::HEAD_SMOOTH;
+    c.trajectory.rate_deg_s   = config::GAZE_HEAD_RATE_DEG_S;  // the same speed scale the gaze estimates with
+    c.trajectory.accel_deg_s2 = config::HEAD_ACCEL_DEG_S2;
+    c.trajectory.jerk_deg_s3  = config::HEAD_JERK_DEG_S3;
     return c;
 }
 
@@ -88,6 +93,7 @@ GazeConfig gazeConfig()
     GazeConfig g;
     g.field_yaw_deg   = config::GAZE_FIELD_YAW_DEG;
     g.field_pitch_deg = config::GAZE_FIELD_PITCH_DEG;
+    g.field_pitch_down_deg = config::GAZE_FIELD_PITCH_DOWN_DEG;
     g.neutral         = {config::HEAD_NEUTRAL_YAW_DEG, config::HEAD_NEUTRAL_PITCH_DEG};
     g.limits          = {config::HEAD_YAW_MIN_DEG, config::HEAD_YAW_MAX_DEG, config::HEAD_PITCH_MIN_DEG,
                          config::HEAD_PITCH_MAX_DEG};
@@ -95,6 +101,7 @@ GazeConfig gazeConfig()
     g.eye_range_pitch_deg = config::GAZE_EYE_RANGE_PITCH_DEG;
     g.head_lag_ms         = config::GAZE_HEAD_LAG_MS;
     g.deadzone_deg        = config::GAZE_DEADZONE_DEG;
+    g.deadzone_pitch_deg  = config::GAZE_DEADZONE_PITCH_DEG;
     g.speed_min           = config::GAZE_SPEED_MIN;
     g.speed_max           = config::GAZE_SPEED_MAX;
     g.head_rate_deg_s     = config::GAZE_HEAD_RATE_DEG_S;
@@ -131,9 +138,26 @@ static void* tlsCalloc(size_t n, size_t size)
     return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
+// Failed allocations (2026-12-07, the Pi link dropping while the camera streams): counted with the last one's
+// size and caps, for /api/status. Called inside malloc from any task: only atomics here.
+namespace allocfail {
+std::atomic<uint32_t> count{0}, last_size{0}, last_caps{0}, last_ms{0}, internal_count{0};
+void onFailed(size_t size, uint32_t caps, const char* fn)
+{
+    (void)fn;
+    count.fetch_add(1);
+    if (!(caps & MALLOC_CAP_SPIRAM)) internal_count.fetch_add(1);
+    last_size.store(size);
+    last_caps.store(caps);
+    last_ms.store(static_cast<uint32_t>(esp_timer_get_time() / 1000));
+}
+}  // namespace allocfail
+
 void App::begin()
 {
     runlog::begin();  // why it restarted, before anything else can go wrong
+    logring::begin(config::LOG_RING_BYTES);  // the recent log for the panel's Logs page (GET /api/log)
+    heap_caps_register_failed_alloc_callback(allocfail::onFailed);
     mbedtls_platform_set_calloc_free(tlsCalloc, heap_caps_free);  // before any TLS
     hw::begin();
     readPower();  // the first state already carries it
@@ -144,6 +168,8 @@ void App::begin()
         ec.x_sign       = config::CAM_X_SIGN;
         ec.gate_deg     = config::EYE_GATE_DEG;
         ec.max_corr_deg = config::EYE_MAX_CORR_DEG;
+        ec.gate_pitch_deg     = config::EYE_GATE_PITCH_DEG;
+        ec.max_corr_pitch_deg = config::EYE_MAX_CORR_PITCH_DEG;
         ec.hold_ms      = config::EYE_HOLD_MS;
         _eye.setConfig(ec);
     }
@@ -306,7 +332,7 @@ void App::begin()
     applyTrust();
 
 #if BOOT_SERVO_SELF_TEST
-    ESP_LOGW(TAG, "BOOT_SERVO_SELF_TEST=1: running servo self-test");
+    ESP_LOGI(TAG, "homing: the head glides to the centre, looks left, right and up");
     _motion.startSelfTest(millis());
 #else
     ESP_LOGI(TAG, "servos idle (torque off) until the first command");
@@ -355,6 +381,26 @@ void App::tick()
         updateGaze(now);
     }
     _motion.tick(now);
+    {  // the lowest internal RAM over 10 s windows (the status shows the last finished window)
+        const uint32_t free_int = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+        if (free_int < _int_min_now) _int_min_now = free_int;
+        if (now - _int_window_at >= 10000) {
+            _int_min_last  = _int_min_now;
+            _int_min_now   = UINT32_MAX;
+            _int_window_at = now;
+        }
+    }
+    if (_motion.selfTestRuns() != _selftest_runs_seen) {  // a self-test (the homing at start) finished
+        _selftest_runs_seen = _motion.selfTestRuns();
+        const float miss    = _motion.selfTestMissDeg();
+        if (miss < 0.0f) {
+            ESP_LOGI(TAG, "self-test done (the servos could not be read back)");
+        } else if (miss > config::SELFTEST_MISS_WARN_DEG) {
+            ESP_LOGW(TAG, "self-test: a servo missed its pose by %.1f deg (blocked, an end stop, or weak power?)", miss);
+        } else {
+            ESP_LOGI(TAG, "self-test ok: every pose reached within %.1f deg", miss);
+        }
+    }
 
     // The power chips sit on the internal I2C bus with the touch screen: read here in the main loop
     // (M5.update() reads the touch here too), never from another task.
@@ -1042,6 +1088,7 @@ void App::updateGaze(uint32_t now)
         _gaze_owner = owner;
     }
     _eyes_steered = false;
+    if (_motion.hasCommanded()) _gaze.trackHead(_motion.commanded());  // where the head is on its smooth path
 
     if (owner == MotionOwner::ManualGaze) {
         const GazeOutput& g = _gaze.update(now);
@@ -1157,6 +1204,10 @@ void App::portalStatus(JsonDocument& doc)
     head["yaw"]      = static_cast<int>(std::lround(_motion.commanded().yaw_deg));
     head["pitch"]    = static_cast<int>(std::lround(_motion.commanded().pitch_deg));
     doc["torque"]    = _motion.torqueEnabled();
+    if (_motion.selfTestRuns() > 0) {  // the last self-test (homing at start): how far a servo was off
+        const float miss       = _motion.selfTestMissDeg();
+        doc["selftest_miss_deg"] = miss < 0.0f ? -1.0f : std::round(miss * 10.0f) / 10.0f;
+    }
     doc["mood"]      = proto::toString(static_cast<proto::Emotion>(_mixer.mood()));
     doc["idle"]      = face::toString(_idle.state());
     doc["uptime_ms"] = millis();
@@ -1164,6 +1215,27 @@ void App::portalStatus(JsonDocument& doc)
     doc["min_free_heap"] = ESP.getMinFreeHeap();
     doc["free_internal"]    = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     doc["internal_largest"] = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    doc["internal_min_10s"] = _int_min_last;
+    {
+        JsonObject af = doc["alloc_fails"].to<JsonObject>();
+        af["count"]     = allocfail::count.load();
+        af["internal"]  = allocfail::internal_count.load();
+        af["last_size"] = allocfail::last_size.load();
+        af["last_caps"] = allocfail::last_caps.load();
+        af["last_ms"]   = allocfail::last_ms.load();
+        const BridgeStatus bs = _bridge.status();
+        doc["ws_drop_count"] = bs.drop_count;
+        JsonArray drops      = doc["ws_drops"].to<JsonArray>();
+        for (const WsDrop& d : bs.drops) {
+            if (!d.at_ms) break;
+            JsonObject o = drops.add<JsonObject>();
+            o["at_ms"]   = d.at_ms;
+            o["rx_age_ms"] = d.rx_age_ms;
+            o["free_internal"] = d.free_internal;
+            o["largest"] = d.largest;
+            o["send_fails"] = d.send_fails;
+        }
+    }
     doc["link_tls"]         = _bridge.secure();
     doc["reset_reason"]  = runlog::resetReason();
     doc["net_rejoins"]   = _bridge.status().rejoins;

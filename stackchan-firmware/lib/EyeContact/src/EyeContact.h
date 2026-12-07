@@ -19,7 +19,11 @@ struct Config {
     float vfov_deg     = 48.0f;
     float x_sign       = 1.0f;   // +1: image right is the robot's right (+yaw); -1 if the picture is mirrored
     float gate_deg     = 15.0f;  // a face further than this from the radar target is someone or something else
-    float max_corr_deg = 10.0f;  // the correction never exceeds this (per axis)
+    float max_corr_deg = 10.0f;  // the yaw correction never exceeds this
+    // Up and down: the radar knows where a person is but not how high the face is (it assumes a fixed rise),
+    // so the camera may move the aim much further in pitch (user, 2026-12-07: it stopped ~35 deg up).
+    float gate_pitch_deg     = 15.0f;
+    float max_corr_pitch_deg = 10.0f;
     float dead_deg     = 1.0f;   // smaller changes of the wanted correction are ignored (no hunting)
     uint32_t hold_ms   = 1000;   // a face older than this no longer counts
     float tau_s        = 0.35f;  // smoothing of the correction

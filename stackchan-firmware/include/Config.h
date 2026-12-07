@@ -7,9 +7,11 @@
 #include <cstddef>
 #include <cstdint>
 
-// Build-flag overridable (platformio.ini: -DBOOT_SERVO_SELF_TEST=1)
+// Build-flag overridable (platformio.ini: -DBOOT_SERVO_SELF_TEST=0 to keep the head limp at start)
+// Homing at start (user, 2026-12-07): the self-test glides from where the head rests to the centre, looks left,
+// right and up, and reads the servos back after each step (a miss is logged and shown in /api/status).
 #ifndef BOOT_SERVO_SELF_TEST
-#define BOOT_SERVO_SELF_TEST 0
+#define BOOT_SERVO_SELF_TEST 1
 #endif
 
 namespace config {
@@ -53,7 +55,7 @@ constexpr float RADAR_PROCESS_RATE_HZ               = 20.0f; // status, frame ra
 constexpr float PRESENCE_TELEMETRY_OCCUPIED_RATE_HZ = 5.0f;
 constexpr float PRESENCE_TELEMETRY_EMPTY_RATE_HZ    = 1.0f;
 constexpr float GAZE_UPDATE_RATE_HZ                 = 30.0f;
-constexpr float HEAD_UPDATE_RATE_HZ                 = 25.0f; // max servo target writes; BSP animates at 50 Hz
+constexpr float HEAD_UPDATE_RATE_HZ                 = 50.0f; // servo poses along the smooth path; the BSP animates at 50 Hz (25 until 2026-12-06)
 constexpr float DISPLAY_UPDATE_RATE_HZ              = 5.0f;  // status screen
 constexpr float FACE_RATE_HZ                        = 30.0f; // face checks; it only redraws when something changed
 constexpr float TOUCH_POLL_RATE_HZ                  = 30.0f; // M5.update(): the screen tap
@@ -105,42 +107,59 @@ constexpr float CAM_VFOV_DEG = 48.0f;
 constexpr float CAM_X_SIGN   = 1.0f;    // +1: image right is the robot's right
 constexpr float EYE_GATE_DEG = 15.0f;   // a face further than this from the radar target is someone else
 constexpr float EYE_MAX_CORR_DEG = 10.0f;
+// Pitch: the radar has no height (a face is assumed FACE_RISE_DEFAULT_MM above the eyes, ~19 deg at 1 m), so
+// the camera decides how high to look, up to the head's 90 (user, 2026-12-07: it stopped at ~35 deg).
+constexpr float EYE_GATE_PITCH_DEG     = 75.0f;
+constexpr float EYE_MAX_CORR_PITCH_DEG = 75.0f;
 constexpr uint32_t EYE_HOLD_MS = 1000;  // a face this old no longer counts
+constexpr size_t LOG_RING_BYTES = 32 * 1024;  // the recent log in PSRAM (GET /api/log, the panel's Logs page)
 constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostics to serial log
 
 // ------------------------------------------------------------------ head (project convention: +yaw = right, +pitch = up)
 // StackChan-BSP convention: +yaw = left (CCW seen from above), +pitch = up, units 0.1 deg.
 constexpr int HEAD_YAW_BSP_SIGN      = 1;   // VERIFIED 2026-09-25: +1 turns the head to the robot's right
 constexpr int HEAD_PITCH_BSP_SIGN    = 1;   // VERIFIED 2026-09-25: + tilts the head up
-constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside BSP limits (+/-128 yaw, 0..90 pitch)
+constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside the BSP's (+/-128 yaw, 0..90 pitch)
 constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
 constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
-constexpr float HEAD_GESTURE_PITCH_MAX_DEG = 45.0f;  // gestures only (tantrum): 45 = looking at the ceiling
+constexpr float HEAD_GESTURE_PITCH_MAX_DEG = 90.0f;  // gestures (tantrum): never below the everyday limit
 constexpr float ANGRY_TANTRUM_INTENSITY    = 0.85f;  // "angry" at or above this also plays the tantrum
 // Lip-sync (`mouth` from the Pi while the body speaks)
 constexpr uint32_t MOUTH_HOLD_MS  = 200;    // no level for this long: the mouth closes
 constexpr float MOUTH_OPEN_S      = 0.035f; // time constant opening
 constexpr float MOUTH_CLOSE_S     = 0.08f;  // and closing (a little slower, as lips are)
 constexpr float MOUTH_MAX_OPEN    = 0.75f;  // level 1 opens this far (1 = the surprised "O")
-constexpr float HEAD_PITCH_MAX_DEG   = 25.0f;  // 2026-09-25: 45 pointed the face at the ceiling (pitch reads ~2x on this unit)
+constexpr float HEAD_PITCH_MAX_DEG   = 90.0f;  // the head tilts up to 90 (user, 2026-12-06; 25 until then, from a 2026-09-25 test)
 constexpr float HEAD_NEUTRAL_YAW_DEG   = 0.0f;
 constexpr float HEAD_NEUTRAL_PITCH_DEG = 0.0f;   // 2026-09-25: 10 looked tilted up; 0 = factory zero (fine-tune later)
 constexpr float HEAD_DEADZONE_DEG    = 0.5f;
 constexpr float HEAD_DEFAULT_SPEED   = 0.4f;     // 0..1 (maps to BSP 0..1000)
 constexpr float SELFTEST_SPEED       = 0.3f;
-constexpr uint32_t SELFTEST_STEP_MS  = 1500;
+constexpr float SELFTEST_MISS_WARN_DEG = 4.0f;  // a servo further than this from a step's pose: warned
+constexpr uint32_t SELFTEST_STEP_MS  = 2000;  // a 40 deg swing at 45 deg/s, eased, then read back
 
 // ------------------------------------------------------------------ gaze (normalized look target -> direction)
 constexpr float GAZE_FIELD_YAW_DEG   = 60.0f;  // x = +/-1 => +/-60 deg from neutral
-constexpr float GAZE_FIELD_PITCH_DEG = 20.0f;  // y = +/-1 => +/-20 deg from neutral
+// The gaze pad / `look` (2026-12-06): y = +1 is the head's full tilt up, y = -1 looks 20 deg down (the eyes do
+// that; the head stops at level). Until then +/-20 both ways, so the pad's upper half reached only 20.
+constexpr float GAZE_FIELD_PITCH_DEG      = 90.0f;  // y = +1 => 90 deg up (HEAD_PITCH_MAX_DEG)
+constexpr float GAZE_FIELD_PITCH_DOWN_DEG = 20.0f;  // y = -1 => 20 deg down (eyes only)
 constexpr float GAZE_SPEED           = 0.5f;
 
 // --- Attention and gaze (Milestone 2; SpatialAttention and GazeController hold the rest) ---
 constexpr int16_t FACE_RISE_DEFAULT_MM   = 350;    // people's faces above the robot's eyes ("somewhat above")
 constexpr float GAZE_EYE_RANGE_YAW_DEG   = 25.0f;  // the eyes cover this much before the head must turn
 constexpr float GAZE_EYE_RANGE_PITCH_DEG = 15.0f;
-constexpr uint32_t GAZE_HEAD_LAG_MS      = 150;    // the head starts this long after the eyes
-constexpr float GAZE_DEADZONE_DEG        = 3.0f;   // smaller changes move only the eyes
+constexpr uint32_t GAZE_HEAD_LAG_MS      = 350;    // the head starts this long after the eyes (150 until 2026-12-06)
+// Eyes first (user, 2026-12-06): the eyes cover this much before the head turns at all (3 deg until then);
+// inside the eyes' range (GAZE_EYE_RANGE_*), so the face never looks strained.
+constexpr float GAZE_DEADZONE_DEG        = 10.0f;  // yaw
+constexpr float GAZE_DEADZONE_PITCH_DEG  = 7.0f;
+// Smooth head moves (lib/MotionController HeadTrajectory, 2026-12-06): the head eases in and out instead of
+// starting with a jolt (the BSP's spring alone did that at every move).
+constexpr bool HEAD_SMOOTH               = true;
+constexpr float HEAD_ACCEL_DEG_S2        = 400.0f;
+constexpr float HEAD_JERK_DEG_S3         = 3000.0f;
 constexpr float GAZE_SPEED_MIN           = 0.15f;
 constexpr float GAZE_SPEED_MAX           = 0.6f;
 constexpr float GAZE_HEAD_RATE_DEG_S     = 150.0f; // estimated head speed at speed 1.0 (tune on the unit)

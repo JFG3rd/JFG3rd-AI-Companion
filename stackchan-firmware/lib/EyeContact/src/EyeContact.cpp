@@ -55,9 +55,9 @@ const Correction& EyeContact::update(float radar_yaw_deg, float radar_pitch_deg,
     if (fresh) {
         const float ey = _face_yaw - radar_yaw_deg;
         const float ep = _face_pitch - radar_pitch_deg;
-        if (std::fabs(ey) <= _cfg.gate_deg && std::fabs(ep) <= _cfg.gate_deg) {
+        if (std::fabs(ey) <= _cfg.gate_deg && std::fabs(ep) <= _cfg.gate_pitch_deg) {
             want_yaw    = clampAbs(ey, _cfg.max_corr_deg);
-            want_pitch  = clampAbs(ep, _cfg.max_corr_deg);
+            want_pitch  = clampAbs(ep, _cfg.max_corr_pitch_deg);
             _out.active = true;
         }
     }

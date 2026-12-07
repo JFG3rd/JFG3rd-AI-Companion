@@ -52,7 +52,10 @@ HeadPose GazeController::headPoseFor(const GazeTarget& t) const
 {
     HeadPose p;
     p.yaw_deg   = _cfg.neutral.yaw_deg + clampUnit(t.x) * _cfg.field_yaw_deg;
-    p.pitch_deg = _cfg.neutral.pitch_deg + clampUnit(t.y) * _cfg.field_pitch_deg;
+    // Up and down may differ: the head tilts up to 90, but not below level (the eyes look down for it).
+    const float y    = clampUnit(t.y);
+    const float down = _cfg.field_pitch_down_deg >= 0.0f ? _cfg.field_pitch_down_deg : _cfg.field_pitch_deg;
+    p.pitch_deg      = _cfg.neutral.pitch_deg + y * (y >= 0.0f ? _cfg.field_pitch_deg : down);
     return p;
 }
 
@@ -71,11 +74,13 @@ const GazeOutput& GazeController::update(uint32_t now_ms)
     // Where the head should end up: the direction, inside its limits.
     const HeadPose goal = {clampf(_desired.yaw_deg, _cfg.limits.yaw_min_deg, _cfg.limits.yaw_max_deg),
                            clampf(_desired.pitch_deg, _cfg.limits.pitch_min_deg, _cfg.limits.pitch_max_deg)};
-    const float err = std::fmax(std::fabs(goal.yaw_deg - _commanded.yaw_deg),
-                                std::fabs(goal.pitch_deg - _commanded.pitch_deg));
+    const float err_yaw   = std::fabs(goal.yaw_deg - _commanded.yaw_deg);
+    const float err_pitch = std::fabs(goal.pitch_deg - _commanded.pitch_deg);
+    const float err       = std::fmax(err_yaw, err_pitch);
+    const float dz_pitch  = _cfg.deadzone_pitch_deg >= 0.0f ? _cfg.deadzone_pitch_deg : _cfg.deadzone_deg;
 
     _out.move = false;
-    if (err > _cfg.deadzone_deg) {
+    if (err_yaw > _cfg.deadzone_deg || err_pitch > dz_pitch) {
         if (!_pending) {
             _pending       = true;
             _pending_since = now_ms;
@@ -98,6 +103,10 @@ const GazeOutput& GazeController::update(uint32_t now_ms)
     const float step = _cfg.head_rate_deg_s * _speed * dt;
     _est.yaw_deg     = approach(_est.yaw_deg, _commanded.yaw_deg, step);
     _est.pitch_deg   = approach(_est.pitch_deg, _commanded.pitch_deg, step);
+    if (_have_actual) {  // the motion controller's path is better than the estimate
+        _est         = _actual;
+        _have_actual = false;
+    }
 
     // The eyes cover what the head has not (or cannot) cover.
     _out.eye_x = clampUnit((_desired.yaw_deg - _est.yaw_deg) / _cfg.eye_range_yaw_deg);

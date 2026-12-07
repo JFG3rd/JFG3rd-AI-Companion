@@ -1,5 +1,7 @@
 #include "WebPortal.h"
 
+#include "LogRing.h"
+
 #include <WiFi.h>
 
 #include <cstring>
@@ -472,6 +474,24 @@ esp_err_t hCameraLive(httpd_req_t* req)
 bool siteOpenRoute(const char* uri) { return std::strncmp(uri, "/api/camera", 11) == 0; }
 
 esp_err_t hStatus(httpd_req_t* r) { return queued(r, sendStatus); }
+
+// GET /api/log (2026-12-07): the head's recent log as plain text, oldest first (lib/LogRing). X-Uptime-Ms
+// is the head's clock when it was read, so the Pi can put the lines on its own clock.
+esp_err_t hLog(httpd_req_t* req)
+{
+    constexpr size_t kMax = 32 * 1024;
+    auto* buf = static_cast<char*>(heap_caps_malloc(kMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buf) return httpd_resp_send_500(req);
+    const size_t n = logring::read(buf, kMax);
+    char up[16];
+    std::snprintf(up, sizeof(up), "%lu", static_cast<unsigned long>(esp_timer_get_time() / 1000));
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "X-Uptime-Ms", up);
+    const esp_err_t r = httpd_resp_send(req, buf, static_cast<ssize_t>(n));
+    free(buf);
+    return r;
+}
 esp_err_t hTrack(httpd_req_t* r) { return queued(r, postTrack); }
 esp_err_t hHead(httpd_req_t* r) { return queued(r, postHead); }
 esp_err_t hNetwork(httpd_req_t* r) { return queued(r, sendNetwork); }
@@ -495,6 +515,7 @@ const httpd_uri_t kRoutes[] = {
     {"/logout", HTTP_GET, nullptr, nullptr},
     {"/sso/*", HTTP_GET, nullptr, nullptr},
     {"/api/status", HTTP_GET, nullptr, reinterpret_cast<void*>(hStatus)},
+    {"/api/log", HTTP_GET, nullptr, reinterpret_cast<void*>(hLog)},
     {"/api/track", HTTP_POST, nullptr, reinterpret_cast<void*>(hTrack)},
     {"/api/head", HTTP_POST, nullptr, reinterpret_cast<void*>(hHead)},
     {"/api/network", HTTP_GET, nullptr, reinterpret_cast<void*>(hNetwork)},
@@ -526,11 +547,12 @@ bool siteIsHttps(httpd_req_t* req) { return s_https && req->handle == s_https; }
 
 const char* s_ota_password = "";
 
-// A script with the head's OTA password (header X-OTA-Password) may read /api/status without the
-// login and over plain HTTP: diagnosing a head whose HTTPS does not work.
+// A script with the head's OTA password (header X-OTA-Password) may read /api/status and /api/log without
+// the login and over plain HTTP: diagnosing a head whose HTTPS does not work.
 bool siteMaintenance(httpd_req_t* req)
 {
-    if (!s_ota_password[0] || std::strncmp(req->uri, "/api/status", 11) != 0) return false;
+    const bool diag = std::strncmp(req->uri, "/api/status", 11) == 0 || std::strncmp(req->uri, "/api/log", 8) == 0;
+    if (!s_ota_password[0] || !diag) return false;
     char given[65] = "";
     if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", given, sizeof(given)) != ESP_OK) return false;
     const size_t a = std::strlen(given), b = std::strlen(s_ota_password);

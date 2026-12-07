@@ -4,10 +4,11 @@
 
 namespace {
 
-// Self-test poses as offsets from neutral: centre, left, right, centre, up, centre.
-// Deliberately small amplitudes; clamped to the configured soft limits.
+// Self-test poses as offsets from neutral: centre, left, right, centre, up, centre. Also the homing at
+// start (2026-12-07): the first step glides from wherever the limp head rests, so it gets twice the time.
+// Moderate amplitudes; clamped to the configured soft limits.
 constexpr HeadPose kSelfTestOffsets[] = {
-    {0.0f, 0.0f}, {-20.0f, 0.0f}, {20.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 10.0f}, {0.0f, 0.0f},
+    {0.0f, 0.0f}, {-20.0f, 0.0f}, {20.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 30.0f}, {0.0f, 0.0f},
 };
 constexpr int kSelfTestSteps = sizeof(kSelfTestOffsets) / sizeof(kSelfTestOffsets[0]);
 
@@ -36,7 +37,7 @@ const char* toString(MotionOwner o)
 }
 
 MotionController::MotionController(IHeadActuator& actuator, const MotionConfig& config)
-    : _actuator(actuator), _cfg(config), _rate(config.head_update_hz)
+    : _actuator(actuator), _cfg(config), _rate(config.head_update_hz), _traj(config.trajectory)
 {
 }
 
@@ -64,6 +65,7 @@ void MotionController::setOwner(MotionOwner owner)
     }
     if (owner != _owner) {
         _has_target = false;  // never apply a stale target from the previous owner
+        if (_cfg.smooth && _traj.started()) _target = _traj.pose();  // smooth: brake to a stop where it is
     }
     _owner = owner;
 }
@@ -88,6 +90,7 @@ bool MotionController::startSelfTest(uint32_t now_ms)
     _owner             = MotionOwner::Calibration;
     _selftest_step     = 0;
     _selftest_step_at  = now_ms;
+    _selftest_miss     = -1.0f;
     submit(MotionOwner::Calibration,
            {_cfg.neutral.yaw_deg + kSelfTestOffsets[0].yaw_deg, _cfg.neutral.pitch_deg + kSelfTestOffsets[0].pitch_deg},
            _cfg.selftest_speed);
@@ -96,12 +99,22 @@ bool MotionController::startSelfTest(uint32_t now_ms)
 
 void MotionController::advanceSelfTest(uint32_t now_ms)
 {
-    if (now_ms - _selftest_step_at < _cfg.selftest_step_ms) {
+    const uint32_t step_ms = _selftest_step == 0 ? 2 * _cfg.selftest_step_ms : _cfg.selftest_step_ms;
+    if (now_ms - _selftest_step_at < step_ms) {
         return;
+    }
+    // Did the servos get there? (A blocking bus read, once per step.)
+    HeadPose real;
+    if (_actuator.readPose(real)) {
+        const HeadPose& off = kSelfTestOffsets[_selftest_step];
+        const HeadPose want = clamp({_cfg.neutral.yaw_deg + off.yaw_deg, _cfg.neutral.pitch_deg + off.pitch_deg});
+        const float miss    = std::fmax(std::fabs(real.yaw_deg - want.yaw_deg), std::fabs(real.pitch_deg - want.pitch_deg));
+        _selftest_miss      = std::fmax(_selftest_miss, miss);
     }
     ++_selftest_step;
     _selftest_step_at = now_ms;
     if (_selftest_step >= kSelfTestSteps) {
+        ++_selftest_runs;
         _selftest_step = -1;
         _owner         = _owner_before_test;
         _has_target    = false;  // hold at neutral; the restored owner submits when it wants to move
@@ -189,7 +202,13 @@ void MotionController::tick(uint32_t now_ms)
     if (gestureActive()) {
         advanceGesture(now_ms);
     }
-    if (!_has_target || !_rate.due(now_ms)) {
+    // Smooth moves finish their path (to the last target: the gesture's origin, neutral after the self-test,
+    // or a stop after an owner change) even when no target is pending.
+    if ((!_has_target && !(_cfg.smooth && _traj.moving())) || !_rate.due(now_ms)) {
+        return;
+    }
+    if (_cfg.smooth) {
+        tickSmooth(now_ms);
         return;
     }
     if (_has_written && std::fabs(_target.yaw_deg - _last_written.yaw_deg) <= _cfg.deadzone_deg &&
@@ -198,5 +217,40 @@ void MotionController::tick(uint32_t now_ms)
     }
     _actuator.moveTo(_target, _target_speed);
     _last_written = _target;
+    _has_written  = true;
+}
+
+// Smooth moves: an eased path towards the target, a pose for the servos each tick (HeadTrajectory).
+void MotionController::tickSmooth(uint32_t now_ms)
+{
+    const float dt = _ticked ? static_cast<float>(now_ms - _last_tick_ms) / 1000.0f : 0.0f;
+    _last_tick_ms  = now_ms;
+    _ticked        = true;
+    const bool limp = !_actuator.torqueEnabled();
+    if (!limp) _limp_synced = false;
+    if ((limp && !_limp_synced) || !_traj.started()) {
+        // The head was limp (or this is the first move): start the path where the servos really are, once.
+        _limp_synced = limp;
+        HeadPose real;
+        if (_actuator.readPose(real)) {
+            _traj.reset(clamp(real));
+        } else if (_has_written) {
+            _traj.reset(_last_written);
+        } else if (!_traj.started()) {
+            _traj.reset(_target);  // nothing known: the first pose is the target itself
+        }
+    }
+    if (!_traj.moving() && _has_written && std::fabs(_target.yaw_deg - _traj.pose().yaw_deg) <= _cfg.deadzone_deg &&
+        std::fabs(_target.pitch_deg - _traj.pose().pitch_deg) <= _cfg.deadzone_deg) {
+        return;  // at rest, and the new target is within the dead zone: no tiny moves
+    }
+    const HeadPose& p = _traj.step(_target, _target_speed, dt);
+    if (_has_written && std::fabs(p.yaw_deg - _last_written.yaw_deg) < 0.05f &&
+        std::fabs(p.pitch_deg - _last_written.pitch_deg) < 0.05f) {
+        return;  // below the servos' resolution
+    }
+    // The path is already smooth: the BSP's spring follows it closely (speed 1.0: its stiffest spring).
+    _actuator.moveTo(p, 1.0f);
+    _last_written = p;
     _has_written  = true;
 }

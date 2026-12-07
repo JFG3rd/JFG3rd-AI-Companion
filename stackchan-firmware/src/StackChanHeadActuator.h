@@ -9,6 +9,7 @@ public:
     void moveTo(const HeadPose& pose, float speed) override;
     void setTorque(bool enabled) override;
     bool torqueEnabled() const override { return _torque; }
+    bool readPose(HeadPose& out) override;  // the servos' measured angles (a blocking bus read)
 
 private:
     bool _torque = false;  // BSP leaves torque off after init

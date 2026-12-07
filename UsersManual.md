@@ -105,7 +105,8 @@ Machine interfaces (for tools and scripts, not browsers):
 | Radar link | UDP broadcast to port 8766 (head → body), UDP to port 8767 (body → head) | Radar frames from the body to the head ([PROTOCOL.md](PROTOCOL.md#device-to-device-radar-link-udp-not-the-pi)) |
 | Head OTA | TCP port 3232 on `<stackchan-ip>` | `pio run -e cores3_ota -t upload` (password `OTA_PASSWORD` in `secrets.h`) |
 | Body OTA | `https://<body>/api/ota` | `tools/body_ota.sh <body>` or the body's page (password `OTA_PASSWORD` in `p4-body-firmware/include/secrets.h`) |
-| Body log | `http://<body>/api/log` | The body's page, *Log* |
+| Body log | `http://<body>/api/log` | The body's page, *Log*; the panel's *Logs* page |
+| Head log | `https://<stackchan-ip>/api/log` (the login, or the header `X-OTA-Password`) | The panel's *Logs* page; the last 32 KB, `X-Uptime-Ms` = the head's clock when read |
 
 ## Logins, HTTPS and pairing
 
@@ -374,6 +375,19 @@ the panel opens on the page you used last:
 - **Robot:** *Looks*, *Face*, *Body display*, *Voice*, *Emotion* and *Head*.
 - **Radar:** the radar view and its calibration.
 - **Settings:** the *Claude API key*, *Costs & budgets*, the *Profile* and the body's *status bar*.
+- **Logs** (since 2026-12-07): all the logs in one place. Tick which: *Pi* (the companion's log), *Head* and
+  *Body* (their recent log, read from the device), *Head power* (a reading a minute) and *Latency* (the Pi's
+  timings: many lines). Choose how many lines, what to show (everything, info and up, warnings and errors,
+  errors) and a filter word; *Refresh*, or *every 5 s*.
+  - **Sync time** on: one timeline, every line on the Pi's clock. The head and the body count from their own
+    start; the Pi reads how long each has run right before its log, so it knows when it started and moves its
+    lines onto the Pi's clock (to within the round trip, shown above the lines, e.g. ±25 ms). The Pi's own
+    files are converted too (its log is in local time, the timings in UTC). Click a line and the Δ column shows
+    the time from it to every other line (click it again to clear): e.g. how long after a camera start the head
+    dropped off. The line above the logs says when each device started.
+  - **Sync time** off: each log in its own pane with its own clock (the devices as time since they started).
+  - The head keeps the last 32 KB of its log (since its firmware of 2026-12-07), the body the last 16 KB; both
+    are lost at a restart (what the head kept from a crash comes with the Pi's log: *the head restarted: …*).
 - **Console:** any terminal command, with a log of results.
 
 At the bottom of the menu, **Auto · Light · Dark** chooses the colours: Auto follows the computer or phone,
@@ -390,6 +404,10 @@ The cards:
   *thinking* emotion does this too.
 - **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
   sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
+  **Homing at start** (since 2026-12-07): after every start the head runs the self-test by itself: it glides from
+  wherever it rests to the centre, looks left, right and up, then goes back to what it was doing. After each step it
+  reads its servos back; the largest miss is in the head's `/api/status` (`selftest_miss_deg`, warned in its log
+  above 4°). To keep the head limp at start instead, build with `-DBOOT_SERVO_SELF_TEST=0`.
   **Follow people** on/off and where faces are.
 - **Body display:** show a text card, clear it, and see screen, emotion, privacy, speaker volume and mute,
   last touch and key.
@@ -528,7 +546,9 @@ go back. During an OTA update the status screen stays up.
 ## Following People
 
 With the radar calibrated, the head can follow people by itself: the eyes go to the person first, the head
-turns after them, and the eyes recentre. It looks at the **nearest person**; someone else takes over only
+turns after them, and the eyes recentre. Since 2026-12-06 the eyes take everything up to about 10° to the side
+and 7° up or down on their own; the head turns only for more, and starts a third of a second after the eyes. Its
+moves ease in and out (no jolt at the start of a turn). It looks at the **nearest person**; someone else takes over only
 when clearly nearer for half a second. People who stand still (the radar loses them for moments) keep the
 head's attention for a few seconds; steady reflections ("ghosts") are learned and ignored. When everyone
 has left, the head waits 10 seconds and eases back to straight ahead.
@@ -796,8 +816,9 @@ moves with the head, so it sees what the robot is looking at, usually you. Since
 
 **Eye contact** (since 2026-12-06): while the head follows people and the radar sees someone, the Pi looks for
 faces in the head camera (about 2 pictures a second) and the head then looks at your face, not just where the
-radar guesses it (the radar is off by a few degrees and aims at a guessed face height). The correction is small
-(at most 10°) and only for the person the radar already follows; with no face it fades back to the radar alone.
+radar guesses it (the radar is off by a few degrees and aims at a guessed face height). Sideways the correction is
+small (at most 10°); up and down the camera decides, up to the head's full tilt, because the radar cannot tell how
+high your face is. It is only for the person the radar already follows; with no face it fades back to the radar alone.
 The camera symbol shows on the head's face while it looks; nothing is kept or sent anywhere. Switch it on or off
 with *Eye contact* on the panel's **Camera** card (its status line shows whether it looks, how fast, and how much
 it steers; with *Head* and *Live view* on, the faces it finds are framed in green) or `vision faces on|off`;

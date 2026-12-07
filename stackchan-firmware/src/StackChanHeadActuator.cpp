@@ -37,3 +37,13 @@ void StackChanHeadActuator::moveTo(const HeadPose& pose, float speed)
     }
     M5StackChan.Motion.move(yaw, pitch, spd);
 }
+
+bool StackChanHeadActuator::readPose(HeadPose& out)
+{
+    // The real servo angles (BSP units 0.1 deg, its signs), e.g. to start a smooth move where a limp head was left.
+    // getCurrentAngles reads each servo over the bus (falling back to the commanded angle on a failed read).
+    const auto a  = M5StackChan.Motion.getCurrentAngles();
+    out.yaw_deg   = a.x / 10.0f * config::HEAD_YAW_BSP_SIGN;
+    out.pitch_deg = a.y / 10.0f * config::HEAD_PITCH_BSP_SIGN;
+    return true;
+}

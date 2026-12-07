@@ -22,6 +22,7 @@
       <a href="#robot" data-page="robot"><span class="mi">🤖</span>Robot</a>
       <a href="#radar" data-page="radar"><span class="mi">📡</span>Radar</a>
       <a href="#settings" data-page="settings"><span class="mi">⚙</span>Settings</a>
+      <a href="#logs" data-page="logs"><span class="mi">📜</span>Logs</a>
       <a href="#console" data-page="console"><span class="mi">⌨</span>Console</a>
     </nav>
     <div class="pills">
@@ -418,7 +419,7 @@
     </div>
     <div class="row">
       <label for="pitch">Pitch <output id="pitchOut">0</output>° <small>+ = up</small></label>
-      <input type="range" id="pitch" min="0" max="25" step="1" value="0" disabled>
+      <input type="range" id="pitch" min="0" max="90" step="1" value="0" disabled>
     </div>
     <div class="row">
       <label for="speed">Speed <output id="speedOut">0.3</output></label>
@@ -442,7 +443,8 @@
         <option value="custom" hidden>custom</option></select></label>
     </div>
     <p class="live" id="trackLive"></p>
-    <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>).</p>
+    <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>). Left–right ±60°; the top edge tilts the head
+      fully up (90°), the middle is level, below the middle only the eyes look down.</p>
     <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
     <p class="live" id="headLive"></p>
   </section>
@@ -595,6 +597,35 @@
         <option value="minimal">Minimal: only the voice mode</option>
       </select> <small>(the voice mode beside Talk is always shown; also in the body's menu)</small></label>
     </div>
+  </section>
+    </div>
+    <div class="page" data-page="logs" data-title="Logs">
+  <section class="card wide" id="logs">
+    <h2>Logs <small>the Pi's, the head's and the body's, in one place</small></h2>
+    <div class="logbar">
+      <span class="logsrc" id="logSources">
+        <label><input type="checkbox" value="pi" checked> Pi</label>
+        <label><input type="checkbox" value="head" checked> Head</label>
+        <label><input type="checkbox" value="body" checked> Body</label>
+        <label title="The head's power, a reading a minute"><input type="checkbox" value="power"> Head power</label>
+        <label title="The Pi's timings (many lines: round trips every few seconds)"><input type="checkbox" value="latency"> Latency</label>
+      </span>
+      <label title="On: one timeline, every line on the Pi's clock (the head and the body count from their start; the Pi converts). Off: each log beside the others with its own clock."><input type="checkbox" id="logSync" checked> Sync time</label>
+      <label>Lines <select id="logLimit">
+        <option value="200">200</option><option value="500" selected>500</option>
+        <option value="1000">1000</option><option value="5000">5000</option>
+      </select></label>
+      <label>Show <select id="logLevel">
+        <option value="D">everything</option><option value="I" selected>info and up</option>
+        <option value="W">warnings and errors</option><option value="E">errors</option>
+      </select></label>
+      <input id="logFilter" placeholder="filter, e.g. disconnected" spellcheck="false">
+      <button id="logRefresh">Refresh</button>
+      <label><input type="checkbox" id="logAuto"> every 5 s</label>
+    </div>
+    <p class="hint" id="logInfo">Choose the logs and press Refresh. With <b>Sync time</b> on, click a line to measure
+      the time from it to every other line (the Δ column).</p>
+    <div id="logView" class="logview"></div>
   </section>
     </div>
     <div class="page" data-page="console" data-title="Console">

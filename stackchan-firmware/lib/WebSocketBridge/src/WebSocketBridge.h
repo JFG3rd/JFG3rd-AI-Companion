@@ -50,6 +50,15 @@ struct ScanResult {
 };
 constexpr size_t kScanMax = 20;
 
+// Why the link to the Pi dropped (2026-12-07: it dropped ~16 times an hour while the camera streamed).
+struct WsDrop {
+    uint32_t at_ms         = 0;  // millis() of the drop
+    uint32_t rx_age_ms     = 0;  // since the last thing heard from the Pi (a message, a pong, a ping)
+    uint32_t free_internal = 0;  // internal RAM then
+    uint32_t largest       = 0;  // its largest free block
+    uint32_t send_fails    = 0;  // sends refused by the client during that session
+};
+
 struct BridgeStatus {
     bool wifi_connected   = false;
     char ssid[wifi::kSsidMax] = "";  // the network joined (or being tried)
@@ -64,6 +73,9 @@ struct BridgeStatus {
     bool ota_enabled      = false;
     bool ota_active       = false;
     uint8_t ota_progress  = 0;
+    static constexpr int kDrops = 4;
+    WsDrop drops[kDrops];   // the latest first
+    uint32_t drop_count   = 0;
 };
 
 class WebSocketBridge {
@@ -117,6 +129,8 @@ private:
     std::atomic<bool> _evt_disconnected{false};
     std::atomic<uint32_t> _tx_dropped{0};
     std::atomic<uint32_t> _rx_dropped{0};
+    std::atomic<uint32_t> _last_rx_ms{0};
+    std::atomic<uint32_t> _send_fails{0};
 
     bool _ws_started  = false;
     std::atomic<bool> _secure{false};

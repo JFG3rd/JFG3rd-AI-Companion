@@ -20,6 +20,7 @@ function connect() {
     opened = true;
     refusals = 0;
     pill("pillLink", "panel connected", "ok");
+    if (currentPage === "logs" && !logData) loadLogs();  // the page opened on Logs
   };
   ws.onclose = (ev) => {
     // Logged out (everywhere), or refused before opening (the login ended): to the login page.
@@ -455,7 +456,7 @@ function setupClaude() {
 
 // ------------------------------------------------------------------ pages and the menu
 
-const PAGES = ["home", "talk", "workspace", "robot", "radar", "settings", "console"];
+const PAGES = ["home", "talk", "workspace", "robot", "radar", "settings", "logs", "console"];
 let currentPage = "home";
 
 function showPage(page) {
@@ -1700,6 +1701,149 @@ function setupFace() {
   });
 }
 
+// ------------------------------------------------------------------ logs (2026-12-07)
+// All the logs (web/server.py -> logview.py): the Pi's own, the head's and the body's (their /api/log), the
+// head's power and the Pi's timings. Sync time: one timeline on the Pi's clock (the devices count from their
+// start; the Pi converts), and a click on a line measures the time from it to every other line.
+// Off: each log in its own pane with its own clock.
+
+const LOG_NAMES = { pi: "Pi", head: "Head", body: "Body", power: "Power", latency: "Latency" };
+const LOG_RANK = { D: 0, I: 1, W: 2, E: 3 };
+let logData = null;
+let logPin = null;  // the pinned line's time (Pi clock, seconds)
+let logTimer = null;
+
+function logTime(ts) {
+  if (ts == null) return "–";
+  const d = new Date(ts * 1000);
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  const t = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+  return d.toDateString() === new Date().toDateString() ? t : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${t}`;
+}
+
+function logUptime(ms) {  // a device's own clock: time since it started
+  if (ms == null) return "–";
+  const s = ms / 1000;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return `+${h ? h + "h" : ""}${h || m ? String(m).padStart(h ? 2 : 1, "0") + "m" : ""}${(s % 60).toFixed(3).padStart(6, "0")}s`;
+}
+
+function logDelta(ts) {
+  if (logPin == null || ts == null) return "";
+  const d = ts - logPin;
+  const a = Math.abs(d);
+  const txt = a < 60 ? `${a.toFixed(3)} s` : a < 3600 ? `${(a / 60).toFixed(1)} min` : `${(a / 3600).toFixed(2)} h`;
+  return d === 0 ? "Δ 0" : `Δ ${d < 0 ? "−" : "+"}${txt}`;
+}
+
+function logRows(entries, synced) {
+  const min = LOG_RANK[$("logLevel").value] ?? 1;
+  const words = $("logFilter").value.trim().toLowerCase();
+  return entries.filter((e) => (LOG_RANK[e.level] ?? 1) >= min && (!words || e.text.toLowerCase().includes(words)));
+}
+
+function logRow(e, synced) {
+  const row = document.createElement("div");
+  row.className = `logrow ${e.level}${synced ? " sync" : " nodelta"}`;
+  if (synced && logPin != null && e.ts === logPin) row.classList.add("pin");
+  const cell = (cls, text) => {
+    const c = document.createElement("span");
+    c.className = cls;
+    c.textContent = text;
+    row.append(c);
+  };
+  // Synced: the Pi's clock for all. Not synced: each log's own (the devices count from their start).
+  const own = (e.src === "head" || e.src === "body") ? logUptime(e.up_ms) : logTime(e.ts);
+  cell("t", synced ? logTime(e.ts) : own);
+  if (synced) cell("d", logDelta(e.ts));
+  cell(`s src-${e.src}`, LOG_NAMES[e.src] || e.src);
+  cell("x", e.text);
+  if (synced) row.onclick = () => { logPin = logPin === e.ts ? null : e.ts; showLogs(true); };
+  return row;
+}
+
+function showLogs(keepScroll) {
+  const view = $("logView");
+  if (!logData) return;
+  const synced = $("logSync").checked;
+  const scrollers = [...view.querySelectorAll(".rows")];
+  const atBottom = scrollers.map((r) => r.scrollTop + r.clientHeight >= r.scrollHeight - 4);
+  const tops = scrollers.map((r) => r.scrollTop);
+  view.replaceChildren();
+  view.classList.toggle("split", !synced);
+  const panes = synced
+    ? [{ title: "One timeline on the Pi's clock", entries: logData.entries }]
+    : Object.keys(logData.sources).map((src) => ({
+        title: LOG_NAMES[src] || src, src, entries: logData.entries.filter((e) => e.src === src),
+      }));
+  panes.forEach((pane, i) => {
+    let entries = logRows(pane.entries, synced);
+    // Synced: by time (lines whose time is not known last); otherwise in each log's own order.
+    if (synced) entries = entries.slice().sort((a, b) => (a.ts ?? Infinity) - (b.ts ?? Infinity));
+    const box = document.createElement("div");
+    box.className = "pane";
+    const h = document.createElement("h3");
+    h.textContent = pane.title + " ";
+    const small = document.createElement("small");
+    small.textContent = `${entries.length} line${entries.length === 1 ? "" : "s"}`
+      + (!synced && (pane.src === "head" || pane.src === "body") ? " · time since it started" : "");
+    h.append(small);
+    const rows = document.createElement("div");
+    rows.className = "rows";
+    const frag = document.createDocumentFragment();
+    for (const e of entries) frag.append(logRow(e, synced));
+    rows.append(frag);
+    box.append(h, rows);
+    view.append(box);
+    // Stay at the newest lines (the bottom) unless the reader scrolled up.
+    rows.scrollTop = keepScroll && i < tops.length && !atBottom[i] ? tops[i] : rows.scrollHeight;
+  });
+}
+
+function logInfoText(data) {
+  const parts = [];
+  for (const [src, info] of Object.entries(data.sources)) {
+    let t = `${LOG_NAMES[src] || src}: `;
+    if (!info.ok) t += info.error || "not available";
+    else {
+      t += `${info.count} lines`;
+      if (info.started_at) t += `, started ${logTime(info.started_at)} (synced ±${info.sync_error_ms} ms)`;
+      if (info.error) t += ` (${info.error})`;
+    }
+    parts.push(t);
+  }
+  return `${parts.join(" · ")} — read ${logTime(data.now)}`;
+}
+
+function loadLogs() {
+  const sources = [...document.querySelectorAll("#logSources input:checked")].map((c) => c.value);
+  if (!sources.length) { $("logInfo").textContent = "Choose at least one log."; return; }
+  $("logRefresh").disabled = true;
+  typed({ type: "logs", sources, limit: Number($("logLimit").value) }, (msg) => {
+    $("logRefresh").disabled = false;
+    if (!msg.ok || !msg.logs) { $("logInfo").textContent = msg.text || "the logs could not be read"; return; }
+    const first = logData == null;
+    logData = msg.logs;
+    $("logInfo").textContent = logInfoText(logData);
+    showLogs(!first);
+  });
+}
+
+function setupLogs() {
+  $("logRefresh").onclick = loadLogs;
+  $("logSync").onchange = () => { logPin = null; showLogs(false); };
+  $("logLevel").onchange = () => showLogs(true);
+  $("logFilter").oninput = () => showLogs(true);
+  $("logLimit").onchange = loadLogs;
+  for (const c of document.querySelectorAll("#logSources input")) c.onchange = loadLogs;
+  $("logAuto").onchange = (e) => {
+    clearInterval(logTimer);
+    logTimer = e.target.checked ? setInterval(() => { if (currentPage === "logs") loadLogs(); }, 5000) : null;
+  };
+  // The first look at the page reads the logs.
+  window.addEventListener("hashchange", () => { if (location.hash === "#logs" && !logData) loadLogs(); });
+}
+
 function setupGeneric() {
   document.querySelectorAll("button[data-cmd]").forEach((b) => {
     b.onclick = () => {
@@ -1743,6 +1887,7 @@ setupChat();
 setupPages();
 setupTheme();
 setupSecurity();
+setupLogs();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

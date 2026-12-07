@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "HeadTrajectory.h"
 #include "MotionTypes.h"
 #include "RateLimiter.h"
 
@@ -20,6 +21,10 @@ struct MotionConfig {
     HeadPose neutral;
     float deadzone_deg         = 0.5f;
     float head_update_hz       = 25.0f;
+    // Smooth moves (HeadTrajectory): the pose goes to the servos along an eased path at head_update_hz.
+    // Off: each target is handed to the actuator as it is (the older tests).
+    bool smooth                = false;
+    TrajectoryConfig trajectory;
     float selftest_speed       = 0.3f;
     uint32_t selftest_step_ms  = 1500;
 };
@@ -40,6 +45,10 @@ public:
     // and restores the previous owner when done.
     bool startSelfTest(uint32_t now_ms);
     bool selfTestActive() const { return _selftest_step >= 0; }
+    // At the end of each step the servos are read back (if the actuator can): the largest miss of any step
+    // in the last self-test, in degrees; -1 if nothing could be checked (2026-12-07, homing at start).
+    float selfTestMissDeg() const { return _selftest_miss; }
+    int selfTestRuns() const { return _selftest_runs; }  // finished self-tests (not cancelled ones)
 
     // Play a keyframe gesture as the Gesture owner. The frames must outlive it
     // (static tables). Refused while a self-test or another gesture runs, or
@@ -71,6 +80,7 @@ private:
     void advanceSelfTest(uint32_t now_ms);
     void advanceGesture(uint32_t now_ms);
     void submitGestureStep();
+    void tickSmooth(uint32_t now_ms);
 
     IHeadActuator& _actuator;
     MotionConfig _cfg;
@@ -86,9 +96,15 @@ private:
 
     bool _has_written          = false;
     HeadPose _last_written;
+    HeadTrajectory _traj;
+    uint32_t _last_tick_ms     = 0;
+    bool _ticked               = false;
+    bool _limp_synced          = false;  // the path was restarted from the servos during this limp spell
 
     int _selftest_step         = -1;
     uint32_t _selftest_step_at = 0;
+    float _selftest_miss       = -1.0f;
+    int _selftest_runs         = 0;
 
     const Keyframe* _gesture   = nullptr;
     size_t _gesture_count      = 0;

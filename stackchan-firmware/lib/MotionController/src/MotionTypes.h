@@ -47,4 +47,6 @@ public:
     virtual void moveTo(const HeadPose& pose, float speed) = 0;
     virtual void setTorque(bool enabled)                   = 0;
     virtual bool torqueEnabled() const                     = 0;
+    // Where the servos really are (a bus read), e.g. after the head was limp; false if not known.
+    virtual bool readPose(HeadPose& out) { (void)out; return false; }
 };

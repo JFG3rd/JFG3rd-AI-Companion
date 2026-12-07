@@ -130,8 +130,16 @@ but the owner.
 | `CALIBRATION` | `selftest` | Self-test sequence; restores the previous owner at the end |
 | `GESTURE` | reserved | Gestures normally apply **offsets** on top of the owner's pose rather than taking ownership |
 
-Changing owner drops the previous owner's pending target (the head holds) and
+Changing owner drops the previous owner's pending target (the head brakes to a stop where it is) and
 cancels a running self-test. OTA suspends all servo writes.
+
+**Smooth moves (2026-12-06).** The BSP drives each servo with a critically damped spring, whose acceleration is
+highest at the very first instant: every new goal started with a jolt. `MotionController` now plans the path
+itself (`HeadTrajectory`: per axis, limited speed, acceleration 400°/s² and jerk 3000°/s³, braking that allows
+for the jerk limit, no overshoot) and sends a pose every 20 ms at the BSP's stiffest spring, which then just
+follows. After the head was limp the path starts from the servos' measured angles. The gaze takes the head's
+place on that path for the eyes (`GazeController::trackHead`), and moves the head only beyond the eyes' share
+(10° yaw, 7° pitch) after 350 ms.
 
 ### `look` vs `head`
 

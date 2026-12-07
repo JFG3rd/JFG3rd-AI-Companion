@@ -26,13 +26,15 @@ struct GazeTarget {
 
 struct GazeConfig {
     float field_yaw_deg   = 60.0f;
-    float field_pitch_deg = 20.0f;
+    float field_pitch_deg = 20.0f;      // y = +1 (up)
+    float field_pitch_down_deg = -1.0f; // y = -1 (down); < 0: field_pitch_deg
     HeadPose neutral;
     HeadLimits limits;                 // where the head may go (the eyes cover the rest)
     float eye_range_yaw_deg   = 25.0f; // eye offset +/-1 = this many degrees
     float eye_range_pitch_deg = 15.0f;
     uint32_t head_lag_ms      = 150;   // the head starts this long after the eyes
-    float deadzone_deg        = 3.0f;  // smaller changes move only the eyes
+    float deadzone_deg        = 3.0f;  // smaller changes move only the eyes (yaw)
+    float deadzone_pitch_deg  = -1.0f; // the same for pitch; < 0: deadzone_deg
     float speed_min           = 0.15f; // head speed for a small turn ...
     float speed_max           = 0.6f;  // ... and for one of speed_full_error_deg or more
     float speed_full_error_deg = 40.0f;
@@ -69,6 +71,9 @@ public:
 
     // The head is (about) here now: after another owner moved it, or at start.
     void syncHead(const HeadPose& pose);
+    // Where the head really is on its way (the motion controller's smooth path), each update: the eyes then
+    // cover exactly what the head has not, instead of an estimate.
+    void trackHead(const HeadPose& actual) { _actual = actual; _have_actual = true; }
     HeadPose headEstimate() const { return _est; }
 
 private:
@@ -77,6 +82,8 @@ private:
     HeadPose _desired;       // where to look
     HeadPose _commanded;     // last pose given to the head
     HeadPose _est;           // where the head probably is
+    HeadPose _actual;        // where the head is (trackHead), if given
+    bool _have_actual = false;
     float _speed       = 0.3f;
     uint32_t _pending_since = 0;
     bool _pending      = false;

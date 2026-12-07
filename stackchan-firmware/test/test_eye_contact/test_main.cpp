@@ -174,6 +174,35 @@ void test_dead_zone_holds_small_changes()
     TEST_ASSERT_FLOAT_WITHIN(0.05f, before, e.correction().yaw_deg);
 }
 
+// The radar has no height: a face far above its guess still counts in pitch (wide pitch gate and limit), while
+// the yaw gate stays tight (user, 2026-12-07: the head stopped ~35 deg up).
+void test_high_face_is_followed_in_pitch()
+{
+    Config cfg;
+    cfg.gate_pitch_deg     = 75.0f;
+    cfg.max_corr_pitch_deg = 75.0f;
+    EyeContact e(cfg);
+    uint32_t now = 1000;
+    const Correction* c = nullptr;
+    for (int i = 0; i < 60; ++i) {
+        // The head was at 40 up; the face near the top of the picture: atan(0.8 * tan(24 deg)) = 19.6 deg more.
+        e.face(faceAt(0.0f, -0.8f, 0.0f, 40.0f), now);
+        now += 50;
+        c = &e.update(0.0f, 19.0f, now, 0.05f);  // the radar's guess: 19 up
+    }
+    TEST_ASSERT_TRUE(c->active);
+    TEST_ASSERT_FLOAT_WITHIN(0.3f, 40.6f, c->pitch_deg);
+    // The same height with the default (narrow) pitch gate: ignored.
+    EyeContact narrow;
+    now = 1000;
+    for (int i = 0; i < 20; ++i) {
+        narrow.face(faceAt(0.0f, -0.8f, 0.0f, 40.0f), now);
+        now += 50;
+        c = &narrow.update(0.0f, 19.0f, now, 0.05f);
+    }
+    TEST_ASSERT_FALSE(c->active);
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -186,5 +215,6 @@ int main(int, char**)
     RUN_TEST(test_low_score_and_disabled_are_ignored);
     RUN_TEST(test_none_and_idle_fade);
     RUN_TEST(test_dead_zone_holds_small_changes);
+    RUN_TEST(test_high_face_is_followed_in_pitch);
     return UNITY_END();
 }

@@ -204,7 +204,8 @@ DER; the connection stays open until Accept or Reject on the panel), `pairing_re
 ### `look`: gaze / attention target
 A **direction of attention**, normalized. It is **not** a servo angle.
 - `x`: −1 = far left … +1 = far right (robot's frame).
-- `y`: −1 = down … +1 = up.
+- `y`: −1 = down … +1 = up. Since 2026-12-06 +1 is the head's full tilt up (90°) and −1 looks 20° down (the
+  eyes; the head stops at level).
 
 The StackChan's `GazeController` decides how the eyes and head realize it:
 - **Milestone 1:** the head alone, mapped to ±60° yaw / ±20° pitch around neutral.

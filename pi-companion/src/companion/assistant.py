@@ -270,7 +270,11 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     camera_task = asyncio.create_task(_watch_camera(camera, head_camera))  # whether each has a camera
     privacy_task = asyncio.create_task(mirror.run())  # the head follows the body's privacy
     faces_task = asyncio.create_task(faces.run())  # eye contact: faces in the head camera
-    panel = WebPanel(cfg.web, server, runner, security) if cfg.web.enabled else None
+    panel = (
+        WebPanel(cfg.web, server, runner, security, log_dir=cfg.resolve(cfg.logging.dir))
+        if cfg.web.enabled
+        else None
+    )
     if panel:
         await panel.start()
     cli_task = asyncio.create_task(interactive(runner, stop)) if use_cli else None

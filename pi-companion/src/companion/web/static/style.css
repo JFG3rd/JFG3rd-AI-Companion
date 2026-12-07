@@ -184,3 +184,26 @@ ul.archive-list li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
 .cam-wrap .cam-view { margin-top: 0; }
 .cam-boxes { position: absolute; inset: 0; pointer-events: none; }
 .cam-boxes div { position: absolute; border: 2px solid #3ddc84; border-radius: 4px; }
+
+/* The Logs page (2026-12-07) */
+.logbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.logsrc { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+#logFilter { min-width: 12em; flex: 1; }
+.logview { font: 12.5px/1.4 ui-monospace, Menlo, monospace; }
+.logview .pane { border: 1px solid var(--grid); border-radius: 8px; margin-top: 10px; }
+.logview .pane h3 { font-size: 0.95rem; margin: 0; padding: 6px 10px; border-bottom: 1px solid var(--grid); }
+.logview .pane h3 small { color: var(--muted); font-weight: normal; }
+.logview .rows { max-height: 70vh; overflow: auto; }
+.logview.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 0 10px; }
+.logrow { display: grid; grid-template-columns: max-content max-content max-content 1fr; gap: 0 8px;
+          padding: 1px 10px; border-bottom: 1px solid var(--grid); white-space: pre-wrap; word-break: break-word; cursor: default; }
+.logrow.nodelta { grid-template-columns: max-content max-content 1fr; }
+.logrow .t, .logrow .d { color: var(--muted); }
+.logrow .s { font-weight: 600; min-width: 4.2em; }
+.logrow.W { color: #b26a00; } .logrow.E { color: var(--bad); }
+:root[data-theme="dark"] .logrow.W { color: #f0b74a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logrow.W { color: #f0b74a; } }
+.logrow.pin { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.logrow.sync { cursor: pointer; }
+.src-pi { color: #3a7bd5; } .src-head { color: #1f8a4c; } .src-body { color: #9b51e0; }
+.src-power { color: #c77700; } .src-latency { color: #6b7385; }

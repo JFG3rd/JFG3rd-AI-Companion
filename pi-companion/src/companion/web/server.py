@@ -34,6 +34,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
+from companion import logview
 from companion.audio.tts import VOICES
 from companion.audio.voices import CATALOGUE
 from companion.camera_live import LiveRelay, Viewer
@@ -41,6 +42,7 @@ from companion.cli import CommandError, CommandRunner, parse_command, redact_sec
 from companion.config import WebConfig
 from companion.llm.claude import ClaudeError
 from companion.secret_store import SecretStore
+from companion.stackchan import device_web
 from companion.stackchan.protocol import Role
 from companion.stackchan.websocket import DeviceServer
 from companion.web.auth import WebAuth, cookie_value, host_of, safe_next, set_cookie, ticket_url
@@ -58,9 +60,15 @@ OPEN_FILES = {"/login", "/login.html", "/style.css"}  # served before a login
 
 class WebPanel:
     def __init__(
-        self, cfg: WebConfig, devices: DeviceServer, runner: CommandRunner, security: Any = None
+        self,
+        cfg: WebConfig,
+        devices: DeviceServer,
+        runner: CommandRunner,
+        security: Any = None,
+        log_dir: Path | None = None,
     ) -> None:
         self._cfg = cfg
+        self._log_dir = log_dir or Path("logs")  # the Logs page (logview.py)
         self._devices = devices
         self._runner = runner
         # M1.4: the login (web/auth.py); with security (security.py) also HTTPS, pairing, the CA.
@@ -303,6 +311,9 @@ class WebPanel:
         if msg.get("type") == "camera_snap":  # the workspace page's "Take a picture", the card's photo
             await self._on_camera_snap(conn, req_id, msg.get("camera") == "head")
             return
+        if msg.get("type") == "logs":  # the Logs page: all the logs, on the Pi's clock
+            await self._on_logs(conn, msg, req_id)
+            return
         if msg.get("type") in ("login_password", "logout_all", "pair", "forget_device"):
             await self._on_security(conn, msg, req_id)
             return
@@ -412,6 +423,21 @@ class WebPanel:
                     with contextlib.suppress(ConnectionClosed):
                         await session.conn.close(1008, "forgotten")
         await result(ok, f"forgot {device_id}" if ok else "no such device")
+
+    async def _on_logs(self, conn: ServerConnection, msg: dict[str, Any], req_id: Any) -> None:
+        sources = msg.get("sources")
+        if not isinstance(sources, list):
+            sources = list(logview.SOURCES)
+        try:
+            limit = int(msg.get("limit", 1000))
+        except (TypeError, ValueError):
+            limit = 1000
+        bases = {
+            "head": device_web.base(self._devices.session(Role.HEAD)),
+            "body": device_web.base(self._devices.session(Role.BODY)),
+        }
+        got = await logview.collect([str(s) for s in sources], self._log_dir, bases, limit)
+        await _send(conn, {"type": "result", "id": req_id, "ok": True, "text": "logs", "logs": got})
 
     def _head_live_target(self) -> tuple[str, int, str, Any] | None:
         cam = getattr(self._runner, "head_camera", None)

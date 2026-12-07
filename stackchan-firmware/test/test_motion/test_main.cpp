@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "GazeController.h"
+#include "HeadTrajectory.h"
 #include "Gestures.h"
 #include "SpeechBehaviour.h"
 #include "MotionController.h"
@@ -143,6 +144,45 @@ void test_selftest_runs_and_restores_owner()
     TEST_ASSERT_EQUAL_FLOAT(-20.0f, min_yaw);
     TEST_ASSERT_EQUAL_FLOAT(20.0f, max_yaw);
     TEST_ASSERT_EQUAL_FLOAT(0.0f, a.last.yaw_deg);  // ends at neutral
+}
+
+// Servos that follow (read back = what was sent), or a pitch that stops at 15 (an end stop, a weak servo).
+class ReadBackActuator : public FakeActuator {
+public:
+    bool readPose(HeadPose& out) override
+    {
+        out           = last;
+        out.pitch_deg = out.pitch_deg > pitch_stop ? pitch_stop : out.pitch_deg;
+        return true;
+    }
+    float pitch_stop = 1000.0f;
+};
+
+void test_selftest_checks_the_servos_got_there()
+{
+    {
+        FakeActuator a;  // cannot read back: nothing checked
+        MotionController m(a, testConfig());
+        m.startSelfTest(0);
+        for (uint32_t t = 0; t < 10000 && m.selfTestActive(); t += 50) m.tick(t);
+        TEST_ASSERT_EQUAL_FLOAT(-1.0f, m.selfTestMissDeg());
+        TEST_ASSERT_EQUAL_INT(1, m.selfTestRuns());
+    }
+    {
+        ReadBackActuator a;
+        MotionController m(a, testConfig());
+        m.startSelfTest(0);
+        for (uint32_t t = 0; t < 10000 && m.selfTestActive(); t += 50) m.tick(t);
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, m.selfTestMissDeg());
+    }
+    {
+        ReadBackActuator a;
+        a.pitch_stop = 15.0f;  // the up step asks for 30 (neutral 5 + 30, clamped to the 30 limit)
+        MotionController m(a, testConfig());
+        m.startSelfTest(0);
+        for (uint32_t t = 0; t < 10000 && m.selfTestActive(); t += 50) m.tick(t);
+        TEST_ASSERT_FLOAT_WITHIN(0.01f, 15.0f, m.selfTestMissDeg());
+    }
 }
 
 void test_owner_change_cancels_selftest()
@@ -303,6 +343,147 @@ void test_nod_and_shake_are_small_and_return()
     }
 }
 
+// ---------------------------------------------------------------- smooth moves (HeadTrajectory, 2026-12-06)
+
+// A 30 deg turn at speed 0.4 (60 deg/s): eases in (no jolt), no overshoot, arrives in reasonable time.
+void test_trajectory_eases_in_and_out_without_overshoot()
+{
+    TrajectoryConfig tc;
+    HeadTrajectory t(tc);
+    t.reset({0.0f, 0.0f});
+    const float dt = 0.02f;
+    float prev_p = 0.0f, prev_v = 0.0f, prev_a = 0.0f, max_p = 0.0f;
+    float first_v = -1.0f;
+    int steps = 0;
+    for (; steps < 200; ++steps) {
+        const float p = t.step({30.0f, 0.0f}, 0.4f, dt).yaw_deg;
+        const float v = (p - prev_p) / dt;
+        const float a = (v - prev_v) / dt;
+        if (first_v < 0.0f) first_v = v;
+        // The acceleration never jumps by more than the jerk allows (plus rounding).
+        TEST_ASSERT_TRUE(std::fabs(a - prev_a) <= tc.jerk_deg_s3 * dt * 1.05f + 1.0f || steps < 2);
+        TEST_ASSERT_TRUE(std::fabs(a) <= tc.accel_deg_s2 * 1.05f + 1.0f);
+        TEST_ASSERT_TRUE(v <= 0.4f * tc.rate_deg_s * 1.08f);  // a touch over while the acceleration ramps down
+        max_p  = std::max(max_p, p);
+        prev_p = p;
+        prev_v = v;
+        prev_a = a;
+        if (!t.moving() && p == 30.0f) break;
+    }
+    TEST_ASSERT_TRUE(first_v < 5.0f);           // the first step creeps: an eased start, not a jolt
+    TEST_ASSERT_TRUE(max_p <= 30.0f + 0.1f);    // no overshoot
+    TEST_ASSERT_EQUAL_FLOAT(30.0f, t.pose().yaw_deg);
+    TEST_ASSERT_TRUE(steps * dt < 1.2f);        // 30 deg at 60 deg/s: about 0.5 s plus the ramps
+}
+
+// A new goal mid-move bends the path: the speed carries on, no stop and restart.
+void test_trajectory_retarget_mid_move_keeps_moving()
+{
+    HeadTrajectory t;
+    t.reset({0.0f, 0.0f});
+    const float dt = 0.02f;
+    float p = 0.0f, prev = 0.0f;
+    for (int i = 0; i < 20; ++i) {
+        prev = p;
+        p    = t.step({30.0f, 0.0f}, 0.5f, dt).yaw_deg;
+    }
+    const float v_before = (p - prev) / dt;
+    prev = p;
+    p    = t.step({40.0f, 0.0f}, 0.5f, dt).yaw_deg;  // the person moved on
+    const float v_after = (p - prev) / dt;
+    TEST_ASSERT_TRUE(v_before > 20.0f);
+    TEST_ASSERT_FLOAT_WITHIN(v_before * 0.15f, v_before, v_after);
+}
+
+MotionConfig smoothConfig()
+{
+    MotionConfig c = testConfig();
+    c.smooth         = true;
+    c.head_update_hz = 50.0f;
+    return c;
+}
+
+void test_smooth_controller_streams_poses_at_full_follow_speed()
+{
+    FakeActuator a;
+    MotionController m(a, smoothConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {0.0f, 5.0f}, 0.5f);
+    runFor(m, a, now, 100);  // the first pose: here
+    const int before = a.moves;
+    m.submit(MotionOwner::ManualHead, {20.0f, 5.0f}, 0.4f);
+    runFor(m, a, now, 60);
+    TEST_ASSERT_TRUE(a.moves > before);
+    TEST_ASSERT_TRUE(a.last.yaw_deg > 0.0f && a.last.yaw_deg < 5.0f);  // on its way, eased
+    TEST_ASSERT_EQUAL_FLOAT(1.0f, a.last_speed);                        // the BSP spring just follows
+    runFor(m, a, now, 2000);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.0f, a.last.yaw_deg);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.0f, m.commanded().yaw_deg);
+    const int settled = a.moves;
+    m.submit(MotionOwner::ManualHead, {20.3f, 5.2f}, 0.4f);  // within the dead zone: stays
+    runFor(m, a, now, 300);
+    TEST_ASSERT_EQUAL_INT(settled, a.moves);
+}
+
+class LimpActuator : public FakeActuator {
+public:
+    bool readPose(HeadPose& out) override
+    {
+        out = real;
+        ++reads;
+        return true;
+    }
+    HeadPose real{-25.0f, 10.0f};
+    int reads = 0;
+};
+
+void test_smooth_move_after_limp_starts_where_the_head_is()
+{
+    LimpActuator a;
+    MotionController m(a, smoothConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {0.0f, 5.0f}, 0.4f);
+    now += 20;
+    m.tick(now);
+    TEST_ASSERT_TRUE(a.reads >= 1);
+    // The first pose is next to where the limp head really was, not at the target.
+    TEST_ASSERT_TRUE(a.last.yaw_deg < -24.0f);
+}
+
+void test_gestures_keep_their_size_with_smooth_moves()
+{
+    for (const auto g : {gestures::Gesture::Nod, gestures::Gesture::Shake}) {
+        FakeActuator a;
+        MotionController m(a, smoothConfig());
+        uint32_t now = 0;
+        m.setOwner(MotionOwner::ManualHead);
+        m.submit(MotionOwner::ManualHead, {0.0f, 10.0f}, 0.5f);
+        runFor(m, a, now, 200);
+        Keyframe frames[gestures::kMaxFrames];
+        const size_t n = gestures::headFrames(g, 1.0f, frames, gestures::kMaxFrames);
+        float want = 0.0f;
+        for (size_t i = 0; i < n; ++i) {
+            want = std::max(want, std::fabs(g == gestures::Gesture::Nod ? frames[i].offset.pitch_deg
+                                                                       : frames[i].offset.yaw_deg));
+        }
+        TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+        float most = 0.0f;
+        for (int i = 0; i < 600 && m.gestureActive(); ++i) {
+            now += 10;
+            m.tick(now);
+            const float d = g == gestures::Gesture::Nod ? std::fabs(a.last.pitch_deg - 10.0f) : std::fabs(a.last.yaw_deg);
+            most = std::max(most, d);
+        }
+        TEST_ASSERT_FALSE(m.gestureActive());
+        TEST_ASSERT_TRUE(most >= want * 0.75f);  // still reads as a nod / a shake
+        runFor(m, a, now, 1500);
+        TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.0f, a.last.yaw_deg);  // back where it was
+        TEST_ASSERT_FLOAT_WITHIN(0.05f, 10.0f, a.last.pitch_deg);
+    }
+}
+
 // M5 slice E: beats at the ends of phrases are small and rare, and the head comes back.
 void test_speech_beats_are_small_rare_and_return()
 {
@@ -399,6 +580,7 @@ int main(int, char**)
     RUN_TEST(test_suspended_writes_nothing);
     RUN_TEST(test_selftest_runs_and_restores_owner);
     RUN_TEST(test_owner_change_cancels_selftest);
+    RUN_TEST(test_selftest_checks_the_servos_got_there);
     RUN_TEST(test_gaze_maps_normalized_target);
     RUN_TEST(test_rate_limiter);
     RUN_TEST(test_tantrum_reaches_the_ceiling_and_returns);
@@ -409,5 +591,10 @@ int main(int, char**)
     RUN_TEST(test_speech_beats_are_small_rare_and_return);
     RUN_TEST(test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin);
     RUN_TEST(test_thinking_turns_toward_the_eyes_within_everyday_limits);
+    RUN_TEST(test_trajectory_eases_in_and_out_without_overshoot);
+    RUN_TEST(test_trajectory_retarget_mid_move_keeps_moving);
+    RUN_TEST(test_smooth_controller_streams_poses_at_full_follow_speed);
+    RUN_TEST(test_smooth_move_after_limp_starts_where_the_head_is);
+    RUN_TEST(test_gestures_keep_their_size_with_smooth_moves);
     return UNITY_END();
 }

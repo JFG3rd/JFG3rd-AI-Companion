@@ -379,6 +379,7 @@ void WebSocketBridge::setCredentials(const char* ca_pem, const char* cert_pem, c
 
 void WebSocketBridge::onWsEvent(int type, uint8_t* payload, size_t length)
 {
+    if (type != WStype_DISCONNECTED && type != WStype_ERROR) _last_rx_ms.store(millis());
     switch (static_cast<WStype_t>(type)) {
         case WStype_CONNECTED: {
             flushTx();  // never deliver messages queued for a previous session
@@ -388,6 +389,7 @@ void WebSocketBridge::onWsEvent(int type, uint8_t* payload, size_t length)
                 std::lock_guard<std::mutex> lock(_mutex);
                 ++_status.ws_connects;
             }
+            _send_fails.store(0);
             _ws_connected = true;
             _evt_connected = true;
             ESP_LOGI(TAG, "WebSocket connected to %s", payload ? reinterpret_cast<const char*>(payload) : "");
@@ -396,7 +398,21 @@ void WebSocketBridge::onWsEvent(int type, uint8_t* payload, size_t length)
         case WStype_DISCONNECTED:
             if (_ws_connected.exchange(false)) {
                 _evt_disconnected = true;
-                ESP_LOGW(TAG, "WebSocket disconnected");
+                WsDrop d;
+                d.at_ms         = millis();
+                d.rx_age_ms     = d.at_ms - _last_rx_ms.load();
+                d.free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+                d.largest       = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+                d.send_fails    = _send_fails.load();
+                {
+                    std::lock_guard<std::mutex> lock(_mutex);
+                    for (int i = BridgeStatus::kDrops - 1; i > 0; --i) _status.drops[i] = _status.drops[i - 1];
+                    _status.drops[0] = d;
+                    ++_status.drop_count;
+                }
+                ESP_LOGW(TAG, "WebSocket disconnected (heard from the Pi %u ms before, internal %u free, %u send fails)",
+                         static_cast<unsigned>(d.rx_age_ms), static_cast<unsigned>(d.free_internal),
+                         static_cast<unsigned>(d.send_fails));
             }
             break;
         case WStype_TEXT:
@@ -465,7 +481,7 @@ void WebSocketBridge::drainTx()
         if (item == nullptr) {
             return;
         }
-        s_ws.sendTXT(static_cast<uint8_t*>(item), size);
+        if (!s_ws.sendTXT(static_cast<uint8_t*>(item), size)) _send_fails.fetch_add(1);
         vRingbufferReturnItem(_tx, item);
     }
 }

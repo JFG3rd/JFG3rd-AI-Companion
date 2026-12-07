@@ -136,6 +136,10 @@ private:
     proto::PowerReport _power;  // the last reading (readPower), for state and /api/status
     HeadCamera _camera;         // the GC0308 in the face (2026-12-06)
     eyecontact::EyeContact _eye;  // faces from the Pi fine-tune the aim (M9 slice 2)
+    int _selftest_runs_seen = 0;  // self-tests already logged
+    uint32_t _int_min_now   = UINT32_MAX;  // internal RAM low-water mark, this 10 s window
+    uint32_t _int_min_last  = 0;           // ... and the last finished one
+    uint32_t _int_window_at = 0;
     uint32_t _eye_at = 0;         // the last gaze update with eye contact (for dt)
     int8_t _privacy = -1;       // the body's privacy as the Pi said on this session: 1, 0, -1 not heard
     bool _cam_link  = false;    // the trusted Pi link, as the camera last saw it
