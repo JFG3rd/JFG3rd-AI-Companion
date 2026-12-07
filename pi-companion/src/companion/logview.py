@@ -71,6 +71,18 @@ def read_tail(path: Path, max_bytes: int = TAIL_BYTES) -> list[str]:
     return lines
 
 
+def read_tail_rotated(path: Path, max_bytes: int = TAIL_BYTES) -> list[str]:
+    """As read_tail, reaching back into path.1 when the file was rotated not long ago."""
+    lines = read_tail(path, max_bytes)
+    try:
+        short = max_bytes - path.stat().st_size
+    except OSError:
+        short = 0
+    if short > 0:
+        lines = read_tail(path.with_name(path.name + ".1"), short) + lines
+    return lines
+
+
 def parse_pi(lines: list[str]) -> list[Entry]:
     out: list[Entry] = []
     for line in lines:
@@ -221,5 +233,5 @@ def _read_file_source(src: str, log_dir: Path, limit: int) -> tuple[list[Entry],
     if not path.exists():
         return [], {"ok": False, "error": f"no {path.name} yet"}
     # Roughly 200 bytes a line is plenty for `limit` lines (and never the whole of a large file).
-    entries = parse(read_tail(path, min(TAIL_BYTES * 4, max(TAIL_BYTES, limit * 250))))
+    entries = parse(read_tail_rotated(path, min(TAIL_BYTES * 4, max(TAIL_BYTES, limit * 250))))
     return entries, {"ok": True}

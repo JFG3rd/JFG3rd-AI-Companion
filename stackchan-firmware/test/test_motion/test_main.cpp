@@ -343,6 +343,83 @@ void test_nod_and_shake_are_small_and_return()
     }
 }
 
+// M7 (2026-12-07): tilt, recoil, lean_in, look_away: within the everyday limits, back where they began,
+// tilt and look_away to the side asked for, the eyes leading the look aside.
+void test_new_gestures_stay_everyday_and_return()
+{
+    using G = gestures::Gesture;
+    for (const auto g : {G::Tilt, G::Recoil, G::LeanIn, G::LookAway}) {
+        for (const int side : {1, -1}) {
+            FakeActuator a;
+            MotionController m(a, testConfig());
+            uint32_t now = 0;
+            m.setOwner(MotionOwner::ManualHead);
+            m.submit(MotionOwner::ManualHead, {5.0f, 20.0f}, 0.5f);
+            runFor(m, a, now, 600);
+            Keyframe frames[gestures::kMaxFrames];
+            const size_t n = gestures::headFrames(g, 1.0f, frames, gestures::kMaxFrames, side);
+            TEST_ASSERT_TRUE(n >= 2);
+            float yaw = 0.0f, pitch = 0.0f;
+            for (size_t i = 0; i < n; ++i) {
+                if (std::fabs(frames[i].offset.yaw_deg) > std::fabs(yaw)) yaw = frames[i].offset.yaw_deg;
+                if (std::fabs(frames[i].offset.pitch_deg) > std::fabs(pitch)) pitch = frames[i].offset.pitch_deg;
+            }
+            TEST_ASSERT_TRUE(std::fabs(yaw) <= 17.0f && std::fabs(pitch) <= 15.0f);  // small, no ceiling
+            // The last frame comes back (a slow way home, not the automatic return's pace).
+            TEST_ASSERT_EQUAL_FLOAT(0.0f, frames[n - 1].offset.yaw_deg);
+            TEST_ASSERT_EQUAL_FLOAT(0.0f, frames[n - 1].offset.pitch_deg);
+            switch (g) {
+                case G::Tilt:
+                case G::LookAway:
+                    TEST_ASSERT_TRUE(yaw * side >= 10.0f && pitch > 0.0f);  // to that side and a little up
+                    break;
+                case G::Recoil:
+                    TEST_ASSERT_TRUE(yaw == 0.0f && pitch >= 12.0f && frames[0].speed >= 0.9f);  // quick, back
+                    break;
+                default:  // lean_in
+                    TEST_ASSERT_TRUE(yaw == 0.0f && pitch <= -8.0f && frames[0].speed <= 0.3f);  // slow, toward
+                    break;
+            }
+            if (g == G::LookAway) TEST_ASSERT_TRUE(frames[0].eyes_x * side > 0.3f);  // the eyes go first
+            TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+            runFor(m, a, now, 8000);
+            TEST_ASSERT_FALSE(m.gestureActive());
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, 5.0f, a.last.yaw_deg);
+            TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.0f, a.last.pitch_deg);
+        }
+    }
+    // Smaller at a low intensity.
+    Keyframe lo[gestures::kMaxFrames], hi[gestures::kMaxFrames];
+    gestures::headFrames(gestures::Gesture::Recoil, 0.0f, lo, gestures::kMaxFrames);
+    gestures::headFrames(gestures::Gesture::Recoil, 1.0f, hi, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(lo[0].offset.pitch_deg < hi[0].offset.pitch_deg);
+}
+
+// The first phrase of a turn sometimes looks aside (instead of a beat), later phrases never.
+void test_speech_may_look_away_at_the_first_phrase_only()
+{
+    int looks = 0;
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        gestures::SpeechBehaviour sb(seed);
+        uint32_t now = 1000;
+        sb.start(now);
+        const auto first = sb.phrase(now);
+        if (first.look_away) {
+            ++looks;
+            TEST_ASSERT_FALSE(first.beat);
+        }
+        for (int i = 0; i < 10; ++i) {
+            now += 1500;
+            TEST_ASSERT_FALSE(sb.phrase(now).look_away);
+        }
+        sb.start(now);  // a repeated start in the same turn is no new turn
+        TEST_ASSERT_FALSE(sb.phrase(now + 100).look_away);
+        sb.stop(now + 200);
+        sb.start(now + 5000);  // the next turn may again
+    }
+    TEST_ASSERT_TRUE(looks >= 60 && looks <= 120);  // ~45 %
+}
+
 // ---------------------------------------------------------------- smooth moves (HeadTrajectory, 2026-12-06)
 
 // A 30 deg turn at speed 0.4 (60 deg/s): eases in (no jolt), no overshoot, arrives in reasonable time.
@@ -589,6 +666,8 @@ int main(int, char**)
     RUN_TEST(test_gesture_refused_during_selftest_and_frames_tell_the_eyes);
     RUN_TEST(test_nod_and_shake_are_small_and_return);
     RUN_TEST(test_speech_beats_are_small_rare_and_return);
+    RUN_TEST(test_new_gestures_stay_everyday_and_return);
+    RUN_TEST(test_speech_may_look_away_at_the_first_phrase_only);
     RUN_TEST(test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin);
     RUN_TEST(test_thinking_turns_toward_the_eyes_within_everyday_limits);
     RUN_TEST(test_trajectory_eases_in_and_out_without_overshoot);

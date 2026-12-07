@@ -15,7 +15,9 @@ from dataclasses import dataclass
 
 from companion.stackchan.protocol import EMOTIONS
 
-TAG_GESTURES = ("nod", "shake")  # the gestures Claude may use (the tantrum and thinking come with emotions)
+# The gestures Claude may use (the tantrum, thinking, tilt and recoil come with emotions; the look aside with
+# speech).
+TAG_GESTURES = ("nod", "shake", "lean_in")
 EMOTION_INTENSITY = 0.7  # without a strength in the tag
 _NAMES = "|".join(sorted((*EMOTIONS, *TAG_GESTURES), key=len, reverse=True))
 TAG = re.compile(rf"\[\s*({_NAMES})(?:\s+(0(?:\.\d+)?|1(?:\.0+)?|\.\d+))?\s*\]", re.IGNORECASE)

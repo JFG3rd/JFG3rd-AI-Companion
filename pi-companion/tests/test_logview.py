@@ -96,6 +96,14 @@ def test_read_tail_drops_the_cut_line(tmp_path):
     assert len(lines) < 15
 
 
+def test_read_tail_reaches_into_the_rotated_file(tmp_path):
+    (tmp_path / "x.log.1").write_text("".join(f"old {i}\n" for i in range(100)))
+    (tmp_path / "x.log").write_text("new 0\nnew 1\n")
+    lines = logview.read_tail_rotated(tmp_path / "x.log", 100)
+    assert lines[-2:] == ["new 0", "new 1"] and lines[-3] == "old 99"
+    assert all(line.startswith(("old ", "new ")) for line in lines)
+
+
 async def test_collect_merges_and_limits(tmp_path):
     (tmp_path / "companion.log").write_text(
         "".join(f"2026-12-07 08:00:{i:02d}.000 INFO  x: pi {i}\n" for i in range(30))

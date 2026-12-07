@@ -124,6 +124,11 @@ constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
 constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
 constexpr float HEAD_GESTURE_PITCH_MAX_DEG = 90.0f;  // gestures (tantrum): never below the everyday limit
 constexpr float ANGRY_TANTRUM_INTENSITY    = 0.85f;  // "angry" at or above this also plays the tantrum
+// Emotions that move the head too (M7, 2026-12-07): from this strength up, "surprised" recoils (also a
+// poke that wakes it) and "curious" tilts the head. 0 or more than 1: never.
+constexpr float SURPRISED_RECOIL_INTENSITY = 0.4f;
+constexpr float CURIOUS_TILT_INTENSITY     = 0.4f;
+constexpr float SPEECH_LOOK_AWAY_INTENSITY = 0.5f;  // the look aside as it starts to speak (16 deg at 1)
 // Lip-sync (`mouth` from the Pi while the body speaks)
 constexpr uint32_t MOUTH_HOLD_MS  = 200;    // no level for this long: the mouth closes
 constexpr float MOUTH_OPEN_S      = 0.035f; // time constant opening

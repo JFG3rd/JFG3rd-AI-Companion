@@ -4,6 +4,9 @@ Measure first, optimize later. Pipeline stages ``mark()`` named events per
 conversational turn; ``interval()`` turns two marks into a duration. Every
 record is appended to a JSONL file so latency can be analysed offline, and a
 small in-memory window feeds live summaries (p50/p95).
+
+The file is rotated by size (as companion.log is): past `max_bytes` it becomes latency.jsonl.1, the older
+ones move up to .2 .. .`backups`, and the oldest is dropped. About 6 MB a day with the link pings running.
 """
 
 from __future__ import annotations
@@ -48,8 +51,13 @@ class LatencyTracker:
         path: Path | None = None,
         enabled: bool = True,
         clock: Callable[[], float] = time.monotonic,
+        max_bytes: int = 5_000_000,
+        backups: int = 6,
     ) -> None:
         self.enabled = enabled
+        self._path = path
+        self._max_bytes = max_bytes
+        self._backups = backups
         self._clock = clock
         self._marks: dict[tuple[str | None, str], float] = {}
         self._samples: dict[str, deque[float]] = defaultdict(lambda: deque(maxlen=_WINDOW))
@@ -109,6 +117,23 @@ class LatencyTracker:
             return
         record = {"ts": datetime.now(UTC).isoformat(timespec="milliseconds"), **record}
         try:
+            if self._max_bytes > 0 and self._file.tell() >= self._max_bytes:
+                self._rotate()
             self._file.write(json.dumps(record, separators=(",", ":")) + "\n")
         except OSError as exc:  # never let instrumentation break the assistant
             log.warning("latency log write failed: %s", exc)
+
+    def _rotate(self) -> None:
+        assert self._file is not None and self._path is not None
+        self._file.close()
+        path = self._path
+        path.with_name(f"{path.name}.{self._backups}").unlink(missing_ok=True)
+        for i in range(self._backups - 1, 0, -1):
+            older = path.with_name(f"{path.name}.{i}")
+            if older.exists():
+                older.rename(path.with_name(f"{path.name}.{i + 1}"))
+        if self._backups > 0:
+            path.rename(path.with_name(f"{path.name}.1"))
+        else:
+            path.unlink(missing_ok=True)
+        self._file = path.open("a", buffering=1, encoding="utf-8")

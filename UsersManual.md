@@ -405,9 +405,14 @@ The cards:
 - **Emotion:** nine buttons and an intensity slider (sent to the head and the body). *angry* at 0.85 or
   more also plays the tantrum.
 - **Gesture:** *Tantrum* (asks first: the head shakes, then looks all the way up at the ceiling; hold the
-  StackChan) and *Small tantrum*: the body's arms jerk up and its heart flashes red. *Thinking* (needs *Head
-  control enabled*): the head turns about 15° toward its eyes, up and to its left, then back. The
-  *thinking* emotion does this too.
+  StackChan) and *Small tantrum* (about half as far: 10° shakes, 25° up instead of 18° and 45°): the body's
+  arms jerk up and its heart flashes red. The gesture buttons work at any time (*Head control enabled* locks
+  only the sliders, *Auto* and *Self-test*). *Thinking*: the head turns about 15° toward its eyes, up and to its left, then back. The
+  *thinking* emotion does this too. *Nod*, *Shake*, and (2026-12-07) *Tilt* (a slow small turn to one
+  side and up, "hm?"; the *curious* emotion does it too), *Recoil* (a quick pull back, startled; the
+  *surprised* emotion and a poke that wakes it do it too), *Lean in* (a slow dip toward you, held) and
+  *Look away* (it looks aside a moment, then back at you). While it speaks it sometimes looks aside as it
+  starts an answer, as people do, then back at you.
 - **Head:** tick *Head control enabled* first (the servos move: hold the StackChan). Then yaw, pitch and speed
   sliders, *Neutral*, *Auto (release)*, *Self-test* and a gaze pad (click or drag to look there).
   **Homing at start** (since 2026-12-07): after every start the head runs the self-test by itself: it glides from
@@ -738,7 +743,8 @@ off.
 **Feelings on the face** (on by default; *Feelings on the face* on the *Claude* card, or `claude emotions
 on|off`): Claude marks how it feels before a sentence (happy, sad, surprised, curious, thinking, sleepy,
 excited, angry, neutral, also mild or strong), and when it agrees or says no. As that sentence starts to play,
-the face and the body show the feeling and the head **nods** or **shakes** (an answer that starts with "yes",
+the face and the body show the feeling and the head **nods** or **shakes**, or **leans in** when you
+tell it something personal (an answer that starts with "yes",
 "that's right", "genau" … always nods, one that starts with "no" or "nein" shakes); a moment after the answer the face
 is calm again. You never hear or read the marks (not in the captions, the workspace or the archive). A change
 starts a new conversation. *Nod* and *Shake* are also buttons on the *Head* card (`gesture nod`, `gesture

@@ -13,7 +13,9 @@ emotion NAME [I]    show an emotion on every device, intensity 0..1
                     angry >= 0.85 also plays the tantrum)
 gesture NAME [I]    an expressive movement on every device (tantrum: the head shakes
                     and looks up at the ceiling, the body huffs; thinking: the head
-                    turns toward its eyes, also played by `emotion thinking`)
+                    turns toward its eyes, also played by `emotion thinking`;
+                    nod shake; tilt (also `emotion curious`), recoil (also
+                    `emotion surprised`), lean_in, look_away: the head only)
 face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
                     (also: face background|eyes|pupils|features|hair-color #RRGGBB)
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
@@ -142,6 +144,7 @@ from companion.services.latency import LatencyTracker
 from companion.stackchan import device_web, head_wifi
 from companion.stackchan.protocol import (
     BODY_CHOICES,
+    BODY_GESTURES,
     BODY_SHIFT_MAX_MM,
     EMOTIONS,
     FACE_CHOICES,
@@ -156,6 +159,7 @@ from companion.stackchan.protocol import (
     emotion_fields,
     face_style_fields,
     gesture_fields,
+    gesture_roles,
     head_fields,
     look_fields,
     status_bar_fields,
@@ -879,7 +883,9 @@ class CommandRunner:
             case "gesture":
                 name, *rest = cmd.args
                 fields = gesture_fields(str(name), float(rest[0]) if rest else 1.0)
-                delivered = await server.broadcast(MsgType.GESTURE, **fields)
+                delivered = await server.broadcast(
+                    MsgType.GESTURE, roles=gesture_roles(fields["name"]), **fields
+                )
                 if not delivered:
                     return "no devices connected"
                 return f"gesture {fields['name']} {fields['intensity']} sent to: {', '.join(delivered)}"
@@ -1266,7 +1272,8 @@ class CommandRunner:
                     self._moody = tag.name != "neutral"
                 else:
                     fields = gesture_fields(tag.name, tag.intensity)
-                    await self._server.broadcast(MsgType.GESTURE, roles=(Role.BODY,), **fields)
+                    if tag.name in BODY_GESTURES:
+                        await self._server.broadcast(MsgType.GESTURE, roles=(Role.BODY,), **fields)
                     # The head says whether it played it (it refuses while another gesture plays).
                     asyncio.get_running_loop().create_task(self._head_gesture(fields))
                 log.info("express: %s %s %.1f", tag.kind, tag.name, tag.intensity)

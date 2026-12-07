@@ -305,7 +305,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - Overlap STT → Claude → phrase chunking → TTS → playback → face, guided by JSONL latency traces
 - Phrase-level emotion timing (no reactions arriving after their phrase), thinking and uncertainty cues
 - [x] First gestures, pulled forward: `tantrum` (head shake, look at the ceiling, body huff) and `thinking` (head turns toward the eyes)
-- [ ] GestureEngine: nods, shakes, tilts, recoil, lean-in, look-away/return as offsets on the attention base pose
+- [x] GestureEngine: nods, shakes, tilts, recoil, lean-in, look-away/return as offsets on the attention base pose (2026-12-07: tilt with `curious`, recoil with `surprised`, lean_in as a Claude tag, look_away at the start of speech; the user's feel test on the unit open)
 
 ## Milestone 8: Personality, Memory and Contextual Behavior
 

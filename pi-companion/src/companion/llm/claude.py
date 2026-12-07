@@ -204,7 +204,8 @@ EMOTION_TAGS = (
     "[surprised], [curious], [thinking], [sleepy], [excited], [angry] or [neutral], with a strength from 0.1 "
     "to 1 if it is mild or strong ([happy 0.4], [excited 0.9]). Add another tag before a later sentence only "
     "when the feeling changes. Whenever you answer yes, agree or confirm, put [nod] right before that "
-    'sentence; whenever you answer no or disagree, put [shake]. Example: "[happy][nod] Yes, Boston is the '
+    "sentence; whenever you answer no or disagree, put [shake]; when someone shares something personal or "
+    'you show sympathy or warm interest, put [lean_in]. Example: "[happy][nod] Yes, Boston is the '
     'capital of Massachusetts." The tags are not spoken or shown: they move your face, body and head. Use '
     "[angry] only playfully."
 )

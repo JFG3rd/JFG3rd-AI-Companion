@@ -90,7 +90,20 @@ GESTURES = (
     "thinking",  # head: turns ~15 degrees toward the thinking eyes (up, robot's left), then back
     "nod",  # head: two small dips ("yes")
     "shake",  # head: a calm turn to each side ("no")
+    # M7 (2026-12-07), the head only (the body has not got these names until its next update):
+    "tilt",  # head: a slow small turn to one side and up, held ("hm?"; played by `curious` too)
+    "recoil",  # head: a quick pull back and up (startled; played by `surprised` too)
+    "lean_in",  # head: a slow dip toward the person, held (interest, sympathy)
+    "look_away",  # head: looks aside a moment, then back (a thought forming; at the start of speech)
 )
+BODY_GESTURES = ("tantrum", "thinking", "nod", "shake")  # the names the body knows (it plays the tantrum)
+
+
+def gesture_roles(name: str) -> tuple[Role, ...] | None:
+    """Who gets a gesture: everyone, or the head only for a name the body does not know."""
+    return None if name in BODY_GESTURES else (Role.HEAD,)
+
+
 CARD_KINDS = ("text", "prompt")  # reserved: weather, image, diagram
 CARD_MAX_ACTIONS = 3
 CARD_ACTION_LABEL_MAX_BYTES = 24

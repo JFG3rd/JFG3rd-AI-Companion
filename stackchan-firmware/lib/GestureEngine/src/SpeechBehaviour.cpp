@@ -13,6 +13,7 @@ uint32_t SpeechBehaviour::next()
 
 void SpeechBehaviour::start(uint32_t now_ms)
 {
+    if (!speaking(now_ms)) _first = true;  // a new turn (a repeated start keeps the first phrase's state)
     _speaking = true;
     _last_ms  = now_ms;
 }
@@ -22,6 +23,16 @@ SpeechBehaviour::Action SpeechBehaviour::phrase(uint32_t now_ms)
     Action a;
     if (!_speaking) start(now_ms);
     _last_ms = now_ms;
+    if (_first) {
+        _first = false;
+        if (next() % 100 < kLookAwayPercent) {
+            a.look_away = true;
+            _beat_ms    = now_ms;  // counts as a beat for the gap
+            _beat_yet   = true;
+            a.blink     = next() % 100 < kBlinkPercent;
+            return a;
+        }
+    }
     const bool gap_ok = !_beat_yet || now_ms - _beat_ms >= kMinBeatGapMs;
     if (gap_ok && next() % 100 < kBeatPercent) {
         a.beat    = true;

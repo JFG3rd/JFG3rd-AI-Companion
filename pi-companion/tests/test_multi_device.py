@@ -316,6 +316,17 @@ async def test_gesture_broadcast_reaches_the_body(server, fake, fake_body):
     await until(lambda: fake_body.fake.gestures == ["tantrum"])
 
 
+async def test_head_only_gestures_skip_the_body(server, fake, fake_body):
+    # M7 (2026-12-07): a body built before these names would ack them invalid_fields.
+    runner = CommandRunner(server)
+    for name in ("tilt", "recoil", "lean_in", "look_away"):
+        assert parse_command(f"gesture {name}").args == (name,)
+        text = await runner.run(parse_command(f"gesture {name} 0.6"))
+        assert text == f"gesture {name} 0.6 sent to: head"
+    await runner.run(parse_command("gesture nod"))
+    await until(lambda: fake_body.fake.gestures == ["nod"])
+
+
 async def test_gesture_with_nobody_connected(server):
     assert await CommandRunner(server).run(parse_command("gesture tantrum")) == "no devices connected"
 

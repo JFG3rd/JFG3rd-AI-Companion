@@ -138,7 +138,7 @@
     {
       "label": "Pi: Tail Latency Log (SSH)",
       "type": "shell",
-      "command": "ssh ${input:piHost} 'tail -n 50 -f JFG3rd-AI-Companion/pi-companion/logs/latency.jsonl'",
+      "command": "ssh ${input:piHost} 'tail -n 50 -F JFG3rd-AI-Companion/pi-companion/logs/latency.jsonl'",
       "isBackground": true,
       "problemMatcher": []
     }

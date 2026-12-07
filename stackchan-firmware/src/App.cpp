@@ -56,7 +56,7 @@ const char* const kCaps[]        = {"radar_ld2450", "head_scs0009", "face_basic"
 
 static_assert(static_cast<int>(face::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(proto::Gesture::Tantrum), "gesture order");
-static_assert(static_cast<int>(gestures::Gesture::Shake) == static_cast<int>(proto::Gesture::Shake), "gesture order");
+static_assert(static_cast<int>(gestures::Gesture::LookAway) == static_cast<int>(proto::Gesture::LookAway), "gesture order");
 static_assert(static_cast<int>(FaceShape::Helmet) == static_cast<int>(proto::FaceShape::Helmet), "face shapes");
 static_assert(static_cast<int>(HairStyle::Spiky) == static_cast<int>(proto::HairStyle::Spiky), "hair styles");
 static_assert(static_cast<int>(NoseShape::Round) == static_cast<int>(proto::NoseShape::Round), "nose shapes");
@@ -692,7 +692,11 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             if (in.emotion == proto::Emotion::Angry && in.intensity >= config::ANGRY_TANTRUM_INTENSITY) {
                 playGesture(gestures::Gesture::Tantrum, in.intensity, now);
             } else if (in.emotion == proto::Emotion::Thinking) {
-                playGesture(gestures::Gesture::Thinking, in.intensity, now);  // the head follows the eyes
+                playGesture(gestures::Gesture::Thinking, in.intensity, now, true);  // the head follows the eyes
+            } else if (in.emotion == proto::Emotion::Surprised && in.intensity >= config::SURPRISED_RECOIL_INTENSITY) {
+                playGesture(gestures::Gesture::Recoil, in.intensity, now);  // startled: pulls back
+            } else if (in.emotion == proto::Emotion::Curious && in.intensity >= config::CURIOUS_TILT_INTENSITY) {
+                playGesture(gestures::Gesture::Tilt, in.intensity, now);  // "hm?"
             }
             sendAck(in, true, nullptr, now);
             break;
@@ -1480,18 +1484,20 @@ void App::saveRadarCal()
     }
 }
 
-bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now)
+bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now, bool soft)
 {
-    // The thinking turn (while the Pi thinks, ~4.5 s) only ponders: a nod or a shake that comes with
-    // the first sentence of the answer takes over from it (2026-12-04: the nods were refused).
-    const bool replace = _motion.gestureActive() && _gesture_kind == gestures::Gesture::Thinking &&
-                         g != gestures::Gesture::Thinking;
+    // A soft gesture only fills time: the thinking turn (while the Pi thinks, ~4.5 s), a speech beat or
+    // the look aside as it starts to speak. A nod, a shake or an emotion's gesture that comes meanwhile
+    // takes over from it (2026-12-04: the nods were refused); a soft one never cuts a real one short.
+    const bool replace = _motion.gestureActive() && _gesture_soft;
     if (_motion.gestureActive() && !replace) {
         ESP_LOGW(TAG, "gesture %d refused: gesture %d still playing", static_cast<int>(g),
                  static_cast<int>(_gesture_kind));
         return false;
     }
-    const size_t n = gestures::headFrames(g, intensity, _gesture_frames, gestures::kMaxFrames);
+    const bool sided = g == gestures::Gesture::Tilt || g == gestures::Gesture::LookAway;
+    if (sided) _gesture_side = -_gesture_side;
+    const size_t n = gestures::headFrames(g, intensity, _gesture_frames, gestures::kMaxFrames, _gesture_side);
     const bool ok  = n > 0 && (replace ? _motion.replaceGesture(_gesture_frames, n, now)
                                        : _motion.startGesture(_gesture_frames, n, now));
     if (!ok) {
@@ -1499,6 +1505,7 @@ bool App::playGesture(gestures::Gesture g, float intensity, uint32_t now)
         return false;
     }
     _gesture_kind = g;
+    _gesture_soft = soft;
     return true;
 }
 
@@ -1517,10 +1524,17 @@ void App::onSpeech(proto::SpeechState s, uint32_t now)
         case proto::SpeechState::Phrase: {
             const auto a = _speech_beh.phrase(now);
             if (a.blink) _blink.trigger(now);
-            if (a.beat && !sleepy() && !_motion.gestureActive() && !_motion.selfTestActive() && _motion.torqueEnabled() &&
-                _motion.hasCommanded()) {
+            const bool free = !sleepy() && !_motion.gestureActive() && !_motion.selfTestActive() &&
+                              _motion.torqueEnabled() && _motion.hasCommanded();
+            if (a.look_away && free) {
+                // As it starts to speak: a look aside while the thought forms, then back to the person.
+                playGesture(gestures::Gesture::LookAway, config::SPEECH_LOOK_AWAY_INTENSITY, now, true);
+            } else if (a.beat && free) {
                 const size_t n = _speech_beh.beatFrames(_beat_frames, 4);
-                if (n > 0 && _motion.startGesture(_beat_frames, n, now)) _gesture_kind = gestures::Gesture::Nod;
+                if (n > 0 && _motion.startGesture(_beat_frames, n, now)) {
+                    _gesture_kind = gestures::Gesture::Nod;
+                    _gesture_soft = true;
+                }
             }
             break;
         }
@@ -1761,7 +1775,7 @@ void App::renderFace(uint32_t now, bool force)
     if (rest) {
         _mixer.setGaze(0.0f, 0.0f);
     } else if (_motion.gestureActive()) {
-        _mixer.setGaze(0.0f, frame ? frame->eyes_y : 0.0f);
+        _mixer.setGaze(frame ? frame->eyes_x : 0.0f, frame ? frame->eyes_y : 0.0f);
     } else {
         _mixer.setGaze(steered ? _eye_x + _idle_gaze.x() : _idle_gaze.x(),
                        steered ? _eye_y + _idle_gaze.y() : _idle_gaze.y());

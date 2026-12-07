@@ -26,6 +26,7 @@ struct Keyframe {
     float speed      = 0.8f;
     uint32_t hold_ms = 200;
     float eyes_y     = 0.0f;
+    float eyes_x     = 0.0f;  // -1..1, the same sign as yaw (e.g. the eyes lead a look aside)
 };
 
 // Which subsystem owns the *base* head pose. Exactly one at a time.

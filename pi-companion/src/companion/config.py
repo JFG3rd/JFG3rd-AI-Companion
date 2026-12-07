@@ -50,6 +50,8 @@ class LoggingConfig:
 class LatencyConfig:
     enabled: bool = True
     file: str = "logs/latency.jsonl"
+    max_mb: float = 5.0  # rotate past this size (0: never)
+    backups: int = 6  # rotated files kept (latency.jsonl.1 ..)
 
 
 @dataclass

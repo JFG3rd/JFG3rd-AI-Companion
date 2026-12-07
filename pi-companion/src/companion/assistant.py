@@ -71,7 +71,12 @@ async def _purge_daily(archive: Archive) -> None:
 
 
 async def run(cfg: AppConfig, use_cli: bool = True) -> None:
-    latency = LatencyTracker(cfg.resolve(cfg.latency.file), enabled=cfg.latency.enabled)
+    latency = LatencyTracker(
+        cfg.resolve(cfg.latency.file),
+        enabled=cfg.latency.enabled,
+        max_bytes=int(cfg.latency.max_mb * 1_000_000),
+        backups=cfg.latency.backups,
+    )
     states = {
         Role.HEAD: StackChanState(radar=TargetState(stale_after_s=cfg.stackchan.presence_stale_s)),
         Role.BODY: BodyState(),

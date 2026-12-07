@@ -23,6 +23,9 @@ def test_split_tags() -> None:
     for kept in ("See [1] and [sic].", "[happy 2] hm", "[dancing] la"):
         assert split_tags(kept) == (kept, [])
     assert strip_tags("[sad 0.4] Oh no.") == "Oh no."
+    # M7: Claude may lean in; the other new head gestures come with emotions and speech, not tags.
+    assert split_tags("[lean_in] I am sorry.") == ("I am sorry.", [Tag("gesture", "lean_in", 1.0)])
+    assert split_tags("[tilt] hm")[1] == []
 
 
 def test_filter_takes_tags_out_of_a_stream() -> None:

@@ -131,6 +131,22 @@ def test_latency_disabled_writes_nothing(tmp_path):
     assert not (tmp_path / "lat.jsonl").exists()
 
 
+def test_latency_file_rotates_by_size(tmp_path):
+    path = tmp_path / "lat.jsonl"
+    tracker = LatencyTracker(path, max_bytes=300, backups=2)
+    for i in range(40):
+        tracker.record("rtt", i)
+    tracker.close()
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == ["lat.jsonl", "lat.jsonl.1", "lat.jsonl.2"]
+    assert all(p.stat().st_size < 400 for p in tmp_path.iterdir())
+    # The newest record is in the live file, the ones before it in .1, then .2.
+    last = json.loads(path.read_text().splitlines()[-1])
+    first_live = json.loads(path.read_text().splitlines()[0])
+    last_old = json.loads((tmp_path / "lat.jsonl.1").read_text().splitlines()[-1])
+    assert last["dur_ms"] == 39 and last_old["dur_ms"] == first_live["dur_ms"] - 1
+
+
 # ---------------------------------------------------------------- target state
 
 

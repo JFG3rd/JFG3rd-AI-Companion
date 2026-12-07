@@ -153,6 +153,12 @@ void test_parse_gesture()
     TEST_ASSERT_TRUE(g == Gesture::Nod);
     TEST_ASSERT_TRUE(gestureFromString("shake", g));
     TEST_ASSERT_EQUAL_STRING("shake", toString(g));
+    for (const char* name : {"tilt", "recoil", "lean_in", "look_away"}) {
+        TEST_ASSERT_TRUE(gestureFromString(name, g));
+        TEST_ASSERT_EQUAL_STRING(name, toString(g));
+    }
+    TEST_ASSERT_TRUE(g == Gesture::LookAway);
+    TEST_ASSERT_FALSE(gestureFromString("wave", g));
     TEST_ASSERT_FALSE(gestureFromString(nullptr, g));
 }
 

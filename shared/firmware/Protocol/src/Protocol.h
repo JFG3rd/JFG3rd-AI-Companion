@@ -68,7 +68,7 @@ enum class SpeechState : uint8_t { Start, Phrase, Stop };
 
 // Appended values only: the order is shared with the face and body enums.
 enum class Emotion : uint8_t { Neutral, Happy, Sad, Surprised, Curious, Thinking, Sleepy, Excited, Angry };
-enum class Gesture : uint8_t { Tantrum, Thinking, Nod, Shake };
+enum class Gesture : uint8_t { Tantrum, Thinking, Nod, Shake, Tilt, Recoil, LeanIn, LookAway };
 
 enum class ParseResult : uint8_t {
     Ok,

@@ -62,7 +62,8 @@ private:
     void updateLeds(uint32_t now);
     void applyTopTouch(int sensitivity, bool save);
     void onSpeech(proto::SpeechState s, uint32_t now);
-    bool playGesture(gestures::Gesture g, float intensity, uint32_t now);
+    // soft: the thinking turn, a speech beat or look aside; any other gesture takes over from it.
+    bool playGesture(gestures::Gesture g, float intensity, uint32_t now, bool soft = false);
     void loadFaceStyle();
     void saveFaceStyle(const FaceStyle& st);
     void updateAttention(uint32_t now);
@@ -123,6 +124,8 @@ private:
     attention::State _idle_seen = attention::State::NoTarget;  // attention state at the last idle update
     Keyframe _gesture_frames[gestures::kMaxFrames];
     gestures::Gesture _gesture_kind = gestures::Gesture::Thinking;  // the one playing (or last played)
+    bool _gesture_soft              = false;  // it may be cut short by another (playGesture)
+    int _gesture_side               = 1;      // tilt and look_away alternate sides
 
     RateLimiter _rate_radar_read;
     RateLimiter _rate_radar_process;

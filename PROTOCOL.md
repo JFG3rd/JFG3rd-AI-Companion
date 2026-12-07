@@ -287,6 +287,15 @@ is present: `ok:false, error:"busy"` when the head cannot play it now (self-test
 - `name`: `nod`: three calm dips of the head ("yes", ~2 s; 12° at full intensity). `shake`: a calm turn
   to each side, twice, fading ("no", ~2 s; 14°). Within the everyday limits; the body accepts both and plays
   nothing (2026-12-04, for the emotion tags in Claude's answers).
+- `name` (2026-12-07, M7; the head only: the Pi sends these to the head alone, as a body built before them
+  acks them `invalid_fields`): `tilt`: a slow small turn to one side and up, held ("hm?"; the head has no roll
+  axis; 12° / 7° at full intensity; sides alternate); `emotion curious` from 0.4 plays it too. `recoil`: a quick
+  pull back and up (14°), held a moment, a calm return; `emotion surprised` from 0.4 plays it too (also a
+  poke that wakes it). `lean_in`: a slow dip toward the person (10°), held ~2.4 s, slowly back. `look_away`:
+  the eyes, then the head look aside and a little up (16°), then back to the person; the head also plays it
+  (at 0.5) at the first phrase of about every second answer (`speech`). All within the everyday limits.
+- A gesture that only fills time (the thinking turn, a speech beat, the look aside at the start of speech)
+  gives way to any other gesture; otherwise a gesture arriving mid-gesture is refused (`busy`).
 - `intensity`: 0…1 (default 1.0 from the Pi): the size of the movements.
 - A head command arriving mid-gesture cancels it; the head returns to the start pose first.
 
@@ -748,7 +757,7 @@ Drafts only. Their fields may change before they're implemented, and they'll get
 | Type | Direction | Milestone | Purpose (draft) |
 |---|---|---|---|
 | `emotion` extensions | Pi → all | 3 / 6 | More continuous parameters (`attention`, `confidence`, `curiosity`, `amusement`, …) for the ExpressionMixer |
-| `gesture` names | Pi → head, body | 7 | More than `tantrum`, `thinking`, `nod`, `shake`: tilts, arm gestures on the body (small ones as offsets over the base pose) |
+| `gesture` names | Pi → head, body | 7 | Arm gestures on the body (small ones as offsets over the base pose); `tilt`, `recoil`, `lean_in`, `look_away` came 2026-12-07 |
 | `display_show` cards | Pi → body | 6 / 11 | `weather` (now an `image` card the Pi draws), `diagram` |
 | `mouth` visemes | Pi → SC | 5 | Mouth shapes per sound (level 2), on top of today's `mouth` level |
 | raw radar mode | SC → Pi | later | Optional per-frame radar dump for diagnostics |

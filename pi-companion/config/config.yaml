@@ -27,6 +27,8 @@ logging:
 latency:
   enabled: true
   file: logs/latency.jsonl
+  max_mb: 5         # rotated past this size into latency.jsonl.1 ..
+  backups: 6        # about a week at ~6 MB a day
 
 # Control panel for trying and debugging the robot from a browser:
 # https://<pi>:8443/ (emotions, head, body, radar, live state). LAN only.
