@@ -396,8 +396,12 @@ the panel opens on the page you used last:
     are lost at a restart (what the head kept from a crash comes with the Pi's log: *the head restarted: …*).
 - **Console:** any terminal command, with a log of results.
 
-Below the pages, the menu has the robot's quick controls: the volume, *Mute*, *Privacy*, the camera buttons
-and (since 2026-12-07) **Follow people**: it shows whether the head turns to the nearest person by itself
+Below the pages, the menu has the robot's quick controls: the volume, *Mute*, *Privacy*, the camera buttons,
+**Head still** (since 2026-12-07: red *✋ Head still: on* while the head holds still; nothing moves it then:
+no following, eye contact, gestures, speaking nods, manual moves, self-test or homing; the eyes still move;
+saved on the head, and after a restart it stays where it rests, unpowered, until released; also in the body's
+menu, `still on|off`, and by voice: "hold still", "stop moving", "don't move" / "you can move again")
+and **Follow people**: it shows whether the head turns to the nearest person by itself
 (*👀 Following: on*) or holds still (*Following: off*); one click switches it (`track on|off`). The same
 switch is in the body's menu and on the *Head* card; by voice: "stop tracking me", "track me".
 
@@ -596,7 +600,11 @@ systemctl --user restart companion
 Then:
 - Control panel, *Voice* card: type a sentence, pick English or Deutsch, **Say it**; **Stop**; the
   speaker volume slider (the body remembers it).
-- Console: `say Hello, I am your companion`, `say de Guten Morgen`, `voice stop`, `volume 60`.
+- **Speaker maximum** (since 2026-12-07; *Voice* card, or `volume max 60`): what a volume of 100 % plays at.
+  The body's codec distorts above about 60 of its own scale, so 60 is the default: set your volume up to 100 %
+  without distortion. Below 100 % the volume spans the 40 dB under the maximum, like a volume knob (50 % is
+  20 dB quieter than 100 %); 0 % is silent. Saved on the body.
+- Console: `say Hello, I am your companion`, `say de Guten Morgen`, `voice stop`, `volume 60`, `volume max 60`.
 
 **The Pi needs a proper power supply** (the official 27 W, 5 V / 5 A). Speaking keeps all four cores busy;
 with a weaker supply the Pi reports under-voltage (`vcgencmd get_throttled` not `0x0`) and can switch off,
@@ -1141,7 +1149,7 @@ takes the whole screen and closes with **Close**, or by itself after a minute un
 - **Radar plot**: the people the radar sees right now, from above, in the sensor's own view (rings every
   metre, up to 6 m).
 - **Controls**: speaker **Volume** and **Brightness** sliders, **Speaker mute** and **Privacy (mic off)**
-  switches, **Small talk**, **Follow people** (since 2026-12-07, beside *Status*: the head turns to the nearest
+  switches, **Small talk**, **Follow people**, **Head still** (beside the camera buttons; red while on) (since 2026-12-07, beside *Status*: the head turns to the nearest
   person; green when on, grey while no head is connected), and **Calibrate radar at 70 cm / 1 m** (needs the Pi). The volume is shared with the Pi: the
   last change wins, from the menu or from the Pi, and the control panel shows the body's current volume
   and mute. Mute is the body's own switch: speech still arrives and is dropped. Changes are saved on the

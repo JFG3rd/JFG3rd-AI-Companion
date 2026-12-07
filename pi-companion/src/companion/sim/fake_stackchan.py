@@ -65,6 +65,7 @@ class FakeStackChan(FakeDevice):
         self.radar_cal: RadarCal | None = None
         self.person: tuple[int, int] | None = (0, 1500)
         self.track_enabled = False
+        self.still = False  # hold still (2026-12-07)
         self.last_face: dict[str, int] = {}  # the face's width/height as last set (face_style)
         self.face_rise_mm = 350
 
@@ -187,6 +188,13 @@ class FakeStackChan(FakeDevice):
                     if isinstance(msg.get(key), int):
                         self.last_face[key] = msg[key]
                 await self._ack(msg, True)
+            case MsgType.STILL:
+                if not isinstance(msg.get("on"), bool):
+                    await self._ack(msg, False, "invalid_fields")
+                    return
+                self.still = msg["on"]
+                await self._ack(msg, True)
+                await self._send_state()
             case MsgType.TRACK:
                 if isinstance(msg.get("enabled"), bool):
                     self.track_enabled = msg["enabled"]
@@ -272,6 +280,7 @@ class FakeStackChan(FakeDevice):
             free_heap=180000,
             radar_cal={"calibrated": self.radar_cal is not None, **(self.radar_cal or RadarCal()).fields()},
             attention=self._attention(),
+            still=self.still,
         )
 
     async def _send_diag(self, request_id: str | None, target_count: int | None = None) -> None:

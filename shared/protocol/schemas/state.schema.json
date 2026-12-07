@@ -223,6 +223,10 @@
           "type": "number"
         }
       }
+    },
+    "still": {
+      "type": "boolean",
+      "description": "the head holds still (`still`): no head motion at all (2026-12-07)"
     }
   }
 }

@@ -14,6 +14,7 @@
 #include "AudioFrame.h"
 #include "BargeDetector.h"
 #include "JitterBuffer.h"
+#include "SpeakerVolume.h"
 
 using namespace body;
 
@@ -653,6 +654,29 @@ void test_jitter_buffer_prefill_underrun_end_and_overrun()
     TEST_ASSERT_FALSE(jb.pop(out, 160));
 }
 
+// The speaker maximum (2026-12-07): 100 % is the codec's top, the volume spans 40 dB below it.
+void test_speaker_volume_spans_40_db_below_the_maximum()
+{
+    TEST_ASSERT_EQUAL_UINT8(0, audio::codecVolume(0, 60));                 // silent
+    TEST_ASSERT_EQUAL_UINT8(60, audio::codecVolume(100, 60));              // the top
+    TEST_ASSERT_EQUAL_UINT8(44, audio::codecVolume(50, 60));               // 20 dB below (15.6 %)
+    TEST_ASSERT_EQUAL_UINT8(29, audio::codecVolume(1, 60));                // ~40 dB below
+    TEST_ASSERT_EQUAL_UINT8(80, audio::codecVolume(100, 80));
+    TEST_ASSERT_EQUAL_UINT8(1, audio::codecVolume(1, 20));                 // never below 1 when on
+    TEST_ASSERT_EQUAL_UINT8(20, audio::codecVolume(100, 5));               // the top is at least 20
+    TEST_ASSERT_EQUAL_UINT8(100, audio::codecVolume(200, 100));
+    uint8_t last = 0;
+    for (int v = 1; v <= 100; ++v) {  // louder never gets quieter
+        const uint8_t c = audio::codecVolume(static_cast<uint8_t>(v), 60);
+        TEST_ASSERT_TRUE(c >= last);
+        last = c;
+    }
+    audio::Header h;
+    uint8_t frame[9] = {'A', 'U', 1, static_cast<uint8_t>(audio::Kind::VolumeMax), 0, 0, 1, 0, 60};
+    TEST_ASSERT_TRUE(audio::decodeHeader(frame, sizeof(frame), h));  // a kind the body knows
+    TEST_ASSERT_TRUE(h.kind == audio::Kind::VolumeMax);
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -693,5 +717,6 @@ int main(int, char**)
     RUN_TEST(test_barge_detector_ignores_its_own_voice_and_clicks);
     RUN_TEST(test_barge_detector_fires_on_speech_over_it_once);
     RUN_TEST(test_jitter_buffer_prefill_underrun_end_and_overrun);
+    RUN_TEST(test_speaker_volume_spans_40_db_below_the_maximum);
     return UNITY_END();
 }

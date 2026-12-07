@@ -350,7 +350,9 @@ void App::initNetwork()
     _link.setTarget(_settings.pi_host, _settings.pi_port);
     uint8_t volume = 70;
     settings_mgr_load_blob("vol", &volume, sizeof(volume));  // the speaker volume the Pi set last
-    _audio_ok = _audio.begin(_device_id, volume);
+    uint8_t volume_max = audio::kVolumeMaxDefault;           // the codec's top (2026-12-07)
+    settings_mgr_load_blob("vol_max", &volume_max, sizeof(volume_max));
+    _audio_ok = _audio.begin(_device_id, volume, volume_max);
     if (_audio_ok) {
         _audio.setTarget(_settings.pi_host, _settings.pi_port);
         _audio.setPrivacy(_privacy);
@@ -529,6 +531,8 @@ void App::pollNetwork(uint32_t now_ms)
     _audio.setNetworkUp(_link_state == body::LinkState::WifiUp || _link_state == body::LinkState::PiConnected);
     const uint8_t vol = _audio.takeVolumeChange();
     if (vol != 0xFF) settings_mgr_save_blob("vol", &vol, sizeof(vol));  // from the network task: saved here
+    const uint8_t vol_max = _audio.takeVolumeMaxChange();
+    if (vol_max != 0xFF) settings_mgr_save_blob("vol_max", &vol_max, sizeof(vol_max));
     const uint32_t mute_requests = _audio.muteRequests();  // the panel's mute switch
     if (mute_requests != _mute_requests_seen) {
         _mute_requests_seen = mute_requests;
@@ -810,6 +814,10 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 if (_follow_set_at == 0 || now - _follow_set_at > 3000) {
                     _follow        = u.follow;
                     _follow_set_at = 0;
+                }
+                if (_still_set_at == 0 || now - _still_set_at > 3000) {
+                    _still        = u.still;
+                    _still_set_at = 0;
                 }
             }
             break;
@@ -1096,6 +1104,7 @@ void App::fillMenu(MenuInfo& m, uint32_t now)
         m.status_layout = _status_layout;
         m.small_talk    = _session ? _small_talk : -1;
         m.follow        = _session ? _follow : -1;
+        m.still         = _session ? _still : -1;
         m.camera        = _session && !_privacy && std::strcmp(_camera.sensor(), "none") != 0;
     }
     if (!host[0]) {
@@ -1179,6 +1188,13 @@ void App::applyMenu(const MenuChanges& c, uint32_t now)
         transmit(proto::encodeCardAction(_tx, sizeof(_tx), kMenuCardId, c.follow ? "follow_on" : "follow_off",
                                          ++_seq, now));
         ESP_LOGI(TAG, "follow people %s (menu)", c.follow ? "on" : "off");
+    }
+    if (c.still >= 0 && _session) {
+        _still        = static_cast<int8_t>(c.still);
+        _still_set_at = now ? now : 1;
+        transmit(proto::encodeCardAction(_tx, sizeof(_tx), kMenuCardId, c.still ? "still_on" : "still_off",
+                                         ++_seq, now));
+        ESP_LOGI(TAG, "head still %s (menu)", c.still ? "on" : "off");
     }
     if (c.camera != 0 && _session) {
         const char* action = c.camera == 1 ? "camera_what" : "camera_scan";
@@ -1639,6 +1655,7 @@ void App::sendBodyState(uint32_t now)
     r.scale_pct        = _look.scale_pct;
     if (_audio_ok) {
         r.volume = static_cast<int8_t>(_audio.status().volume);  // the last change wins, the Pi's or the menu's
+        r.volume_max = static_cast<int8_t>(_audio.volumeMax());
         r.muted  = _muted;
     }
     r.status_bar = static_cast<int8_t>(_status_layout);
@@ -1800,6 +1817,7 @@ size_t App::webStatus(char* buf, size_t cap)
     audio["playing"]   = as.playing;
     audio["capturing"] = as.capturing;
     audio["volume"]    = as.volume;
+    audio["volume_max"] = app._audio.volumeMax();
     audio["muted"]     = as.muted;
     audio["frames_in"] = as.frames_in;
     audio["underruns"] = as.underruns;

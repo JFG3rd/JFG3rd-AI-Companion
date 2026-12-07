@@ -18,6 +18,7 @@
 #include <mutex>
 
 #include "AudioFrame.h"
+#include "SpeakerVolume.h"
 #include "BargeDetector.h"
 #include "JitterBuffer.h"
 #include "DeviceTrust.h"
@@ -46,7 +47,7 @@ struct AudioLinkStatus {
 class AudioLink {
 public:
     // `device_id` is sent in the hello; the volume is the saved one.
-    bool begin(const char* device_id, uint8_t volume);
+    bool begin(const char* device_id, uint8_t volume, uint8_t volume_max = audio::kVolumeMaxDefault);
     // Where the Pi is (same host and port as the control link). A change reconnects.
     void setTarget(const char* host, uint16_t port);
     // M1.4: TLS to port + 1 with these (the Pi refuses /audio over its plain port from elsewhere).
@@ -67,6 +68,13 @@ public:
     bool muteRequested() const { return _mute_wanted.load() != 0; }
     // A volume set on the body itself (its menu), 0..100; the app saves it.
     void setVolume(uint8_t volume);
+    // The codec's volume at 100 % (SpeakerVolume.h); a change the Pi asked for, to save (0xFF = none).
+    uint8_t volumeMax() const { return _volume_max.load(); }
+    uint8_t takeVolumeMaxChange()
+    {
+        const uint32_t v = _volume_max_changed.exchange(kNoChange);
+        return v <= 100 ? static_cast<uint8_t>(v) : 0xFF;
+    }
     // Speaker mute, the body's own switch: speech still arrives and is dropped, the amplifier stays off.
     void setMuted(bool on) { _muted.store(on); }
     // While paused (a firmware upload) the link is closed, so the Wi-Fi link carries only the upload.
@@ -136,6 +144,9 @@ private:
     // wiped the mute request beside it every 100 ms, 2026-12-04). Word atomics use amoswap.w.
     static constexpr uint32_t kNoChange = 0xFFFFFFFFu;
     std::atomic<uint32_t> _volume_changed{kNoChange};
+    std::atomic<uint8_t> _volume_max{audio::kVolumeMaxDefault};
+    std::atomic<uint32_t> _volume_max_changed{kNoChange};  // a whole word, see _volume_changed
+    void applyVolume();  // the codec follows the volume and its top
     std::atomic<uint32_t> _mute_wanted{0};  // a whole word, see _volume_changed
     std::atomic<uint32_t> _mute_requests{0};
     std::atomic<uint32_t> _frames_in{0};

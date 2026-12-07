@@ -145,6 +145,12 @@
       "minimum": 0,
       "maximum": 40,
       "description": "where the body sits in landscape: mm left of the arm-fit place (body_style shift)"
+    },
+    "volume_max": {
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 100,
+      "description": "the speaker maximum: the codec's volume at volume 100 (2026-12-07); the volume spans the 40 dB below it"
     }
   }
 }

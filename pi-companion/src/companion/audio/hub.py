@@ -178,6 +178,12 @@ class AudioHub:
             raise ValueError("volume must be 0..100")
         await self._send(Kind.VOLUME, bytes([volume]))
 
+    async def set_volume_max(self, top: int) -> None:
+        """The speaker maximum: the codec's volume at volume 100; the volume spans 40 dB below it."""
+        if not 20 <= top <= 100:
+            raise ValueError("speaker maximum must be 20..100")
+        await self._send(Kind.VOLUME_MAX, bytes([top]))
+
     async def set_barge_mode(self, on: bool, margin_db: int) -> None:
         """Barge-in on the body: its echo canceller and detector run while it speaks."""
         self.barge_mode = (on, margin_db)

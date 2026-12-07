@@ -42,6 +42,7 @@
       </div>
       <div class="quick-row">
         <button id="qFollow" title="The head turns to the nearest person by itself (saved on the head)" disabled>Follow people</button>
+        <button id="qStill" title="Hold the head still: no head motion at all (saved on the head)" disabled>Head still</button>
       </div>
       <div class="quick-row">
         <button id="qWhat" title="The body camera takes a picture of what you hold up; Claude says what it sees" disabled>📷 What is this?</button>
@@ -386,6 +387,11 @@
       <label for="volume">Speaker volume <output id="volumeOut">70</output> % <small>(saved on the body)</small></label>
       <input type="range" id="volume" min="0" max="100" step="5" value="70">
     </div>
+    <div class="row">
+      <label for="volumeMax">Speaker maximum <output id="volumeMaxOut">–</output> % <small>(what 100 % volume plays at;
+        above ~60 this speaker distorts; saved on the body)</small></label>
+      <input type="range" id="volumeMax" min="20" max="100" step="1" value="60" disabled>
+    </div>
     <p class="hint">Spoken by Piper on the Pi and played on the body's speaker; nothing leaves the room.
       The voice, pitch and speed are set per language (pick the language above).
       Console: <code>say de Guten Morgen</code>, <code>voice list</code>, <code>voice use en ryan</code>,
@@ -426,7 +432,7 @@
     </div>
     <div class="row">
       <label for="pitch">Pitch <output id="pitchOut">0</output>° <small>+ = up</small></label>
-      <input type="range" id="pitch" min="0" max="90" step="1" value="0" disabled>
+      <input type="range" id="pitch" min="0" max="84" step="1" value="0" disabled>
     </div>
     <div class="row">
       <label for="speed">Speed <output id="speedOut">0.3</output></label>
@@ -451,7 +457,7 @@
     </div>
     <p class="live" id="trackLive"></p>
     <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>). Left–right ±60°; the top edge tilts the head
-      fully up (90°), the middle is level, below the middle only the eyes look down.</p>
+      fully up (84°, straight at the ceiling), the middle is level, below the middle only the eyes look down.</p>
     <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
     <p class="live" id="headLive"></p>
   </section>

@@ -204,7 +204,7 @@ DER; the connection stays open until Accept or Reject on the panel), `pairing_re
 ### `look`: gaze / attention target
 A **direction of attention**, normalized. It is **not** a servo angle.
 - `x`: −1 = far left … +1 = far right (robot's frame).
-- `y`: −1 = down … +1 = up. Since 2026-12-06 +1 is the head's full tilt up (90°) and −1 looks 20° down (the
+- `y`: −1 = down … +1 = up. Since 2026-12-06 +1 is the head's full tilt up (84°, straight up; 90° before 2026-12-07) and −1 looks 20° down (the
   eyes; the head stops at level).
 
 The StackChan's `GazeController` decides how the eyes and head realize it:
@@ -365,6 +365,20 @@ Console: `track on|off`, `track faces above|level|below|CM`, `track`.
 
 ```json
 {"v":1,"type":"track","seq":80,"t_ms":120000,"request_id":"pi-40","enabled":true,"face_rise_mm":350}
+```
+
+### `still`
+Hold still (2026-12-07, user: "add a button to inhibit all head motion"). With `on: true` the head stops where
+it is and refuses every movement: following people, eye contact, gestures (also those of emotions and of
+speech), `head` and the self-test are acked `ok: false, error: "holding_still"`; `look` and `auto` still change
+where the eyes look and who owns the head, without moving it. The eyes and the face stay alive. `on: false`
+lets it move again (smoothly on from where it stopped). Acked; saved across restarts: held at a restart, the
+head skips the homing and stays limp where it rests until released. The head reports `state.still`.
+Console: `still on|off`; panel: *Head still* in the menu's quick controls; body: *Head still* in its menu;
+by voice: "hold still" / "you can move again".
+
+```json
+{"v":1,"type":"still","seq":81,"t_ms":121000,"request_id":"pi-41","on":true}
 ```
 
 ### `radar_cal`
@@ -540,6 +554,8 @@ seconds (so a body that just connected catches up). Not acked.
 - `small_talk` (optional, bool): Claude's small talk, for the body's menu switch.
 - `follow` (optional, bool, 2026-12-07): whether the head follows people (`track`), for the body's menu switch;
   absent while no head is connected (the switch is then disabled).
+- `still` (optional, bool, 2026-12-07): whether the head holds still (`still`), for the body's menu button; absent
+  while no head is connected.
 - `muted` (optional, bool, since 2026-12-04): the body's speaker mute; the head shows a crossed-out speaker
   in its top right corner while it is on.
 
@@ -685,7 +701,7 @@ A button on a prompt card was tapped: `card_id` is the prompt's `id`, `action` t
 the Pi answers with its next card. The body's own full-screen menu (≡ Menu, or a long press on the status bar)
 uses it for its calibration buttons, with `card_id: "body-menu"`: `action: "radar_cal_start_100"` starts the
 radar calibration with the line 100 cm away (`radar_cal_start` alone = the Pi's default, 1 m); `small_talk_on` /
-`small_talk_off`; `follow_on` / `follow_off` (2026-12-07: the head follows people or not); and (since 2026-12-04) `camera_what` / `camera_scan`, the body camera's buttons. Everything else
+`small_talk_off`; `follow_on` / `follow_off` (2026-12-07: the head follows people or not); `still_on` / `still_off` (2026-12-07: hold the head still); and (since 2026-12-04) `camera_what` / `camera_scan`, the body camera's buttons. Everything else
 in the menu (volume, mute, privacy, brightness, Close) stays on the body.
 
 **The body camera over HTTP** (not this link). **Every camera route needs the header `X-Camera-Key`** (the key from
@@ -745,6 +761,7 @@ and the 1 KB JSON limit stays: `ws://<pi-host>:8765/audio`. The body connects as
 | 11 `barge_in` | body → Pi | none: someone talks over the robot; the cleaned microphone (`mic_pcm`, the 600 ms before included) follows for up to 8 s or until `capture_stop`. The Pi stops the speech and listens |
 | 12 `barge_mode` | Pi → body | 2 bytes: on (1/0) and the margin in dB (3–30; the threshold is −55 dBFS + margin after the echo canceller). Sent at every connect; the body does not save it |
 | 13 `mute` | Pi → body | 1 byte: the speaker mute on (1) / off (0), as the body's own switch; the body saves it |
+| 14 `volume_max` | Pi → body | 1 byte, 20…100 (2026-12-07): the speaker maximum, the codec's volume at volume 100; the volume spans the 40 dB below it. Saved on the body, reported as `body_state.volume_max` |
 
 Malformed frames (wrong magic, version or length, an unknown kind, odd-sized PCM) are dropped. The Pi sends
 the first 0.3 s at once, then twice real time until it is 1.5 s ahead, then real time (one big burst

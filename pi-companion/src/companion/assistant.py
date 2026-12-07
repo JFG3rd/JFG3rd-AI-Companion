@@ -209,8 +209,13 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         if card_id == "body-menu" and action in ("small_talk_on", "small_talk_off"):
             log.info("%s (body menu)", claude.set_small_talk(action == "small_talk_on"))
             return
-        if card_id == "body-menu" and action in ("follow_on", "follow_off"):
-            line = "track on" if action == "follow_on" else "track off"
+        if card_id == "body-menu" and action in ("follow_on", "follow_off", "still_on", "still_off"):
+            line = {
+                "follow_on": "track on",
+                "follow_off": "track off",
+                "still_on": "still on",
+                "still_off": "still off",
+            }[action]
 
             async def follow() -> None:
                 log.info("%s (body menu): %s", line, await runner.run(parse_command(line)))

@@ -327,6 +327,25 @@ async def test_head_only_gestures_skip_the_body(server, fake, fake_body):
     await until(lambda: fake_body.fake.gestures == ["nod"])
 
 
+async def test_hold_still_reaches_the_head_and_the_body(server, fake, fake_body, tmp_path):
+    # 2026-12-07: "add a button to inhibit all head motion".
+    from companion.audio.listening import ListenService
+    from companion.audio.stt import WhisperStt
+
+    assert parse_command("still on").args == ("on",)
+    svc = ListenService(server, WhisperStt(tmp_path / "stt"), tmp_path / "l.json", tmp_path / "wake")
+    svc.start()
+    try:
+        assert await CommandRunner(server).run(parse_command("still on")) == "ok: the head holds still"
+        assert fake.fake.still is True
+        await until(lambda: (fake_body.fake.listen_state or {}).get("still") is True)
+        await CommandRunner(server).run(parse_command("still off"))
+        await until(lambda: fake_body.fake.listen_state.get("still") is False)
+    finally:
+        await svc._stop_loop()
+        svc._announce_task.cancel()
+
+
 async def test_gesture_with_nobody_connected(server):
     assert await CommandRunner(server).run(parse_command("gesture tantrum")) == "no devices connected"
 
@@ -405,3 +424,13 @@ async def test_body_look_reaches_the_body(server, fake_body):
     assert fake_body.fake.look == {}
     # The face background goes to the body as well.
     assert "body follows the face" in await runner.run(parse_command("face background #203040"))
+
+
+def test_volume_max_parsing():
+    from companion.cli import CommandError
+
+    assert parse_command("volume max 60").args == ("max", 60)
+    assert parse_command("volume 80").args == (80,)
+    for bad in ("volume max 10", "volume max 101", "volume max"):
+        with pytest.raises(CommandError):
+            parse_command(bad)

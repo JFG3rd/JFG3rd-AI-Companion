@@ -25,10 +25,11 @@ constexpr uint32_t kRefTestMaxMs = 30000;  // an echo test the Pi forgets to end
 constexpr uint32_t kAmpOffAfterMs = 300;                        // idle this long: amplifier off
 }  // namespace
 
-bool AudioLink::begin(const char* device_id, uint8_t volume)
+bool AudioLink::begin(const char* device_id, uint8_t volume, uint8_t volume_max)
 {
     std::snprintf(_device_id, sizeof(_device_id), "%s", device_id);
     _volume.store(volume > 100 ? 70 : volume);
+    _volume_max.store(audio::clampVolumeMax(volume_max));
     _lock = xSemaphoreCreateMutex();
     auto* store = static_cast<int16_t*>(heap_caps_malloc(kBufferSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
     if (!_lock || !store) {
@@ -40,7 +41,7 @@ bool AudioLink::begin(const char* device_id, uint8_t volume)
         ESP_LOGE(TAG, "audio codec did not start: the body stays silent");
         return false;
     }
-    audio_io_set_volume(_volume.load());
+    applyVolume();
     xTaskCreatePinnedToCore(playbackEntry, "audio_out", 4096, this, 6, nullptr, 1);
     xTaskCreatePinnedToCore(linkEntry, "audio_link", 4096, this, 4, nullptr, 0);
     // 8 KB: a failed send logs deep inside the Wi-Fi stack (4 KB overflowed on Wi-Fi drops, 2026-12-04),
@@ -53,7 +54,12 @@ void AudioLink::setVolume(uint8_t volume)
 {
     if (volume > 100) volume = 100;
     _volume.store(volume);
-    audio_io_set_volume(volume);
+    applyVolume();
+}
+
+void AudioLink::applyVolume()
+{
+    audio_io_set_volume(audio::codecVolume(_volume.load(), _volume_max.load()));
 }
 
 void AudioLink::setCredentials(const PiCreds& creds)
@@ -616,8 +622,16 @@ void AudioLink::handleFrame(const uint8_t* data, size_t len)
         case audio::Kind::Volume:
             if (h.length >= 1 && payload[0] <= 100) {
                 _volume.store(payload[0]);
-                audio_io_set_volume(payload[0]);
+                applyVolume();
                 _volume_changed.store(payload[0]);
+            }
+            break;
+        case audio::Kind::VolumeMax:
+            if (h.length >= 1 && payload[0] >= audio::kVolumeMaxMin && payload[0] <= 100) {
+                _volume_max.store(payload[0]);
+                applyVolume();
+                _volume_max_changed.store(payload[0]);
+                ESP_LOGI(TAG, "speaker maximum %u %% from the Pi", payload[0]);
             }
             break;
         default:

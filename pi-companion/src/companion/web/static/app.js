@@ -107,6 +107,12 @@ function showQuick(connected, b) {
     $("qVolumeOut").textContent = `${b.volume} %`;
   }
   if (!has) $("qVolumeOut").textContent = "–";
+  const top = $("volumeMax");  // the speaker maximum (2026-12-07), from the body
+  top.disabled = !connected || b.volume_max == null;
+  if (b.volume_max != null && document.activeElement !== top) {
+    top.value = b.volume_max;
+    $("volumeMaxOut").textContent = b.volume_max;
+  }
   mute.textContent = b.muted ? "🔇 Muted" : "Mute";
   mute.setAttribute("aria-pressed", b.muted ? "true" : "false");
   priv.disabled = !connected || !!b.privacy;  // the Pi may switch it on, only the red key switches it off
@@ -324,6 +330,7 @@ function showState(s) {
   if (currentPage === "radar") drawRadar(h, s.radar_cal);  // only while it is seen
   showOverview(s);
   showRadarCal(s.radar_cal, s.connected && s.connected.head);
+  lastHeadStill = typeof h.still === "boolean" ? h.still : undefined;
   showAttention(h.attention, s.connected && s.connected.head);
   showVoice(s.voice || {});
   showListening(s.listen);
@@ -1169,6 +1176,8 @@ function setupVoice() {
   $("sayText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); say(); } };
   $("volume").oninput = (e) => ($("volumeOut").textContent = e.target.value);
   $("volume").onchange = (e) => send(`volume ${e.target.value}`);
+  $("volumeMax").oninput = (e) => ($("volumeMaxOut").textContent = e.target.value);
+  $("volumeMax").onchange = (e) => { send(`volume max ${e.target.value}`); e.target.blur(); };
   $("captions").onchange = (e) => send(`body captions ${e.target.checked ? "on" : "off"}`);
   $("captionStyle").onchange = (e) => { send(`body captions style ${e.target.value}`); e.target.blur(); };
   $("statusBar").onchange = (e) => { send(`body statusbar ${e.target.value}`); e.target.blur(); };
@@ -1329,6 +1338,7 @@ function showAttention(a, headConnected) {
   follow.title = !headConnected ? "The head is not connected"
     : a && a.enabled ? "The head turns to the nearest person. Click: stop following"
     : "The head holds still. Click: follow people (it turns to the nearest person)";
+  showStill(headConnected ? lastHeadStill : undefined);
   const box = $("trackEnable"), faces = $("trackFaces");
   box.disabled = faces.disabled = !headConnected || !a;
   if (!a) {
@@ -1350,7 +1360,21 @@ function showAttention(a, headConnected) {
     `${a.enabled ? "On" : "Off"}: ${ATTENTION_TEXT[a.state] || a.state}${where}${ghosts}`;
 }
 
+// Hold still (2026-12-07): no head motion at all. Red when on, like privacy.
+let lastHeadStill;
+function showStill(still) {
+  const b = $("qStill");
+  b.disabled = still === undefined;
+  b.classList.toggle("alert", still === true);
+  b.setAttribute("aria-pressed", still === true ? "true" : "false");
+  b.textContent = still === true ? "✋ Head still: on" : "Head still";
+  b.title = still === undefined ? "The head is not connected (or its firmware has no hold still)"
+    : still ? "The head holds still: nothing moves it. Click: let it move again"
+    : "Hold the head still: no following, gestures or moves (saved on the head)";
+}
+
 function setupTracking() {
+  $("qStill").onclick = () => send(`still ${$("qStill").getAttribute("aria-pressed") === "true" ? "off" : "on"}`);
   $("qFollow").onclick = () => send(`track ${$("qFollow").getAttribute("aria-pressed") === "true" ? "off" : "on"}`);
   $("trackEnable").onchange = (e) => {
     if (e.target.checked && !confirm("Follow people? The head will turn by itself whenever someone is in view.")) {

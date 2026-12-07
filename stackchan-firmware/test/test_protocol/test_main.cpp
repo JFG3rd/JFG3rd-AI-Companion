@@ -608,6 +608,23 @@ void test_parse_caption()
     }
 }
 
+void test_still()
+{
+    bool on = false;
+    const char* yes = R"({"type":"still","on":true})";
+    TEST_ASSERT_TRUE(parseStill(yes, std::strlen(yes), on));
+    TEST_ASSERT_TRUE(on);
+    const char* no = R"({"type":"still","on":false,"request_id":"r1"})";
+    TEST_ASSERT_TRUE(parseStill(no, std::strlen(no), on));
+    TEST_ASSERT_FALSE(on);
+    for (const char* bad : {R"({"type":"still"})", R"({"type":"still","on":1})", R"({"type":"track","on":true})"}) {
+        TEST_ASSERT_FALSE(parseStill(bad, std::strlen(bad), on));
+    }
+    Inbound in;
+    TEST_ASSERT_EQUAL(ParseResult::Ok, parseStr(R"({"v":1,"type":"still","on":true})", in));
+    TEST_ASSERT_TRUE(in.type == InType::Still);
+}
+
 void test_listen_state_small_talk()
 {
     ListenStateUpdate u;
@@ -624,6 +641,10 @@ void test_listen_state_small_talk()
     const char* follow = R"({"type":"listen_state","state":"idle","mode":"tap","follow":false})";
     TEST_ASSERT_TRUE(parseListenState(follow, std::strlen(follow), u));
     TEST_ASSERT_EQUAL_INT8(0, u.follow);
+    TEST_ASSERT_EQUAL_INT8(-1, u.still);
+    const char* still = R"({"type":"listen_state","state":"idle","mode":"tap","still":true})";
+    TEST_ASSERT_TRUE(parseListenState(still, std::strlen(still), u));
+    TEST_ASSERT_EQUAL_INT8(1, u.still);
     const char* follow_bad = R"({"type":"listen_state","state":"idle","mode":"tap","follow":1})";
     TEST_ASSERT_FALSE(parseListenState(follow_bad, std::strlen(follow_bad), u));
     const char* muted = R"({"type":"listen_state","state":"idle","mode":"tap","muted":true})";
@@ -1254,6 +1275,7 @@ int main(int, char**)
     RUN_TEST(test_parse_caption);
     RUN_TEST(test_parse_cost);
     RUN_TEST(test_listen_state_small_talk);
+    RUN_TEST(test_still);
     RUN_TEST(test_parse_status_bar);
     RUN_TEST(test_parse_image_card);
     RUN_TEST(test_parse_display_card_refusals);

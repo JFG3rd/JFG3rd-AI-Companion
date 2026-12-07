@@ -29,8 +29,9 @@ enum class Kind : uint8_t {
     BargeIn      = 11, // body -> Pi: no payload; someone talks over the robot (cleaned MicPcm follows)
     BargeMode    = 12, // Pi -> body: payload 2 bytes, on (1/0) and the margin in dB
     Mute         = 13, // Pi -> body: payload 1 byte, the speaker mute on (1) / off (0) (saved on the body)
+    VolumeMax    = 14, // Pi -> body: payload 1 byte, the codec's volume at 100 % (20..100, saved; 2026-12-07)
 };
-constexpr Kind kLastKind = Kind::Mute;
+constexpr Kind kLastKind = Kind::VolumeMax;
 
 struct Header {
     Kind kind        = Kind::Hello;

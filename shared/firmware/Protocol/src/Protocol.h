@@ -61,6 +61,7 @@ enum class InType : uint8_t {
     Cert,          // head, body (M1.4): the device's certificate from the robot CA; parseCert()
     AuthConfig,    // head, body (M1.4): the one login of the three pages; parseAuthConfig()
     Face,          // head: a face the Pi found in the head camera (eye contact); parseFace()
+    Still,         // head: hold still (no head motion at all) on/off, saved; parseStill() (2026-12-07)
 };
 
 // speech (Pi -> head): timed to the body's playback, like `mouth`.
@@ -238,6 +239,11 @@ struct TrackUpdate {
 };
 bool parseTrack(const char* json, size_t len, TrackUpdate& out);
 
+// still (Pi -> head, 2026-12-07): {"on": true} holds the head where it is and refuses every movement
+// (following, eye contact, gestures, speech beats, `head`, the self-test, the homing at start) until
+// {"on": false}. The eyes still move. Saved on the head.
+bool parseStill(const char* json, size_t len, bool& on);
+
 // face (Pi -> head, no ack; eye contact, 2026-12-06): a face the Pi found in a frame of the head's live view.
 // x, y: its centre, -1..1 from the image centre (x to the image's right, y down); size: its width as a share
 // of the image width; yaw/pitch/ms: the stamp the head put on that frame (its pose and clock). seen == false:
@@ -279,6 +285,7 @@ struct ListenStateUpdate {
     int8_t small_talk = -1;  // Claude's small talk: 1 on, 0 off, -1 not said (the body's menu switch)
     int8_t muted      = -1;  // the body's speaker mute: 1 on, 0 off, -1 not said (the head shows a symbol)
     int8_t follow     = -1;  // the head follows people: 1 on, 0 off, -1 not said (no head; the body's menu switch)
+    int8_t still      = -1;  // the head holds still: 1 on, 0 off, -1 not said (no head; the body's menu button)
 };
 bool parseListenState(const char* json, size_t len, ListenStateUpdate& out);
 
@@ -487,6 +494,7 @@ struct StateReport {
     bool eye_active        = false;    // a fresh face near the radar target is steering
     float eye_yaw_deg      = 0.0f;     // the correction added to the radar direction
     float eye_pitch_deg    = 0.0f;
+    int8_t still           = -1;       // 1 the head holds still (`still`), 0 it may move, -1 left out
 };
 
 enum class BodyScreen : uint8_t { Body, Card, Setup };
@@ -509,6 +517,7 @@ struct BodyStateReport {
     uint8_t scale_pct      = 0;
     const char* reset_reason = nullptr;  // why the board last started (nullptr leaves it out)
     int8_t volume          = -1;       // speaker volume 0..100; -1 leaves "volume"/"muted" out
+    int8_t volume_max      = -1;       // the codec's volume at 100 % (20..100; 2026-12-07); -1 leaves it out
     bool muted             = false;    // the body's speaker mute
     int8_t status_bar      = -1;       // StatusLayout of the status bar, -1 leaves it out
     int8_t shift_mm        = -1;       // the body's landscape position (body_style shift), -1 leaves it out

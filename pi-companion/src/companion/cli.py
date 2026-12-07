@@ -38,6 +38,7 @@ body statusbar LAYOUT  what the body's status bar shows: full standard simple cl
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
                     (saved on the body, which restarts to apply it)
 track on|off        the head follows the nearest person (radar); saved on the head
+still on|off        hold still: no head motion at all (following, gestures, moves); saved on the head
 track faces WHERE   where people's faces are: above | level | below, or cm above the
                     robot's eyes (negative = below); track shows the attention state
 radar cal start [D] guided radar calibration: walk a line D cm in front of the face,
@@ -50,6 +51,8 @@ say [en|de] TEXT    speak through the body's speaker (Piper, on the Pi); voice s
 voice [list [en|de]]  the voices; voice use|try en|de NAME [SPEAKER], voice speaker|pitch|speed en|de N,
                     voice reset en|de (pitch -25..25 %, speed 70..140 %; try = hear it without switching)
 volume PCT          the body's speaker volume 0..100 (saved on the body)
+volume max PCT      the speaker maximum 20..100: what volume 100 plays at (default 60;
+                    higher distorts on this speaker; saved on the body)
 mute on|off         the body's speaker mute (saved on the body)
 camera what|scan [en|de]  the body camera: Claude says what it sees / reads a document (text on the
                     Workspace page, a summary spoken); camera snap: a picture into state/recordings/;
@@ -430,6 +433,10 @@ def parse_command(line: str) -> Command | None:
         return _parse_radar(raw_args)
     if name == "track":
         return _parse_track(raw_args)
+    if name == "still":
+        if len(raw_args) != 1 or raw_args[0].lower() not in ("on", "off"):
+            raise CommandError("still on|off")
+        return Command("still", (raw_args[0].lower(),))
     if name == "say":
         has_lang = len(raw_args) > 1 and raw_args[0].lower() in VOICES
         lang = raw_args[0].lower() if has_lang else "en"
@@ -594,6 +601,11 @@ def parse_command(line: str) -> Command | None:
             raise CommandError("privacy on (only the red key on the body switches it off)")
         return Command("privacy", (True,))
     if name == "volume":
+        if len(raw_args) == 2 and raw_args[0].lower() == "max":
+            (top,) = _numbers("volume max", raw_args[1:])
+            if not 20 <= top <= 100:
+                raise CommandError("volume max: 20..100")
+            return Command("volume", ("max", int(top)))
         if len(raw_args) != 1:
             raise CommandError("volume: expected 0..100")
         (pct,) = _numbers("volume", raw_args)
@@ -905,6 +917,10 @@ class CommandRunner:
                 return await self._radar(cmd.args)
             case "track":
                 return await self._track(cmd.args)
+            case "still":
+                on = cmd.args[0] == "on"
+                reply = await server.request(MsgType.STILL, on=on)
+                return _ack_text(reply, "the head holds still" if on else "the head may move again")
             case "say":
                 return await self._say(str(cmd.args[0]), str(cmd.args[1]))
             case "claude":
@@ -998,6 +1014,12 @@ class CommandRunner:
                 return _ack_text(reply, "privacy on: the robot stops listening (the red key switches it off)")
             case "volume":
                 hub = self._audio_hub()
+                if cmd.args[0] == "max":
+                    await hub.set_volume_max(int(cmd.args[1]))
+                    return (
+                        f"speaker maximum {int(cmd.args[1])} % (saved on the body): volume 100 % plays at "
+                        "that, lower volumes up to 40 dB below it"
+                    )
                 await hub.set_volume(int(cmd.args[0]))
                 return f"volume {int(cmd.args[0])} % (saved on the body)"
             case "voice":

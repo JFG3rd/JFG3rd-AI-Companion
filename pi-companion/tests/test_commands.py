@@ -17,6 +17,10 @@ def test_only_a_whole_short_utterance_is_a_command() -> None:
         assert match_command(said) == Match("follow_off"), said
     for said in ("Start tracking", "Track me!", "Tracking an"):
         assert match_command(said) == Match("follow_on"), said
+    for said in ("Hold still!", "Please stop moving", "Beweg dich nicht"):
+        assert match_command(said) == Match("still_on"), said
+    for said in ("You can move again.", "Du darfst dich wieder bewegen"):
+        assert match_command(said) == Match("still_off"), said
     assert match_command("Privacy on.") == Match("privacy")
     assert match_command("Save.") == Match("cal_save") and match_command("Safe.") == Match("cal_save")
     assert match_command("Noch einmal.") == Match("cal_retry")

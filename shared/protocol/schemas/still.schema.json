@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stackchan:protocol:v1:still",
+  "title": "still (Pi -> head)",
+  "description": "Hold still (2026-12-07): with on:true the head stops where it is and refuses every movement (following people, eye contact, gestures, speech beats, head, the self-test, the homing at start) until on:false; the eyes still move. Saved across restarts (held at a restart, the head is not homed and stays limp where it rests until released). Acked; head and gesture requests meanwhile are acked ok:false with error 'holding_still'.",
+  "allOf": [
+    {
+      "$ref": "urn:stackchan:protocol:v1:envelope"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "type",
+    "on"
+  ],
+  "properties": {
+    "type": {
+      "const": "still"
+    },
+    "on": {
+      "type": "boolean"
+    }
+  }
+}

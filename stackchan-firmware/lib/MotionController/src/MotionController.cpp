@@ -83,7 +83,7 @@ bool MotionController::submit(MotionOwner source, const HeadPose& pose, float sp
 
 bool MotionController::startSelfTest(uint32_t now_ms)
 {
-    if (selfTestActive() || _suspended) {
+    if (selfTestActive() || _suspended || _held) {
         return false;
     }
     _owner_before_test = _owner;
@@ -127,7 +127,7 @@ void MotionController::advanceSelfTest(uint32_t now_ms)
 
 bool MotionController::startGesture(const Keyframe* frames, size_t count, uint32_t now_ms)
 {
-    if (frames == nullptr || count == 0 || selfTestActive() || gestureActive() || _suspended) {
+    if (frames == nullptr || count == 0 || selfTestActive() || gestureActive() || _suspended || _held) {
         return false;
     }
     _gesture_origin       = _has_written ? _last_written : _cfg.neutral;
@@ -191,9 +191,28 @@ void MotionController::advanceGesture(uint32_t now_ms)
     submitGestureStep();
 }
 
+void MotionController::setHeld(bool held)
+{
+    if (held == _held) return;
+    _held = held;
+    if (held) {
+        if (selfTestActive()) {
+            _selftest_step = -1;
+            _owner         = _owner_before_test;
+        }
+        if (gestureActive()) {
+            _gesture = nullptr;
+            _owner   = _owner_before_gesture;
+        }
+        _has_target = false;
+    } else if (_cfg.smooth && _has_written) {
+        _traj.reset(_last_written);  // on from where it stopped, at rest (not the old path's speed)
+    }
+}
+
 void MotionController::tick(uint32_t now_ms)
 {
-    if (_suspended) {
+    if (_suspended || _held) {
         return;
     }
     if (selfTestActive()) {

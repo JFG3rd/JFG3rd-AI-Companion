@@ -218,6 +218,8 @@ class FaceFinder:
         if session is None or not getattr(session, "trusted", False):
             return False, "the head is not connected (paired)"
         state = getattr(self._server.state, "last_state", None) or {}
+        if state.get("still") is True:
+            return False, "the head holds still"
         if state.get("owner") != "AUTO_TRACK" or not (state.get("attention") or {}).get("enabled"):
             return False, "the head is not following people"
         if not self._server.state.radar.occupied:

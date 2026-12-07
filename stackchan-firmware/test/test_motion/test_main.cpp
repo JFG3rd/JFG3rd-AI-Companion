@@ -420,6 +420,36 @@ void test_speech_may_look_away_at_the_first_phrase_only()
     TEST_ASSERT_TRUE(looks >= 60 && looks <= 120);  // ~45 %
 }
 
+// Hold still (2026-12-07): nothing moves the head, a running gesture stops, nothing new starts; let go,
+// it moves on from where it stopped.
+void test_held_head_does_not_move()
+{
+    FakeActuator a;
+    MotionController m(a, testConfig());
+    uint32_t now = 0;
+    m.setOwner(MotionOwner::ManualHead);
+    m.submit(MotionOwner::ManualHead, {0.0f, 10.0f}, 0.5f);
+    runFor(m, a, now, 1500);
+    Keyframe frames[gestures::kMaxFrames];
+    const size_t n = gestures::headFrames(gestures::Gesture::Shake, 1.0f, frames, gestures::kMaxFrames);
+    TEST_ASSERT_TRUE(m.startGesture(frames, n, now));
+    runFor(m, a, now, 200);
+    m.setHeld(true);
+    TEST_ASSERT_TRUE(m.held() && !m.gestureActive());
+    TEST_ASSERT_TRUE(m.owner() == MotionOwner::ManualHead);  // the gesture's owner given back
+    const int moves = a.moves;
+    TEST_ASSERT_FALSE(m.startGesture(frames, n, now));
+    TEST_ASSERT_FALSE(m.startSelfTest(now));
+    m.submit(MotionOwner::ManualHead, {30.0f, 20.0f}, 0.5f);  // accepted, but not played
+    runFor(m, a, now, 2000);
+    TEST_ASSERT_EQUAL(moves, a.moves);
+    m.setHeld(false);
+    m.submit(MotionOwner::ManualHead, {30.0f, 20.0f}, 0.5f);
+    runFor(m, a, now, 3000);
+    TEST_ASSERT_TRUE(a.moves > moves);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 30.0f, a.last.yaw_deg);
+}
+
 // ---------------------------------------------------------------- smooth moves (HeadTrajectory, 2026-12-06)
 
 // A 30 deg turn at speed 0.4 (60 deg/s): eases in (no jolt), no overshoot, arrives in reasonable time.
@@ -667,6 +697,7 @@ int main(int, char**)
     RUN_TEST(test_nod_and_shake_are_small_and_return);
     RUN_TEST(test_speech_beats_are_small_rare_and_return);
     RUN_TEST(test_new_gestures_stay_everyday_and_return);
+    RUN_TEST(test_held_head_does_not_move);
     RUN_TEST(test_speech_may_look_away_at_the_first_phrase_only);
     RUN_TEST(test_a_nod_replaces_a_running_gesture_and_returns_to_its_origin);
     RUN_TEST(test_thinking_turns_toward_the_eyes_within_everyday_limits);

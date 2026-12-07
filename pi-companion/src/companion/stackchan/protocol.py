@@ -59,6 +59,7 @@ class MsgType(StrEnum):
     BODY_STYLE = "body_style"
     RADAR_CAL = "radar_cal"
     TRACK = "track"
+    STILL = "still"  # hold still: no head motion at all (2026-12-07)
     MOUTH = "mouth"
     FACE = "face"  # eye contact: a face the Pi found in the head camera (no ack)
     # Pi -> body

@@ -66,6 +66,11 @@ public:
 
     // While suspended (e.g. OTA in progress) nothing is written to the servos.
     void setSuspended(bool suspended) { _suspended = suspended; }
+    // Held (the user's "hold still", 2026-12-07): the head stops where it is (a running gesture or
+    // self-test is dropped, nothing more is written to the servos) and new gestures and self-tests are
+    // refused; owners may still submit, and on release the head moves on smoothly from where it stopped.
+    void setHeld(bool held);
+    bool held() const { return _held; }
     bool suspended() const { return _suspended; }
 
     void tick(uint32_t now_ms);
@@ -89,6 +94,7 @@ private:
     MotionOwner _owner         = MotionOwner::AutoTrack;
     MotionOwner _owner_before_test = MotionOwner::AutoTrack;
     bool _suspended            = false;
+    bool _held                 = false;
 
     bool _has_target           = false;
     HeadPose _target;

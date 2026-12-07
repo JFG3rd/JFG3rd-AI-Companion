@@ -519,6 +519,7 @@ class WebPanel:
                 "active_id": presence.active_target if presence else -1,
                 "radar_calibrated": bool(presence and presence.calibrated),
                 "attention": head.last_state.get("attention"),
+                "still": head.last_state.get("still"),  # hold still (2026-12-07)
             },
             "radar_cal": self._runner.radar_cal.status(),
             "listen": self._runner.listen.status() if self._runner.listen else None,

@@ -184,6 +184,14 @@ void App::begin()
     loadFaceStyle();
     loadRadarCal();
     loadTrackSettings();
+    {
+        Preferences prefs;  // hold still survives a restart (and then there is no homing either)
+        if (prefs.begin("motion", true)) {
+            _motion.setHeld(prefs.getBool("still", false));
+            prefs.end();
+        }
+        if (_motion.held()) ESP_LOGI(TAG, "hold still: ON (saved)");
+    }
     if (!_screen.begin(_face, _view, config::SCREEN_TASK_CORE, config::SCREEN_TASK_STACK,
                        config::SCREEN_TASK_PRIORITY)) {
         ESP_LOGE(TAG, "no screen task: the display stays as it is");
@@ -332,8 +340,12 @@ void App::begin()
     applyTrust();
 
 #if BOOT_SERVO_SELF_TEST
-    ESP_LOGI(TAG, "homing: the head glides to the centre, looks left, right and up");
-    _motion.startSelfTest(millis());
+    if (_motion.held()) {
+        ESP_LOGI(TAG, "homing skipped: the head holds still");
+    } else {
+        ESP_LOGI(TAG, "homing: the head glides to the centre, looks left, right and up");
+        _motion.startSelfTest(millis());
+    }
 #else
     ESP_LOGI(TAG, "servos idle (torque off) until the first command");
 #endif
@@ -654,6 +666,10 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
                 sendAck(in, false, "invalid_fields", now);
                 break;
             }
+            if (_motion.held()) {
+                sendAck(in, false, "holding_still", now);
+                break;
+            }
             _motion.setOwner(MotionOwner::ManualHead);
             _motion.submit(MotionOwner::ManualHead, {in.yaw_deg, in.pitch_deg}, in.speed);
             _manual_at = now;
@@ -670,7 +686,24 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
         case InType::SelfTest: {
             const bool ok = _motion.startSelfTest(now);
             ESP_LOGI(TAG, "selftest %s", ok ? "started" : "refused");
-            sendAck(in, ok, ok ? nullptr : "busy_or_suspended", now);
+            sendAck(in, ok, ok ? nullptr : _motion.held() ? "holding_still" : "busy_or_suspended", now);
+            break;
+        }
+        case InType::Still: {  // hold still on/off (2026-12-07), saved
+            bool on = false;
+            if (!proto::parseStill(_rx, std::strlen(_rx), on)) {
+                sendAck(in, false, "invalid_fields", now);
+                break;
+            }
+            _motion.setHeld(on);
+            Preferences prefs;
+            if (prefs.begin("motion", false)) {
+                prefs.putBool("still", on);
+                prefs.end();
+            }
+            ESP_LOGI(TAG, "hold still %s", on ? "ON: no head motion" : "off");
+            sendAck(in, true, nullptr, now);
+            if (_session) sendState(now);  // the panel and the body follow at once
             break;
         }
         case InType::GetDiag:
@@ -726,7 +759,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             ESP_LOGI(TAG, "gesture %s %.2f", proto::toString(in.gesture), static_cast<double>(in.intensity));
             {
                 const bool ok = playGesture(static_cast<gestures::Gesture>(in.gesture), in.intensity, now);
-                sendAck(in, ok, ok ? nullptr : "busy", now);
+                sendAck(in, ok, ok ? nullptr : _motion.held() ? "holding_still" : "busy", now);
             }
             break;
 
@@ -934,6 +967,7 @@ void App::sendState(uint32_t now)
     st.speaking        = false;
     st.selftest_active = _motion.selfTestActive();
     st.ota_active      = _ota_active;
+    st.still           = _motion.held() ? 1 : 0;
     st.head_yaw_deg    = _motion.commanded().yaw_deg;
     st.head_pitch_deg  = _motion.commanded().pitch_deg;
     st.torque_enabled  = _motion.torqueEnabled();
@@ -1208,6 +1242,7 @@ void App::portalStatus(JsonDocument& doc)
     head["yaw"]      = static_cast<int>(std::lround(_motion.commanded().yaw_deg));
     head["pitch"]    = static_cast<int>(std::lround(_motion.commanded().pitch_deg));
     doc["torque"]    = _motion.torqueEnabled();
+    doc["still"]     = _motion.held();  // hold still: no head motion (2026-12-07)
     if (_motion.selfTestRuns() > 0) {  // the last self-test (homing at start): how far a servo was off
         const float miss       = _motion.selfTestMissDeg();
         doc["selftest_miss_deg"] = miss < 0.0f ? -1.0f : std::round(miss * 10.0f) / 10.0f;
@@ -1390,6 +1425,7 @@ const char* App::portalHead(const char* action)
         return nullptr;
     }
     if (std::strcmp(action, "selftest") == 0) {
+        if (_motion.held()) return "The head holds still (switch it off first)";
         return _motion.startSelfTest(now) ? nullptr : "Busy (a gesture or another test is running)";
     }
     return "Unknown action";

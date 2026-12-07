@@ -32,6 +32,7 @@ class Kind(IntEnum):
     BARGE_IN = 11  # body -> Pi: no payload; someone talks over the robot (cleaned MIC_PCM follows)
     BARGE_MODE = 12  # Pi -> body: two bytes, on (1/0) and the margin in dB
     MUTE = 13  # Pi -> body: one byte, the speaker mute on (1) / off (0); the body saves it
+    VOLUME_MAX = 14  # Pi -> body: one byte, 20..100: the codec's volume at volume 100 (saved; 2026-12-07)
 
 
 @dataclass(frozen=True)

@@ -124,10 +124,11 @@ constexpr uint32_t RADAR_LOG_INTERVAL_MS            = 5000;  // radar diagnostic
 // StackChan-BSP convention: +yaw = left (CCW seen from above), +pitch = up, units 0.1 deg.
 constexpr int HEAD_YAW_BSP_SIGN      = 1;   // VERIFIED 2026-09-25: +1 turns the head to the robot's right
 constexpr int HEAD_PITCH_BSP_SIGN    = 1;   // VERIFIED 2026-09-25: + tilts the head up
-constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside the BSP's (+/-128 yaw, 0..90 pitch)
+constexpr float HEAD_YAW_MIN_DEG     = -60.0f;  // soft limits, inside the BSP's (+/-128 yaw, 0..90 pitch; the
+                                                // unit's pitch hits its end stop at 85)
 constexpr float HEAD_YAW_MAX_DEG     = 60.0f;
 constexpr float HEAD_PITCH_MIN_DEG   = 0.0f;
-constexpr float HEAD_GESTURE_PITCH_MAX_DEG = 90.0f;  // gestures (tantrum): never below the everyday limit
+constexpr float HEAD_GESTURE_PITCH_MAX_DEG = 84.0f;  // gestures (tantrum): never below the everyday limit
 constexpr float ANGRY_TANTRUM_INTENSITY    = 0.85f;  // "angry" at or above this also plays the tantrum
 // Emotions that move the head too (M7, 2026-12-07): from this strength up, "surprised" recoils (also a
 // poke that wakes it) and "curious" tilts the head. 0 or more than 1: never.
@@ -139,7 +140,10 @@ constexpr uint32_t MOUTH_HOLD_MS  = 200;    // no level for this long: the mouth
 constexpr float MOUTH_OPEN_S      = 0.035f; // time constant opening
 constexpr float MOUTH_CLOSE_S     = 0.08f;  // and closing (a little slower, as lips are)
 constexpr float MOUTH_MAX_OPEN    = 0.75f;  // level 1 opens this far (1 = the surprised "O")
-constexpr float HEAD_PITCH_MAX_DEG   = 90.0f;  // the head tilts up to 90 (user, 2026-12-06; 25 until then, from a 2026-09-25 test)
+// The head tilts up to 84 (user, 2026-12-07: "90 degrees up is a pitch of 84 (hits the end at 85)": 84
+// commanded points it straight at the ceiling; 90 pushed the servo against its end stop). 2026-12-06: 90;
+// 25 until then, from a 2026-09-25 test.
+constexpr float HEAD_PITCH_MAX_DEG   = 84.0f;
 constexpr float HEAD_NEUTRAL_YAW_DEG   = 0.0f;
 constexpr float HEAD_NEUTRAL_PITCH_DEG = 0.0f;   // 2026-09-25: 10 looked tilted up; 0 = factory zero (fine-tune later)
 constexpr float HEAD_DEADZONE_DEG    = 0.5f;
@@ -152,7 +156,7 @@ constexpr uint32_t SELFTEST_STEP_MS  = 2000;  // a 40 deg swing at 45 deg/s, eas
 constexpr float GAZE_FIELD_YAW_DEG   = 60.0f;  // x = +/-1 => +/-60 deg from neutral
 // The gaze pad / `look` (2026-12-06): y = +1 is the head's full tilt up, y = -1 looks 20 deg down (the eyes do
 // that; the head stops at level). Until then +/-20 both ways, so the pad's upper half reached only 20.
-constexpr float GAZE_FIELD_PITCH_DEG      = 90.0f;  // y = +1 => 90 deg up (HEAD_PITCH_MAX_DEG)
+constexpr float GAZE_FIELD_PITCH_DEG      = 84.0f;  // y = +1 => straight up (HEAD_PITCH_MAX_DEG)
 constexpr float GAZE_FIELD_PITCH_DOWN_DEG = 20.0f;  // y = -1 => 20 deg down (eyes only)
 constexpr float GAZE_SPEED           = 0.5f;
 

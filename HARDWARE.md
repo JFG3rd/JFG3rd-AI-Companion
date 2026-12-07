@@ -260,7 +260,7 @@ commit pinned in `platformio.ini`. Re-check them whenever that pin changes.
 |---|---|
 | Servos | 2 × Feetech **SCS0009** serial-bus servos: ID 1 = yaw, ID 2 = pitch |
 | Bus | `SCSCL` on **UART1**, **1 Mbaud**, **TX G6 / RX G7** (`servo_init()`) |
-| Units | 0.1°. Yaw −1280…+1280 (±128°), pitch 0…900 (0–90°) |
+| Units | 0.1°. Yaw −1280…+1280 (±128°), pitch 0…900 (0–90°). On our unit (2026-12-07) pitch 84 points straight up and the pitch hits its end stop at 85, so the firmware stops at 84 |
 | Raw mapping | 1 raw step = 0.3125°. Zero positions stored in NVS (`servo/zero_pos_1`, `zero_pos_2`; defaults 460 / 620) |
 | Direction | Measured on our unit (2026-09-25): BSP **+yaw = robot's right**, +pitch = **up**. (Reading the source had suggested +yaw = left; the hardware says otherwise.) |
 | `move(yaw, pitch, speed)` | Speed 0…1000, mapped to spring stiffness 10…650 with critical damping |

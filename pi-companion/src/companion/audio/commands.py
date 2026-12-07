@@ -63,6 +63,13 @@ PHRASES: dict[str, tuple[str, ...]] = {
                    "nicht folgen", "hör auf zu folgen", "folge mir nicht", "hör auf mich zu verfolgen",
                    "hoer auf mich zu verfolgen", "verfolge mich nicht", "nicht verfolgen", "tracking aus",
                    "verfolgung aus", "folgen aus"),
+    # Hold still (2026-12-07): no head motion at all, until released.
+    "still_on": ("hold still", "keep still", "stay still", "stop moving", "don't move", "dont move", "freeze",
+                 "head still", "halt still", "halte still", "beweg dich nicht", "nicht bewegen",
+                 "still halten", "stillhalten", "kopf still"),
+    "still_off": ("you can move again", "move again", "start moving", "unfreeze", "you may move again",
+                  "move freely", "du darfst dich wieder bewegen", "beweg dich wieder", "wieder bewegen",
+                  "du kannst dich wieder bewegen"),
     "look": ("look at me", "look here", "look over here", "watch me", "schau mich an", "schau her",
              "sieh mich an", "guck mich an", "guck her"),
     "louder": ("louder", "speak up", "volume up", "lauter", "sprich lauter"),
@@ -182,6 +189,8 @@ SPOKEN = {
                 "de": "Privatsphäre an. Ich höre jetzt nicht zu. Die rote Taste schaltet sie wieder aus."},
     "follow_on": {"en": "I'll follow you.", "de": "Ich folge dir."},
     "follow_off": {"en": "I'll stop following.", "de": "Ich folge nicht mehr."},
+    "still_on": {"en": "I'll hold still.", "de": "Ich halte still."},
+    "still_off": {"en": "I can move again.", "de": "Ich bewege mich wieder."},
     "follow_failed": {"en": "I couldn't change that: my head is not connected.",
                       "de": "Das ging nicht: mein Kopf ist nicht verbunden."},
     "look": {"en": "I'm looking at you.", "de": "Ich schaue dich an."},
@@ -260,6 +269,12 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
                 await ctx.run("auto")
                 if not done.startswith("ok"):  # say what really happened (2026-12-07)
                     log.info("voice: follow on: %s", done)
+                    return SPOKEN["follow_failed"][lang]
+        case "still_on" | "still_off":
+            if ctx.run:
+                done = await ctx.run("still on" if m.intent == "still_on" else "still off")
+                if not done.startswith("ok"):
+                    log.info("voice: %s: %s", m.intent, done)
                     return SPOKEN["follow_failed"][lang]
         case "follow_off":
             if ctx.run:

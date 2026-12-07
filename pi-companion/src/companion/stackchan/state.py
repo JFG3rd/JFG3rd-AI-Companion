@@ -120,6 +120,7 @@ class BodyState(DeviceState):
             "ip": s.get("ip"),
             "privacy": self.privacy,
             "volume": s.get("volume"),  # shared with the Pi's `volume`: the last change wins
+            "volume_max": s.get("volume_max"),  # the speaker maximum (2026-12-07)
             "muted": s.get("muted"),  # the body's own speaker switch
             "touches": self.touches,
             "last_touch": f"{touch.get('gesture')} {touch.get('region')}" if touch else None,

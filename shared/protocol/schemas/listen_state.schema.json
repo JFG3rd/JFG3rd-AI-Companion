@@ -51,6 +51,10 @@
     "follow": {
       "type": "boolean",
       "description": "Whether the head follows people (track on/off), for the body's menu switch (which sends card_action body-menu follow_on|follow_off); absent while no head is connected"
+    },
+    "still": {
+      "type": "boolean",
+      "description": "Whether the head holds still (`still`), for the body's menu button (which sends card_action body-menu still_on|still_off); absent while no head is connected"
     }
   }
 }

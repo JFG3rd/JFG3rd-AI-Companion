@@ -26,7 +26,7 @@ constexpr TypeEntry kInboundTypes[] = {
     {"caption", InType::Caption},    {"cost", InType::Cost},         {"status_bar", InType::StatusBar},
     {"speech", InType::Speech},      {"camera_key", InType::CameraKey},
     {"cert", InType::Cert},          {"auth_config", InType::AuthConfig},
-    {"face", InType::Face},
+    {"face", InType::Face},          {"still", InType::Still},
 };
 
 // Indexed by the enum value; order must match Protocol.h.
@@ -183,6 +183,8 @@ const char* toString(InType t)
             return "cert";
         case InType::Face:
             return "face";
+        case InType::Still:
+            return "still";
         case InType::AuthConfig:
             return "auth_config";
         case InType::Reserved:
@@ -770,6 +772,11 @@ bool parseListenState(const char* json, size_t len, ListenStateUpdate& out)
         if (!follow.is<bool>()) return false;
         out.follow = follow.as<bool>() ? 1 : 0;
     }
+    JsonVariantConst still = obj["still"];
+    if (!still.isNull()) {
+        if (!still.is<bool>()) return false;
+        out.still = still.as<bool>() ? 1 : 0;
+    }
     return copyOptionalString(obj["phrase"], out.phrase, sizeof(out.phrase));
 }
 
@@ -1082,6 +1089,22 @@ bool parseFace(const char* json, size_t len, FaceUpdate& out)
     return true;
 }
 
+bool parseStill(const char* json, size_t len, bool& on)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json, len) != DeserializationError::Ok || !doc.is<JsonObjectConst>()) {
+        return false;
+    }
+    JsonObjectConst obj = doc.as<JsonObjectConst>();
+    const char* type    = obj["type"].as<const char*>();
+    JsonVariantConst v  = obj["on"];
+    if (type == nullptr || std::strcmp(type, "still") != 0 || !v.is<bool>()) {
+        return false;
+    }
+    on = v.as<bool>();
+    return true;
+}
+
 bool parseTrack(const char* json, size_t len, TrackUpdate& out)
 {
     out = TrackUpdate{};
@@ -1184,6 +1207,7 @@ size_t encodeState(char* buf, size_t cap, const StateReport& s, uint32_t seq, ui
     JsonDocument doc;
     envelope(doc, "state", seq, t_ms);
     doc["tracking"]        = s.tracking;
+    if (s.still >= 0) doc["still"] = s.still == 1;
     if (s.top_touch >= kTopTouchMin && s.top_touch <= kTopTouchMax) {
         doc["top_touch"] = s.top_touch;
     }
@@ -1342,6 +1366,7 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
         doc["volume"] = s.volume;
         doc["muted"]  = s.muted;
     }
+    if (s.volume_max >= 20 && s.volume_max <= 100) doc["volume_max"] = s.volume_max;
     if (s.status_bar >= 0 && static_cast<size_t>(s.status_bar) < kStatusLayouts) {
         doc["status_bar"] = kStatusLayoutNames[s.status_bar];
     }

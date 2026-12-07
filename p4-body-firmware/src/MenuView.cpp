@@ -200,8 +200,15 @@ void MenuView::create(lv_obj_t* layer, int32_t w, int32_t h, float plot_range_mm
     lv_obj_t* cam = plain(controls);
     lv_obj_set_size(cam, LV_PCT(100), 56);
     row(cam, 12);
-    _cam_what = button(cam, BODY_SYMBOL_CAMERA " What is this?", (right_w - 12) / 2, 52);
-    _cam_scan = button(cam, BODY_SYMBOL_CAMERA " Scan", (right_w - 12) / 2, 52);
+    // Three in the row since 2026-12-07: hold the head still (red while on, like privacy).
+    const int32_t third = (right_w - 24) / 3;
+    _cam_what = button(cam, BODY_SYMBOL_CAMERA " What is this?", third, 52);
+    _cam_scan = button(cam, BODY_SYMBOL_CAMERA " Scan", third, 52);
+    _still    = button(cam, "Head still", third, 52);
+    lv_obj_add_flag(_still, LV_OBJ_FLAG_CHECKABLE);
+    lv_obj_set_style_bg_color(_still, lv_color_hex(0xD04040), LV_STATE_CHECKED);
+    lv_obj_remove_event_cb(_still, onEvent);
+    lv_obj_add_event_cb(_still, onEvent, LV_EVENT_VALUE_CHANGED, this);
 
     lv_obj_set_hidden(_root, true);
 }
@@ -314,6 +321,18 @@ void MenuView::update(const MenuInfo& m)
             lv_obj_set_state(_small_talk, LV_STATE_CHECKED, m.small_talk == 1);
         }
     }
+    if (m.still < 0) {
+        lv_obj_add_state(_still, LV_STATE_DISABLED);
+    } else {
+        lv_obj_remove_state(_still, LV_STATE_DISABLED);
+        if (!lv_obj_has_state(_still, LV_STATE_PRESSED) &&
+            lv_obj_has_state(_still, LV_STATE_CHECKED) != (m.still == 1)) {
+            lv_obj_set_state(_still, LV_STATE_CHECKED, m.still == 1);
+        }
+    }
+    lv_obj_t* still_label = lv_obj_get_child(_still, 0);
+    const char* still_text = m.still == 1 ? "Head still: on" : "Head still";
+    if (std::strcmp(lv_label_get_text(still_label), still_text) != 0) lv_label_set_text(still_label, still_text);
     if (m.follow < 0) {
         lv_obj_add_state(_follow, LV_STATE_DISABLED);
     } else {
@@ -369,6 +388,8 @@ void MenuView::onEvent(lv_event_t* e)
         c.small_talk = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_follow) {
         c.follow = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
+    } else if (t == self->_still) {
+        c.still = lv_obj_has_state(t, LV_STATE_CHECKED) ? 1 : 0;
     } else if (t == self->_status_bar) {
         c.status_layout = static_cast<int>(lv_dropdown_get_selected(t));
     } else if (t == self->_cam_what) {
