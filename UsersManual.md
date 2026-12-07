@@ -374,7 +374,13 @@ the panel opens on the page you used last:
   (see below).
 - **Robot:** *Looks*, *Face*, *Body display*, *Voice*, *Emotion* and *Head*.
 - **Radar:** the radar view and its calibration.
-- **Settings:** the *Claude API key*, *Costs & budgets*, the *Profile* and the body's *status bar*.
+- **Settings:** the *Claude API key*, *Costs & budgets*, the *Profile*, the body's *status bar* and
+  **Head Wi-Fi** (since 2026-12-07): which access point of the network the head is on and its signal. A mesh
+  network has several access points with one name; the head joins the strongest unless it is pinned to one.
+  *Pin this one* keeps it on the access point it is on now (or type one, `AA:BB:CC:DD:EE:FF`, and *Pin*);
+  pinned, it joins that one whenever it is in range, else the strongest, and checks every 10 minutes to go back.
+  *Strongest* removes the pin. A change moves the head at once (its link to the Pi drops for a few seconds).
+  Also `wifi head` and `wifi head pin AA:BB:CC:DD:EE:FF|here|auto` in the console.
 - **Logs** (since 2026-12-07): all the logs in one place. Tick which: *Pi* (the companion's log), *Head* and
   *Body* (their recent log, read from the device), *Head power* (a reading a minute) and *Latency* (the Pi's
   timings: many lines). Choose how many lines, what to show (everything, info and up, warnings and errors,

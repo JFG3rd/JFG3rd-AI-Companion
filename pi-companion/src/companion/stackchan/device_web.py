@@ -62,3 +62,23 @@ def get(url: str, timeout: float, headers: dict[str, str] | None = None) -> tupl
         return exc.code, b""
     except (urllib.error.URLError, OSError, TimeoutError, ssl.SSLError):
         return 0, b""
+
+
+def post(url: str, data: dict[str, Any], timeout: float) -> tuple[int, bytes]:
+    """Blocking JSON POST (for asyncio.to_thread): the status code and the body; (0, b"") offline."""
+    import json
+
+    sent = {"Content-Type": "application/json"}
+    context = None
+    if url.startswith("https://"):
+        context = _ssl
+        if _cookie is not None:
+            sent["Cookie"] = _cookie()
+    try:
+        request = urllib.request.Request(url, data=json.dumps(data).encode(), headers=sent, method="POST")
+        with urllib.request.urlopen(request, timeout=timeout, context=context) as resp:
+            return resp.status, resp.read(100_000)
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(2_000)
+    except (urllib.error.URLError, OSError, TimeoutError, ssl.SSLError):
+        return 0, b""

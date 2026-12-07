@@ -585,6 +585,22 @@
       count from the next conversation (or press <b>New conversation</b> on the Claude card). Kept on the Pi only.</p>
   </section>
 
+  <section class="card" id="headwifi">
+    <h2>Head Wi-Fi <small>which access point of the network the head uses</small></h2>
+    <p id="hwState" class="hint">…</p>
+    <div class="buttons">
+      <button id="hwHere" title="Keep the head on the access point it is on now (it goes back to it after a drop)">Pin this one</button>
+      <button id="hwAuto" title="No pin: the head joins the strongest access point">Strongest</button>
+      <button id="hwRefresh">Refresh</button>
+    </div>
+    <form id="hwForm" class="row inline-inputs" autocomplete="off">
+      <input id="hwBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" spellcheck="false" size="18">
+      <button type="submit">Pin</button>
+    </form>
+    <p class="hint">A mesh has several access points with one name. Pinned, the head joins that one when it is in
+      range, else the strongest, and checks every 10 minutes to go back. A change moves the head at once: its link
+      to the Pi drops for a few seconds.</p>
+  </section>
   <section class="card" id="statusbar">
     <h2>Body status bar</h2>
     <div class="row">

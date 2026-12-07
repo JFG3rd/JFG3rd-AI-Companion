@@ -3,6 +3,7 @@
 #include <ArduinoOTA.h>
 #include "NetbiosName.h"
 #include <WebSocketsClient.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -30,6 +31,8 @@ constexpr uint32_t kNoListWaitMs    = 30000;  // nothing saved at all
 // Self-repair (2026-12-05: the head stayed off the Pi for 9 h overnight with Wi-Fi "up"): the Pi link
 // down this long while Wi-Fi says connected: leave the network and join it afresh (scan, DHCP, DNS).
 constexpr uint32_t kRejoinAfterMs   = 5UL * 60 * 1000;
+constexpr uint32_t kPinCheckMs      = 10UL * 60 * 1000;  // on another access point: look for the pinned one
+constexpr int kPinMinRssi           = -80;               // ... and go back only if it is usable
 // ... and still no link after this long: restart the head (the Pi may simply be off; a restart
 // every hour then is harmless: the servos start limp and come up slowly).
 constexpr uint32_t kRestartAfterMs  = 60UL * 60 * 1000;
@@ -49,6 +52,15 @@ bool WebSocketBridge::begin(const BridgeConfig& cfg)
     }
     _cfg          = cfg;
     _reconnect_ms = cfg.reconnect_min_ms;
+    {
+        Preferences prefs;  // the pinned access point (setPinnedAp)
+        if (prefs.begin("net", true)) {
+            prefs.getString("ap_pin", _pin, sizeof(_pin));
+            prefs.end();
+        }
+        std::memcpy(_status.pinned_ap, _pin, sizeof(_pin));
+        if (_pin[0]) ESP_LOGI(TAG, "Wi-Fi: access point pinned to %s", _pin);
+    }
     _tx           = xRingbufferCreate(cfg.tx_ring_bytes, RINGBUF_TYPE_NOSPLIT);
     _rx           = xRingbufferCreate(cfg.rx_ring_bytes, RINGBUF_TYPE_NOSPLIT);
     if (_tx == nullptr || _rx == nullptr) {
@@ -120,6 +132,58 @@ size_t WebSocketBridge::scanResults(ScanResult* out, size_t max, bool& scanning)
 }
 
 // A fixed address for this network, or DHCP (0.0.0.0 everywhere turns DHCP back on).
+namespace {
+// "aa:bb:cc:dd:ee:ff" (either case) -> 6 bytes.
+bool parseBssid(const char* text, uint8_t out[6])
+{
+    if (!text || std::strlen(text) != 17) return false;
+    for (int i = 0; i < 6; ++i) {
+        unsigned v = 0;
+        for (int k = 0; k < 2; ++k) {
+            const char c = text[i * 3 + k];
+            v <<= 4;
+            if (c >= '0' && c <= '9') v |= static_cast<unsigned>(c - '0');
+            else if (c >= 'a' && c <= 'f') v |= static_cast<unsigned>(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') v |= static_cast<unsigned>(c - 'A' + 10);
+            else return false;
+        }
+        if (i < 5 && text[i * 3 + 2] != ':') return false;
+        out[i] = static_cast<uint8_t>(v);
+    }
+    return true;
+}
+}  // namespace
+
+bool WebSocketBridge::setPinnedAp(const char* bssid)
+{
+    uint8_t bytes[6];
+    char norm[18] = "";
+    if (bssid && bssid[0]) {
+        if (!parseBssid(bssid, bytes)) return false;
+        std::snprintf(norm, sizeof(norm), "%02X:%02X:%02X:%02X:%02X:%02X", bytes[0], bytes[1], bytes[2], bytes[3],
+                      bytes[4], bytes[5]);
+    }
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        std::memcpy(_pin, norm, sizeof(_pin));
+        std::memcpy(_status.pinned_ap, norm, sizeof(_status.pinned_ap));
+    }
+    Preferences prefs;
+    if (prefs.begin("net", false)) {
+        prefs.putString("ap_pin", norm);
+        prefs.end();
+    }
+    ESP_LOGI(TAG, "Wi-Fi: access point %s%s", norm[0] ? "pinned to " : "", norm[0] ? norm : "not pinned (the strongest)");
+    _pin_changed.store(true);
+    return true;
+}
+
+void WebSocketBridge::pinnedAp(char* out, size_t cap) const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    std::snprintf(out, cap, "%s", _pin);
+}
+
 void WebSocketBridge::applyAddress(const wifi::Network& n)
 {
     if (!n.ip.use_static) {
@@ -137,7 +201,14 @@ void WebSocketBridge::startTry(uint32_t now)
 {
     const wifi::Network& n = _list.at(_order.index[_order_pos]);
     applyAddress(n);
-    WiFi.begin(n.ssid, n.pass);
+    if (_pin_channel && std::strcmp(n.ssid, _pin_ssid) == 0) {
+        WiFi.begin(n.ssid, n.pass, _pin_channel, _pin_bssid);  // the pinned access point, which the scan saw
+        ESP_LOGI(TAG, "Wi-Fi: joining the pinned access point %02X:%02X:%02X:%02X:%02X:%02X (channel %d)",
+                 _pin_bssid[0], _pin_bssid[1], _pin_bssid[2], _pin_bssid[3], _pin_bssid[4], _pin_bssid[5],
+                 static_cast<int>(_pin_channel));
+    } else {
+        WiFi.begin(n.ssid, n.pass);  // the strongest (setSortMethod)
+    }
     _join  = Join::Try;
     _since = now;
     {
@@ -177,6 +248,21 @@ void WebSocketBridge::joinStep(uint32_t now)
             static char names[kScanMax][wifi::kSsidMax];
             static const char* ptrs[kScanMax];
             size_t count = 0;
+            char pin[18];
+            pinnedAp(pin, sizeof(pin));
+            uint8_t want[6];
+            const bool pinned = pin[0] && parseBssid(pin, want);
+            _pin_channel      = 0;
+            for (int16_t i = 0; pinned && i < n; ++i) {
+                const uint8_t* b = WiFi.BSSID(i);
+                if (b && std::memcmp(b, want, 6) == 0) {
+                    std::memcpy(_pin_bssid, want, 6);
+                    _pin_channel = WiFi.channel(i);
+                    std::snprintf(_pin_ssid, sizeof(_pin_ssid), "%s", WiFi.SSID(i).c_str());
+                    ESP_LOGI(TAG, "Wi-Fi: the pinned access point %s is here (rssi %d)", pin, static_cast<int>(WiFi.RSSI(i)));
+                }
+            }
+            if (pinned && !_pin_channel) ESP_LOGW(TAG, "Wi-Fi: the pinned access point %s is not in range: the strongest", pin);
             for (int16_t i = 0; i < n && count < kScanMax; ++i) {
                 std::snprintf(names[count], wifi::kSsidMax, "%s", WiFi.SSID(i).c_str());
                 ptrs[count] = names[count];
@@ -216,10 +302,52 @@ void WebSocketBridge::joinStep(uint32_t now)
 }
 
 // The web page's scan, while connected (an async scan keeps the link up).
+// Pinned to an access point but on another (it was not in range when joining): every kPinCheckMs, scan
+// (async, the link stays up) and go back to it when it is usable. A new pin moves the head at once.
+void WebSocketBridge::pinStep(uint32_t now)
+{
+    char pin[18];
+    pinnedAp(pin, sizeof(pin));
+    const bool on_pin = pin[0] && WiFi.BSSIDstr().equalsIgnoreCase(pin);
+    if (!_page_scanning && !_pin_scanning && _pin_changed.exchange(false) && pin[0] && !on_pin) {
+        ESP_LOGI(TAG, "Wi-Fi: moving to the pinned access point %s", pin);
+        WiFi.disconnect();  // the loop sees Wi-Fi down: joinStep scans and joins it
+        return;
+    }
+    if (!pin[0] || on_pin) {
+        if (_pin_scanning) {
+            WiFi.scanDelete();
+            _pin_scanning = false;
+        }
+        return;
+    }
+    if (!_pin_scanning) {
+        if (_page_scanning || now - _pin_check_at < kPinCheckMs) return;
+        _pin_check_at = now;
+        if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) return;
+        _pin_scanning = true;
+        return;
+    }
+    const int16_t n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return;
+    int best = -128;
+    for (int16_t i = 0; i < n; ++i) {
+        if (WiFi.BSSIDstr(i).equalsIgnoreCase(pin)) best = std::max(best, static_cast<int>(WiFi.RSSI(i)));
+    }
+    WiFi.scanDelete();
+    _pin_scanning = false;
+    if (best >= kPinMinRssi) {
+        ESP_LOGI(TAG, "Wi-Fi: the pinned access point %s is back (rssi %d): moving to it", pin, best);
+        WiFi.disconnect();
+    } else {
+        ESP_LOGI(TAG, "Wi-Fi: the pinned access point %s is still not in range", pin);
+    }
+}
+
 void WebSocketBridge::pageScanStep()
 {
     if (!_page_scanning) {
-        if (!_scan_wanted.exchange(false)) return;
+        if (_pin_scanning || !_scan_wanted.exchange(false)) return;
         if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) return;
         _page_scanning = true;
         _scan_busy     = true;
@@ -259,10 +387,25 @@ void WebSocketBridge::taskLoop()
     // Joining is ours (joinStep): the driver's own reconnect would fight it, and
     // could only ever reconnect to the one network it last knew.
     WiFi.setAutoReconnect(false);
+    // Join the strongest access point of the network (2026-12-07): the default (fast scan) takes the first
+    // that answers, and in a mesh with several on one channel that was at times the far one (-76 dBm against
+    // -43); the head then stayed there, with gaps of seconds.
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+    // Why the Wi-Fi went (the driver's reason: beacon timeout, the access point sent us off, ...).
+    WiFi.onEvent(
+        [](arduino_event_id_t, arduino_event_info_t info) {
+            const auto reason = static_cast<wifi_err_reason_t>(info.wifi_sta_disconnected.reason);
+            ESP_LOGW(TAG, "Wi-Fi: left the access point: reason %d (%s), rssi %d", static_cast<int>(reason),
+                     WiFi.disconnectReasonName(reason), static_cast<int>(info.wifi_sta_disconnected.rssi));
+        },
+        ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     ESP_LOGI(TAG, "Wi-Fi as %s", _cfg.hostname);
 
     bool wifi_prev          = false;
     uint32_t status_refresh = 0;
+    uint32_t rssi_mark      = millis();
+    int rssi_min = 0, rssi_max = -128;  // this minute's signal (min > max: none yet)
     uint32_t backoff_mark   = millis();
     uint32_t link_mark      = millis();  // the Pi link was last up (or the task started)
     uint32_t rejoin_mark    = millis();  // the last self-repair rejoin
@@ -302,7 +445,11 @@ void WebSocketBridge::taskLoop()
             if (wifi) {
                 _join = Join::Joined;
                 WiFi.localIP().toString().toCharArray(_status.ip, sizeof(_status.ip));
-                ESP_LOGI(TAG, "Wi-Fi connected to '%s', ip=%s rssi=%d", _status.ssid, _status.ip, WiFi.RSSI());
+                WiFi.BSSIDstr().toCharArray(_status.bssid, sizeof(_status.bssid));
+                _pin_check_at = now;  // just scanned while joining
+                _status.channel = static_cast<uint8_t>(WiFi.channel());
+                ESP_LOGI(TAG, "Wi-Fi connected to '%s' (access point %s, channel %u), ip=%s rssi=%d", _status.ssid,
+                         _status.bssid, static_cast<unsigned>(_status.channel), _status.ip, WiFi.RSSI());
             } else {
                 std::strcpy(_status.ip, "0.0.0.0");
                 ESP_LOGW(TAG, "Wi-Fi disconnected");
@@ -311,6 +458,7 @@ void WebSocketBridge::taskLoop()
 
         if (wifi) {
             pageScanStep();
+            pinStep(now);
             if (_creds_changed.exchange(false) && _ws_started) {
                 s_ws.disconnect();  // plain -> TLS after pairing, or a new certificate
                 _ws_started = false;
@@ -357,9 +505,26 @@ void WebSocketBridge::taskLoop()
 
         if (now - status_refresh >= kStatusRefreshMs) {
             status_refresh = now;
-            std::lock_guard<std::mutex> lock(_mutex);
-            _status.rssi                  = wifi ? WiFi.RSSI() : 0;
-            _status.reconnect_interval_ms = _reconnect_ms;
+            const int rssi = wifi ? WiFi.RSSI() : 0;
+            {
+                std::lock_guard<std::mutex> lock(_mutex);
+                _status.rssi                  = rssi;
+                _status.reconnect_interval_ms = _reconnect_ms;
+            }
+            // The signal over each minute, into the log (the panel's Logs page shows it beside the drops).
+            if (wifi && rssi != 0) {
+                rssi_min = std::min(rssi_min, rssi);
+                rssi_max = std::max(rssi_max, rssi);
+            }
+            if (now - rssi_mark >= 60000) {
+                rssi_mark = now;
+                if (rssi_min <= rssi_max) {
+                    ESP_LOGI(TAG, "Wi-Fi: rssi %d..%d dBm over the last minute (access point %s, channel %u)",
+                             rssi_min, rssi_max, _status.bssid, static_cast<unsigned>(_status.channel));
+                }
+                rssi_min = 0;
+                rssi_max = -128;
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(2));

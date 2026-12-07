@@ -21,6 +21,7 @@ function connect() {
     refusals = 0;
     pill("pillLink", "panel connected", "ok");
     if (currentPage === "logs" && !logData) loadLogs();  // the page opened on Logs
+    if (currentPage === "settings") hwShow();
   };
   ws.onclose = (ev) => {
     // Logged out (everywhere), or refused before opening (the login ended): to the login page.
@@ -1248,6 +1249,33 @@ function showSecurity(sec) {
   }
 }
 
+// ------------------------------------------------------------------ the head's Wi-Fi (2026-12-07)
+// Which access point of the mesh the head is on, and the pin (`wifi head`, stackchan/head_wifi.py).
+function hwShow() {
+  ask("wifi head", (msg) => { $("hwState").textContent = msg.text; });
+}
+
+function hwPin(what) {
+  $("hwState").textContent = "…";
+  ask(`wifi head pin ${what}`, (msg) => {
+    $("hwState").textContent = msg.text;
+    setTimeout(hwShow, 8000);  // after a move the head is back on the network in a few seconds
+  });
+}
+
+function setupHeadWifi() {
+  $("hwRefresh").onclick = hwShow;
+  $("hwHere").onclick = () => hwPin("here");
+  $("hwAuto").onclick = () => hwPin("auto");
+  $("hwForm").onsubmit = (e) => {
+    e.preventDefault();
+    const v = $("hwBssid").value.trim();
+    if (!/^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/.test(v)) { $("hwState").textContent = "An access point looks like AA:BB:CC:DD:EE:FF."; return; }
+    hwPin(v);
+  };
+  window.addEventListener("hashchange", () => { if (location.hash === "#settings") hwShow(); });
+}
+
 function setupSecurity() {
   $("pwSave").onclick = () => {
     const cur = $("pwCurrent").value, a = $("pwNew").value, b = $("pwNew2").value;
@@ -1888,6 +1916,7 @@ setupPages();
 setupTheme();
 setupSecurity();
 setupLogs();
+setupHeadWifi();
 $("calHeight").oninput = () => (calHeightTouched = true);
 $("calOffsetX").oninput = () => (calOffsetTouched.x = true);
 $("calOffsetY").oninput = () => (calOffsetTouched.y = true);

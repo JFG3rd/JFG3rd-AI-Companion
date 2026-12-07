@@ -65,6 +65,9 @@ struct BridgeStatus {
     bool ws_connected     = false;
     char ip[16]           = "0.0.0.0";
     int32_t rssi          = 0;
+    char bssid[18]        = "";  // the access point joined (a mesh has several with one name)
+    uint8_t channel       = 0;
+    char pinned_ap[18]    = "";  // setPinnedAp ("" = the strongest)
     uint32_t ws_connects  = 0;
     uint32_t tx_dropped   = 0;
     uint32_t rx_dropped   = 0;
@@ -104,12 +107,20 @@ public:
     bool secure() const { return _secure.load(); }
     static constexpr size_t kPemMax = 1600;
 
+    // The pinned access point (2026-12-07; the user: the head belongs on the FRITZ!Repeater 6000): a BSSID
+    // "AA:BB:CC:DD:EE:FF", or "" for the strongest. Saved (NVS "net"/"ap_pin"). Joining takes it when the scan
+    // sees it, else the strongest; on another access point the head looks for it every 10 minutes and goes
+    // back. A change moves the head at once. False: not a BSSID.
+    bool setPinnedAp(const char* bssid);
+    void pinnedAp(char* out, size_t cap) const;
+
 private:
     static void taskEntry(void* arg);
     void taskLoop();
     void joinStep(uint32_t now);
     void startTry(uint32_t now);
     void pageScanStep();
+    void pinStep(uint32_t now);
     void applyAddress(const wifi::Network& n);
     void onWsEvent(int type, uint8_t* payload, size_t length);
     void startOta();
@@ -155,6 +166,15 @@ private:
     size_t _order_pos   = 0;
     uint32_t _since     = 0;   // when the current step started
     uint32_t _wait_ms   = 0;
+
+    // The pinned access point (under _mutex; loaded in begin()).
+    char _pin[18] = "";
+    std::atomic<bool> _pin_changed{false};
+    uint8_t _pin_bssid[6] = {};   // where the last join scan saw it (network task)
+    int32_t _pin_channel  = 0;    // 0: not seen in the last scan
+    char _pin_ssid[33]    = "";   // its network name
+    bool _pin_scanning    = false;  // a scan for it while on another access point
+    uint32_t _pin_check_at = 0;
 
     // The web page's scan.
     std::atomic<bool> _scan_wanted{false};

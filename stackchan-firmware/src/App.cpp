@@ -1239,6 +1239,9 @@ void App::portalStatus(JsonDocument& doc)
     doc["link_tls"]         = _bridge.secure();
     doc["reset_reason"]  = runlog::resetReason();
     doc["net_rejoins"]   = _bridge.status().rejoins;
+    doc["wifi_bssid"]    = _bridge.status().bssid;
+    doc["wifi_channel"]  = _bridge.status().channel;
+    doc["wifi_ap_pin"]   = _bridge.status().pinned_ap;  // "" = the strongest
     doc["camera"]        = _camera.sensor();
     doc["camera_mode"]   = _camera.mode();
     doc["camera_locked"] = WebPortal::cameraLocked();

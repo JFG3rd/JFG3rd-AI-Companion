@@ -248,6 +248,20 @@ void postIp(Job& job)
     restartSoon();
 }
 
+// POST /api/network/ap {"bssid": "AA:BB:CC:DD:EE:FF" | ""} (2026-12-07): pin the head to one access point of
+// its network, or "" for the strongest. Saved; the head moves at once (its Pi link drops for a few seconds).
+void postAp(Job& job)
+{
+    JsonDocument doc;
+    if (!readBody(job, doc)) return;
+    const char* bssid = doc["bssid"] | "";
+    if (!bridge || !bridge->setPinnedAp(bssid)) {
+        job.reply(400, "text/plain", "The access point must look like AA:BB:CC:DD:EE:FF (or be empty).");
+        return;
+    }
+    job.reply(200, "text/plain", bssid[0] ? "Pinned. The head moves to it now if it is elsewhere." : "Not pinned: the strongest.");
+}
+
 void postReboot(Job& job)
 {
     job.reply(200, "text/plain", "Restarting.");
@@ -501,6 +515,7 @@ esp_err_t hSaveWifi(httpd_req_t* r) { return queued(r, postSaveWifi); }
 esp_err_t hOrder(httpd_req_t* r) { return queued(r, postOrder); }
 esp_err_t hForget(httpd_req_t* r) { return queued(r, postForget); }
 esp_err_t hIp(httpd_req_t* r) { return queued(r, postIp); }
+esp_err_t hAp(httpd_req_t* r) { return queued(r, postAp); }
 esp_err_t hReboot(httpd_req_t* r) { return queued(r, postReboot); }
 esp_err_t hForgetPi(httpd_req_t* r) { return queued(r, postForgetPi); }
 
@@ -525,6 +540,7 @@ const httpd_uri_t kRoutes[] = {
     {"/api/network/order", HTTP_POST, nullptr, reinterpret_cast<void*>(hOrder)},
     {"/api/network/forget", HTTP_POST, nullptr, reinterpret_cast<void*>(hForget)},
     {"/api/network/ip", HTTP_POST, nullptr, reinterpret_cast<void*>(hIp)},
+    {"/api/network/ap", HTTP_POST, nullptr, reinterpret_cast<void*>(hAp)},
     {"/api/pair/forget", HTTP_POST, nullptr, reinterpret_cast<void*>(hForgetPi)},
     {"/reboot", HTTP_POST, nullptr, reinterpret_cast<void*>(hReboot)},
     {"/api/camera.jpg", HTTP_GET, nullptr, reinterpret_cast<void*>(hCameraJpg)},

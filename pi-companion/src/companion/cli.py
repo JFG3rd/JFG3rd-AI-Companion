@@ -54,6 +54,8 @@ camera what|scan [en|de]  the body camera: Claude says what it sees / reads a do
                     camera size WxH (the photo resolution, e.g. 1920x1080), camera countdown off|1..5
 camera head see|snap  the head camera (in the face): Claude says what the robot sees / a picture
 vision [faces on|off]  eye contact: the Pi finds faces in the head camera while someone is near
+wifi head           the head's Wi-Fi access point (a mesh has several), its signal and the pin;
+                    wifi head pin AA:BB:CC:DD:EE:FF|here|auto (here: the one it is on; auto: the strongest)
 pair [list]         robot CA fingerprint, devices waiting to pair (with their codes), paired devices;
                     pair accept|reject|forget DEVICE_ID (as on the panel's Login & security card)
 privacy on          privacy on: it stops listening (only the red key on the body switches it off)
@@ -137,6 +139,7 @@ from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.where import describe as radar_where
 from companion.services.latency import LatencyTracker
+from companion.stackchan import device_web, head_wifi
 from companion.stackchan.protocol import (
     BODY_CHOICES,
     BODY_SHIFT_MAX_MM,
@@ -557,6 +560,14 @@ def parse_command(line: str) -> Command | None:
         if what in ("accept", "reject", "forget") and len(raw_args) == 2:
             return Command("pair", (what, raw_args[1]))
         raise CommandError("pair [list] | pair accept|reject|forget DEVICE_ID")
+    if name == "wifi":  # the head's access point (2026-12-07)
+        if raw_args == ["head"] or [a.lower() for a in raw_args] == ["head"]:
+            return Command("wifi", ("status",))
+        if len(raw_args) == 3 and raw_args[0].lower() == "head" and raw_args[1].lower() == "pin":
+            what = raw_args[2] if ":" in raw_args[2] else raw_args[2].lower()
+            if what in ("here", "auto") or head_wifi.BSSID.match(what):
+                return Command("wifi", ("pin", what))
+        raise CommandError("wifi head | wifi head pin AA:BB:CC:DD:EE:FF|here|auto")
     if name == "vision":  # eye contact (M9 slice 2)
         if not raw_args:
             return Command("vision", ("status",))
@@ -958,6 +969,11 @@ class CommandRunner:
                 return await self._camera(str(cmd.args[0]), cmd.args[1])
             case "vision":
                 return self._vision(str(cmd.args[0]))
+            case "wifi":
+                base = device_web.base(self._server.session(Role.HEAD))
+                if cmd.args[0] == "pin":
+                    return await head_wifi.pin(base, str(cmd.args[1]))
+                return head_wifi.describe(await head_wifi.status(base))
             case "pair":
                 return self._pair(str(cmd.args[0]), str(cmd.args[1]))
             case "mute":
