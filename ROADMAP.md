@@ -379,6 +379,17 @@ only on an explicit request and stay on the Pi, with retention limits and delete
 
 - Tool execution on the Pi: MCP, Home Assistant/HomeKit, calendar, reminders, weather, timers, music
 - [x] Pulled forward (2026-12-02): the weather (`get_weather`) and web search as Claude's tools; the clock card
+- **Everyday functions** (user, 2026-12-08: "what other special functions can you come up with and build as
+  standards?"; all eight chosen). Common questions answered on the Pi without Claude (strict voice commands),
+  free-form ones by Claude with the same functions as tools; cards on the body, no firmware changes; things said
+  unasked wait for someone near, a free robot and the end of the quiet hours (`announce.py`):
+  - [x] 1. Weather (2026-12-08): kept an hour (5–360 min); "what's the weather / tomorrow / the air" answered
+    on the Pi; the DWD's official warnings (moderate and above by default): a red card, the status bar, said
+    once; air quality and pollen
+  - [ ] 2. Timers, alarms, reminders and medication (repeat until "done")
+  - [ ] 3. Morning briefing; shopping and to-do lists
+  - [ ] 4. News headlines (tagesschau, BBC); public-transport departures (BVG/VBB)
+  - [ ] 5. Internet radio (PyAV on the Pi; 16 kHz until the audio link is widened)
 - StackChan shows thinking / working / success / failure; tools never block local animation
 
 ## Milestone 12: Polish, Reliability and Deployment

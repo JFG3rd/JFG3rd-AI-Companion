@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from companion.cards import clock as clock_card
+from companion.cards import warning as warning_card
 from companion.cards.store import CardStore
 from companion.cards.weather import render
 from companion.stackchan.protocol import MsgType, Role, image_card_fields
@@ -19,7 +20,8 @@ log = logging.getLogger(__name__)
 WEATHER_CARD_ID = "weather"
 WEATHER_TTL_S = 0  # until a tap on it or "thanks" (user, 2026-12-02)
 CLOCK_CARD_ID = "time"
-DISMISSABLE = {WEATHER_CARD_ID, CLOCK_CARD_ID}  # the cards "thanks" (or a tap) closes; no timer
+WARNING_CARD_ID = "warning"
+DISMISSABLE = {WEATHER_CARD_ID, CLOCK_CARD_ID, WARNING_CARD_ID}  # "thanks" (or a tap) closes them
 
 
 class CardShow:
@@ -27,6 +29,7 @@ class CardShow:
         self._server = server
         self._store = store
         self._weather = weather
+        self.alerts: Any = None  # WeatherAlerts (weather_alerts.py): warnings on the weather card
         self._clock: tuple[str, bool, int] | None = None  # (lang, full, minute) of the clock card shown
 
     async def weather(
@@ -41,6 +44,8 @@ class CardShow:
             if error:
                 return text
             forecast = self._weather.last
+        if self.alerts is not None and place is None:
+            forecast = {**forecast, "warnings": self.alerts.active()}
         path = self._store.add(lambda w, h: render(forecast, w, h, lang))
         title = f"Weather: {str(forecast.get('place', '')).split(',')[0]}"[:48]
         fields = image_card_fields(path, WEATHER_CARD_ID, ttl_s, title=title, full=full)
@@ -51,6 +56,21 @@ class CardShow:
         if not reply.get("ok"):
             return f"the body refused the card: {reply.get('error')}"
         return f"weather card shown for {forecast.get('place')}"
+
+    async def warning(self, alert: dict[str, Any], lang: str = "en", full: bool = False) -> str:
+        """An official weather warning, in red, until a tap or "thanks"."""
+        if self._server.session(Role.BODY) is None:
+            return "the body is not connected"
+        path = self._store.add(lambda w, h: warning_card.render(alert, w, h, lang))
+        title = (alert.get("event_de") if lang == "de" else str(alert.get("event", "")).capitalize())[:48]
+        fields = image_card_fields(path, WARNING_CARD_ID, 0, title=title, full=full)
+        try:
+            reply = await self._server.request(MsgType.DISPLAY_SHOW, to=Role.BODY, **fields)
+        except (NotConnectedError, TimeoutError) as exc:
+            return f"no warning card: {exc}"
+        if not reply.get("ok"):
+            return f"the body refused the card: {reply.get('error')}"
+        return f"warning card shown: {alert.get('event')}"
 
     async def clock(self, lang: str = "en", full: bool = False) -> str:
         """The clock card: the time, the date and this month's calendar; redrawn each minute while up."""

@@ -162,8 +162,25 @@
     </div>
     <div class="row inline-inputs">
       <label for="weatherKeep">Keep the weather for</label>
-      <input type="number" id="weatherKeep" min="1" max="180" step="1"> <span>minutes</span>
-      <small>(a new forecast only after that; asking again within it costs nothing)</small>
+      <input type="number" id="weatherKeep" min="5" max="360" step="5"> <span>minutes</span>
+      <small>(a new forecast only after that; "what's the weather?" is answered by the robot itself, without Claude)</small>
+    </div>
+    <div class="row inline-inputs">
+      <label><input type="checkbox" id="warnOn"> Official weather warnings</label>
+      <label for="warnLevel">from</label>
+      <select id="warnLevel">
+        <option value="minor">minor (frost too)</option>
+        <option value="moderate">moderate (gales, heavy rain, black ice)</option>
+        <option value="severe">severe (storms, heavy snow)</option>
+        <option value="extreme">extreme only</option>
+      </select>
+      <button id="warnTest" title="A made-up severe warning for 30 minutes: the card, the status bar and the announcement">Test</button>
+    </div>
+    <p class="live" id="warnNow"></p>
+    <div class="row inline-inputs">
+      <label for="quietFrom">Quiet hours: nothing is said unasked from</label>
+      <input type="time" id="quietFrom"> <label for="quietTo">to</label> <input type="time" id="quietTo">
+      <small>(warnings still show on the card and the status bar)</small>
     </div>
     <p class="live" id="claudeLast"></p>
     <ul class="heard" id="claudeSources"></ul>

@@ -93,7 +93,10 @@ cost                what Claude cost (counted by the robot at list prices): cost
 clock [full] [en|de]  the clock card on the body: the time, the date, this month (also by voice)
 weather [PLACE]     the weather Claude would get (Open-Meteo; no place: where the robot is);
                     weather card [en|de] [PLACE]: the weather card on the body (weather full: full screen);
-                    weather keep MIN: how long a forecast is reused (1..180, default 30)
+                    weather keep MIN: how long a forecast is reused (5..360, default 60);
+                    weather warnings [on|off|level minor|moderate|severe|extreme|every MIN|check|test]:
+                    official warnings (DWD, Germany): said once, a red card, the status bar
+quiet [HH:MM HH:MM]  the quiet hours: nothing is said unasked (warnings...) between them (default 22:00 07:00)
 profile             who the robot lives with (T1): status; profile name|languages|about [TEXT];
                     profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
                     on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
@@ -459,11 +462,34 @@ def parse_command(line: str) -> Command | None:
         if not set(args) <= {"full", "en", "de"}:
             raise CommandError("clock [full] [en|de]")
         return Command("clock", ("full" in args, "de" if "de" in args else "en"))
+    if name == "quiet":
+        if raw_args and len(raw_args) != 2:
+            raise CommandError("quiet [HH:MM HH:MM] (the same twice: no quiet hours)")
+        return Command("quiet", tuple(raw_args))
     if name == "weather":
         if raw_args and raw_args[0].lower() == "keep":
             if len(raw_args) != 2 or not raw_args[1].isdigit():
-                raise CommandError("weather keep MINUTES (1..180)")
+                raise CommandError("weather keep MINUTES (5..360)")
             return Command("weather", ("keep", int(raw_args[1])))
+        if raw_args and raw_args[0].lower() in ("warnings", "warning", "alerts"):
+            rest = [a.lower() for a in raw_args[1:]]
+            ok = (
+                rest in ([], ["on"], ["off"], ["check"], ["test"])
+                or (
+                    len(rest) == 2
+                    and rest[0] == "level"
+                    and rest[1] in ("minor", "moderate", "severe", "extreme")
+                )
+                or (
+                    len(rest) == 2
+                    and rest[0] == "test"
+                    and rest[1] in ("minor", "moderate", "severe", "extreme")
+                )
+                or (len(rest) == 2 and rest[0] == "every" and rest[1].isdigit())
+            )
+            if not ok:
+                raise CommandError("weather warnings [on|off|level LEVEL|every MIN|check|test [LEVEL]]")
+            return Command("weather", ("warnings", *rest))
         if raw_args and raw_args[0].lower() in ("card", "full"):
             rest = raw_args[1:]
             lang = rest[0].lower() if rest and rest[0].lower() in ("en", "de") else "en"
@@ -843,6 +869,9 @@ class CommandRunner:
         self.profile: Profile | None = None  # who it lives with, places, notes (T1); set by the assistant
         self.weather: Weather | None = None  # the get_weather tool (T2); set by the assistant
         self.cards: Any = None  # CardShow (cards/show.py): cards the Pi draws for the body (T3)
+        self.alerts: Any = None  # WeatherAlerts (weather_alerts.py): official warnings (2026-12-08)
+        self.on_new_warning: Any = None  # what the companion does with a new warning (card, said once)
+        self.announcer: Any = None  # Announcer (announce.py): the quiet hours
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
         self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
@@ -935,6 +964,13 @@ class CommandRunner:
                 return self._profile(cmd.args)
             case "weather":
                 return await self._weather(cmd.args)
+            case "quiet":
+                if self.announcer is None:
+                    return "announcements are not set up in this companion"
+                if cmd.args:
+                    return self.announcer.set_quiet(str(cmd.args[0]), str(cmd.args[1]))
+                start, end = self.announcer.quiet
+                return f"quiet hours {start}-{end}" + (" (now)" if self.announcer.quiet_now() else "")
             case "clock":
                 if self.cards is None:
                     return "cards are not set up in this companion"
@@ -1263,11 +1299,38 @@ class CommandRunner:
                 return c.set_body(str(args[1]))
         return c.describe()
 
+    async def _warnings(self, args: tuple[Any, ...]) -> str:
+        alerts = self.alerts
+        if alerts is None:
+            return "weather warnings are not set up in this companion"
+        match args:
+            case ("on",) | ("off",):
+                return alerts.set_enabled(args[0] == "on")
+            case ("level", level):
+                return alerts.set_level(str(level))
+            case ("every", minutes):
+                return alerts.set_every(int(minutes))
+            case ("check",):
+                try:
+                    await asyncio.to_thread(alerts.check)
+                except Exception as exc:
+                    return f"cannot reach the warning service: {exc}"
+                if self.on_new_warning is not None:
+                    await alerts.deliver(self.on_new_warning)
+            case ("test", *level):
+                alert = alerts.add_test(str(level[0]) if level else "severe")
+                if self.on_new_warning is not None:
+                    await alerts.deliver(self.on_new_warning)
+                return f"test warning added ({alert['severity']}, 30 minutes): {alert['spoken']['en']}"
+        return alerts.describe()
+
     async def _weather(self, args: tuple[Any, ...]) -> str:
         if self.weather is None:
             return "the weather is not set up in this companion"
         if args and args[0] == "keep":
             return self.weather.set_keep(int(args[1]))
+        if args and args[0] == "warnings":
+            return await self._warnings(args[1:])
         if args and args[0] in ("card", "full"):
             if self.cards is None:
                 return "cards are not set up in this companion"

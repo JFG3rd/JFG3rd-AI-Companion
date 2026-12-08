@@ -339,6 +339,7 @@ function showState(s) {
   showCosts(s.costs);
   showArchive(s.archive);
   setNumberIfIdle("weatherKeep", s.weather_keep_min);
+  showWarnings(s.warnings, s.quiet);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
@@ -978,6 +979,27 @@ function setupCosts() {
   $("costWarn").onchange = (e) => { if (e.target.value !== "") send(`cost warn ${e.target.value}`); };
   $("costBody").onchange = (e) => { send(`cost body ${e.target.value}`); e.target.blur(); };
   $("weatherKeep").onchange = (e) => { if (e.target.value !== "") send(`weather keep ${Math.round(e.target.value)}`); };
+  $("warnOn").onchange = (e) => send(`weather warnings ${e.target.checked ? "on" : "off"}`);
+  $("warnLevel").onchange = (e) => { send(`weather warnings level ${e.target.value}`); e.target.blur(); };
+  $("warnTest").onclick = () => send("weather warnings test");
+  const quiet = () => { if ($("quietFrom").value && $("quietTo").value) send(`quiet ${$("quietFrom").value} ${$("quietTo").value}`); };
+  $("quietFrom").onchange = quiet;
+  $("quietTo").onchange = quiet;
+}
+
+// Official weather warnings and the quiet hours (2026-12-08)
+function showWarnings(w, quiet) {
+  if (w) {
+    if (document.activeElement !== $("warnOn")) $("warnOn").checked = !!w.enabled;
+    if (document.activeElement !== $("warnLevel")) $("warnLevel").value = w.level;
+    const now = (w.active || []).map((a) => `⚠ ${a.event} (${a.severity}) ${a.span ? a.span.en : ""}`);
+    $("warnNow").textContent = !w.enabled ? "Warnings off."
+      : now.length ? now.join(" · ") : `No warning at this level (${w.service}).`;
+  }
+  if (quiet) {
+    if (document.activeElement !== $("quietFrom")) $("quietFrom").value = quiet[0].padStart(5, "0");
+    if (document.activeElement !== $("quietTo")) $("quietTo").value = quiet[1].padStart(5, "0");
+  }
 }
 
 // ------------------------------------------------------------------ profile (T1)

@@ -34,9 +34,11 @@ MOON = (230, 230, 200)
 
 LABELS = {
     "en": {"feels": "feels like", "wind": "wind", "now": "Now", "rain": "rain",
-           "days": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), "today": "Today"},
+           "days": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), "today": "Today",
+           "air": "air", "pollen": "pollen"},
     "de": {"feels": "gefühlt", "wind": "Wind", "now": "Jetzt", "rain": "Regen",
-           "days": ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"), "today": "Heute"},
+           "days": ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"), "today": "Heute",
+           "air": "Luft", "pollen": "Pollen"},
 }  # fmt: skip
 SKY_DE = {
     "clear sky": "klar",
@@ -209,7 +211,19 @@ def render(w: dict[str, Any], width: int, height: int, lang: str = "en") -> Imag
 
     now = w.get("now", {})
     place = str(w.get("place", "")).split(",")[0]
-    title, tf = _fit(d, place, width - 2 * pad, 7.5 * unit)
+    warnings = w.get("warnings") or []
+    title_w = width - 2 * pad
+    if warnings:  # an official warning: a red label at the top right (2026-12-08)
+        a = warnings[0]
+        label = "⚠ " + (a.get("event_de") if lang == "de" else str(a.get("event", "")).capitalize())
+        label, lf = _fit(d, label, (width - 2 * pad) * 0.55, 5.6 * unit, bold=True)
+        lw = d.textlength(label, font=lf) + 3 * unit
+        d.rounded_rectangle(
+            (width - pad - lw, pad, width - pad, pad + lf.size * 1.5), radius=8, fill=(214, 48, 49)
+        )
+        d.text((width - pad - lw / 2, pad + lf.size * 0.75), label, font=lf, fill=TEXT, anchor="mm")
+        title_w -= lw + 2 * unit
+    title, tf = _fit(d, place, title_w, 7.5 * unit)
     d.text((pad, pad), title, font=tf, fill=TEXT)
     y0 = pad + tf.size * 1.35
 
@@ -230,6 +244,18 @@ def render(w: dict[str, Any], width: int, height: int, lang: str = "en") -> Imag
     ):
         text, f = _fit(d, line, now_w, 5.6 * unit)
         d.text((pad, y), text, font=f, fill=TEXT if line == described else MUTED)
+        y += f.size * 1.3
+    air = w.get("air") or {}
+    if air.get("aqi") is not None:  # the air quality and high pollen (2026-12-08)
+        from companion.llm.weather import POLLEN_DE, aqi_level
+
+        line = f"{lab['air']} {aqi_level(air.get('aqi'), lang)}"
+        high = air.get("pollen_high") or []
+        if high:
+            names = ", ".join(POLLEN_DE[k] if lang == "de" else k for k in high)
+            line += f" · {lab['pollen']}: {names}"
+        text, f = _fit(d, line, now_w, min(5.0 * unit, f.size))  # no bigger than the line above
+        d.text((pad, y), text, font=f, fill=MUTED)
         y += f.size * 1.3
 
     # The next hours (every 2nd hour) and the next days.

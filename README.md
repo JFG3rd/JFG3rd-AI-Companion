@@ -60,9 +60,12 @@ even while it is thinking.
 - **Talks with Claude:** answers in the language you used (Claude Opus 5.5 by default; Sonnet or Haiku to choose).
   It knows your name, your languages, a few things about you and where it is (home or the hospital, by the
   network it is on), and keeps notes you give it by voice ("remember that ...", "forget ...").
-- **Looks things up:** the weather (Open-Meteo, kept 30 minutes) and the web (Anthropic's web search), and
-  shows a **weather card** on the body; "what time is it?" shows a **clock card** with the date and this month.
-  Cards stay until you tap them or say "thanks".
+- **Looks things up:** the weather (Open-Meteo, kept an hour; "what's the weather?" answered by the robot itself,
+  without Claude), the air quality and pollen, and the web (Anthropic's web search), and shows a **weather card**
+  on the body; "what time is it?" shows a **clock card** with the date and this month. Cards stay until you tap
+  them or say "thanks".
+- **Warns you:** the German weather service's official warnings (DWD) for where it is: a red card, a red status
+  bar line, and said once when you are near (not at night).
 - **Voice commands** without Claude: stop, privacy on, follow me / stop tracking me, hold still, louder,
   quieter, the time, calibrate the radar, remember / forget, thanks.
 - **Keeps an eye on the money:** counts what each answer costs, shows the credit left on the panel and on the

@@ -1,7 +1,9 @@
 """The weather tool Claude can call (M6, T2): Open-Meteo, free and without a key.
 
 Only the place's name (to find it) and its coordinates (for the forecast) go to Open-Meteo.
-The last result is kept for the weather card on the body (T3).
+The last result is kept for the weather card on the body (T3). Since 2026-12-08 also the air
+quality and pollen (Open-Meteo's air-quality API, Europe), and ``spoken()``: the weather said by
+the robot itself, without Claude ("what's the weather?").
 """
 
 from __future__ import annotations
@@ -21,9 +23,21 @@ log = logging.getLogger(__name__)
 
 GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 TIMEOUT_S = 8.0
-KEEP_MIN = 30  # a forecast is reused this long (user, 2026-12-02: 30 minutes; set on the panel)
-KEEP_RANGE = (1, 180)
+# A forecast is reused this long (user, 2026-12-02: 30 minutes; 2026-12-08: "at least an hour, adjustable").
+KEEP_MIN = 60
+KEEP_RANGE = (5, 360)
+POLLEN = ("alder", "birch", "grass", "mugwort", "ragweed")
+POLLEN_DE = {"alder": "Erle", "birch": "Birke", "grass": "Gräser", "mugwort": "Beifuß", "ragweed": "Ambrosia"}
+# grains/m³ from which a pollen count is "high" (grass pollen bothers at lower counts) and "moderate"
+POLLEN_HIGH = {"grass": 50.0}
+POLLEN_HIGH_DEFAULT = 100.0
+POLLEN_MODERATE = 20.0
+AQI_LEVELS = (
+    (20, "good", "gut"), (40, "fair", "ordentlich"), (60, "moderate", "mäßig"), (80, "poor", "schlecht"),
+    (100, "very poor", "sehr schlecht"), (10**9, "extremely poor", "extrem schlecht"),
+)  # fmt: skip
 
 # WMO weather codes (Open-Meteo's weather_code).
 CODES = {
@@ -91,6 +105,7 @@ class Weather:
                 if KEEP_RANGE[0] <= keep <= KEEP_RANGE[1]:
                     self.keep_min = keep
         self._fetch = fetch
+        self.alerts: Callable[[], list[dict[str, Any]]] | None = None  # active warnings (weather_alerts.py)
         self._places: dict[str, dict[str, Any]] = {}
         self._cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
         self.last: dict[str, Any] | None = None  # the last forecast, for the body's card (T3)
@@ -186,9 +201,48 @@ class Weather:
                 )
             ],
         }  # fmt: skip
+        result["air"] = self._air(p)
         self._cache[key] = (time.monotonic(), result)
         self.last = result
         return result
+
+    def _air(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        """The air quality index and pollen now (Europe; pollen only in season); None if unavailable."""
+        try:
+            data = self._fetch(
+                AIR_URL,
+                {
+                    "latitude": p["latitude"],
+                    "longitude": p["longitude"],
+                    "current": "european_aqi,pm2_5," + ",".join(f"{k}_pollen" for k in POLLEN),
+                    "timezone": "auto",
+                },
+            )
+        except Exception as exc:  # the forecast is what matters: the air is extra
+            log.info("weather: no air quality: %s", exc)
+            return None
+        cur = data.get("current") or {}
+        aqi = cur.get("european_aqi")
+        pollen = {
+            k: float(v) for k in POLLEN if isinstance(v := cur.get(f"{k}_pollen"), int | float) and v > 0
+        }
+        return {
+            "aqi": aqi,
+            "aqi_level": aqi_level(aqi, "en"),
+            "pm2_5": cur.get("pm2_5"),
+            "pollen": pollen,
+            "pollen_high": [k for k, v in pollen.items() if v >= POLLEN_HIGH.get(k, POLLEN_HIGH_DEFAULT)],
+            "pollen_moderate": [
+                k for k, v in pollen.items() if POLLEN_MODERATE <= v < POLLEN_HIGH.get(k, POLLEN_HIGH_DEFAULT)
+            ],
+        }
+
+    def spoken(self, lang: str = "en", day: int = 0, air: bool = False) -> str:
+        """The weather where the robot is, said without Claude: now and today (day 0) or tomorrow
+        (day 1), or the air and pollen; any active warning first. Raises WeatherError."""
+        w = self.forecast(None, 3)
+        warnings = self.alerts() if self.alerts is not None else []
+        return spoken_summary(w, lang, day, warnings, air)
 
     def set_keep(self, minutes: int) -> str:
         """How long a forecast is reused (minutes)."""
@@ -217,4 +271,115 @@ class Weather:
         slim = {**result, "now": {k: v for k, v in result["now"].items() if k != "code"}}
         slim["next_hours"] = [{k: v for k, v in h.items() if k != "code"} for h in result["next_hours"]]
         slim["days"] = [{k: v for k, v in d.items() if k != "code"} for d in result["days"]]
+        if self.alerts is not None and place is None:
+            slim["official_warnings"] = [
+                {k: a.get(k) for k in ("severity", "event", "headline", "onset", "expires", "instruction")}
+                for a in self.alerts()
+            ]
         return json.dumps(slim, ensure_ascii=False), False
+
+
+def aqi_level(aqi: Any, lang: str = "en") -> str | None:
+    """The European air quality index in words (good ... extremely poor)."""
+    if not isinstance(aqi, int | float):
+        return None
+    for top, en, de in AQI_LEVELS:
+        if aqi < top:
+            return de if lang == "de" else en
+    return None
+
+
+def _n(value: Any) -> str:
+    return "?" if value is None else str(round(float(value)))
+
+
+def _sky(text: str, lang: str) -> str:
+    if lang != "de":
+        return text
+    from companion.cards.weather import SKY_DE  # the card's German names
+
+    return SKY_DE.get(text, text)
+
+
+def spoken_summary(
+    w: dict[str, Any],
+    lang: str = "en",
+    day: int = 0,
+    warnings: list[dict[str, Any]] | None = None,
+    air: bool = False,
+) -> str:
+    """A few short sentences from a forecast (Weather.forecast()), English or German."""
+    de = lang == "de"
+    place = str(w.get("place", "")).split(",")[0]
+    parts: list[str] = []
+    if warnings:  # one sentence for all of them: "Weather warning: frost and icy surfaces, until ..."
+        events = [str(a.get("event_de") if de else a.get("event")) for a in warnings]
+        joined = (" und " if de else " and ").join(dict.fromkeys(events))
+        span = (warnings[0].get("span") or {}).get("de" if de else "en", "")
+        head = "Wetterwarnung" if de else "Weather warning"
+        parts.append(f"{head}: {joined}" + (f", {span}." if span else "."))
+    if air:
+        info = w.get("air")
+        if not info:
+            parts.append(
+                "Zur Luft habe ich gerade keine Werte." if de else "I have no air quality figures right now."
+            )
+            return " ".join(parts)
+        level = aqi_level(info.get("aqi"), lang)
+        if level:
+            parts.append(f"Die Luft in {place} ist {level}." if de else f"The air in {place} is {level}.")
+
+        def names(ks: list[str]) -> str:
+            return ", ".join(POLLEN_DE[k] if de else k for k in ks)
+
+        if info.get("pollen_high"):
+            parts.append(
+                f"Viel Pollen: {names(info['pollen_high'])}."
+                if de
+                else f"High pollen: {names(info['pollen_high'])}."
+            )
+        elif info.get("pollen_moderate"):
+            parts.append(
+                f"Etwas Pollen: {names(info['pollen_moderate'])}."
+                if de
+                else f"Some pollen: {names(info['pollen_moderate'])}."
+            )
+        else:
+            parts.append("Kaum Pollen in der Luft." if de else "Hardly any pollen in the air.")
+        return " ".join(parts)
+    days = w.get("days") or []
+    if day == 0:
+        now = w.get("now") or {}
+        t, feels = now.get("temperature_c"), now.get("feels_like_c")
+        sky = _sky(str(now.get("sky", "")), lang)
+        if de:
+            line = f"In {place} sind es {_n(t)} Grad, {sky}"
+            if feels is not None and abs(float(feels) - float(t or 0)) >= 2:
+                line += f", gefühlt {_n(feels)}"
+        else:
+            line = f"In {place} it's {_n(t)} degrees and {sky}"
+            if feels is not None and abs(float(feels) - float(t or 0)) >= 2:
+                line += f", feels like {_n(feels)}"
+        parts.append(line + ".")
+    if len(days) > day:
+        d = days[day]
+        rain = d.get("rain_chance_pct")
+        when = ("Heute" if day == 0 else "Morgen") if de else ("Today" if day == 0 else "Tomorrow")
+        if de:
+            line = f"{when} zwischen {_n(d.get('min_c'))} und {_n(d.get('max_c'))} Grad"
+            if day == 1:
+                line += f", {_sky(str(d.get('sky', '')), lang)}"
+            if rain:
+                line += f", Regenwahrscheinlichkeit {rain} Prozent"
+        else:
+            line = f"{when} between {_n(d.get('min_c'))} and {_n(d.get('max_c'))} degrees"
+            if day == 1:
+                line += f", {_sky(str(d.get('sky', '')), lang)}"
+            if rain:
+                line += f", {rain} percent chance of rain"
+        parts.append(line + ".")
+    info = w.get("air") or {}
+    if day == 0 and info.get("pollen_high"):
+        names = ", ".join(POLLEN_DE[k] if de else k for k in info["pollen_high"])
+        parts.append(f"Viel Pollen: {names}." if de else f"High pollen: {names}.")
+    return " ".join(parts)

@@ -88,6 +88,41 @@ PHRASES: dict[str, tuple[str, ...]] = {
              "what day is today", "what's today's date", "wie spät ist es", "wie spät", "wie viel uhr ist es",
              "wieviel uhr ist es", "uhrzeit", "uhr", "welcher tag ist heute", "was ist heute für ein tag",
              "welches datum haben wir", "datum", "welches datum ist heute"),
+    # The weather said by the robot itself, without Claude (user, 2026-12-08); other weather
+    # questions ("should I take an umbrella to Hamburg?") still go to Claude.
+    "weather": ("weather", "the weather", "what's the weather", "whats the weather", "what is the weather",
+                "what's the weather like", "whats the weather like", "what is the weather like",
+                "how's the weather", "hows the weather", "how is the weather", "what's the weather today",
+                "whats the weather today", "what is the weather today", "what's the weather like today",
+                "what is the weather like today", "how is the weather today", "how's the weather today",
+                "weather today", "the weather today", "will it rain", "will it rain today",
+                "is it going to rain", "is it going to rain today", "do i need an umbrella",
+                "do i need an umbrella today", "how warm is it", "how cold is it", "how warm is it outside",
+                "how cold is it outside", "what's the temperature", "what is the temperature",
+                "weather report", "the forecast", "weather forecast", "the weather forecast",
+                "wetter", "das wetter", "wie ist das wetter", "wie ist das wetter heute",
+                "wie wird das wetter",
+                "wie wird das wetter heute", "wetter heute", "das wetter heute", "regnet es",
+                "regnet es heute",
+                "wird es regnen", "wird es heute regnen", "brauche ich einen schirm",
+                "brauche ich heute einen schirm", "wie warm ist es", "wie kalt ist es",
+                "wie warm ist es draußen", "wie kalt ist es draußen", "wie viel grad sind es",
+                "wieviel grad sind es", "wettervorhersage", "die wettervorhersage", "wetterbericht"),
+    "weather_tomorrow": ("weather tomorrow", "the weather tomorrow", "what's the weather tomorrow",
+                         "whats the weather tomorrow", "what is the weather tomorrow",
+                         "what's the weather like tomorrow", "what is the weather like tomorrow",
+                         "how is the weather tomorrow", "how's the weather tomorrow", "will it rain tomorrow",
+                         "is it going to rain tomorrow", "do i need an umbrella tomorrow",
+                         "wetter morgen", "das wetter morgen", "wie wird das wetter morgen",
+                         "wie ist das wetter morgen", "regnet es morgen", "wird es morgen regnen"),
+    "air": ("how's the air", "hows the air", "how is the air", "air quality", "the air quality",
+            "what's the air quality", "what is the air quality", "how is the air quality",
+            "how's the air quality",
+            "pollen", "pollen count", "the pollen count", "what's the pollen count", "how is the pollen",
+            "how's the pollen", "is there pollen", "any pollen", "wie ist die luft", "luftqualität",
+            "die luftqualität", "wie ist die luftqualität", "pollen heute", "pollenflug",
+            "wie ist der pollenflug",
+            "gibt es pollen", "fliegen pollen"),
     "help": ("what can you do", "help", "commands", "voice commands", "was kannst du", "hilfe", "befehle"),
     # Checking the radar (2026-12-04): what it sees, said aloud (radar/where.py).
     "radar_where": ("where am i", "how far am i", "how far away am i", "how far am i away", "do you see me",
@@ -183,6 +218,9 @@ class CommandContext:
     tidy: Callable[[str, str], Awaitable[tuple[str, str] | None]] | None = None
     look: Callable[[str, str], Awaitable[str]] | None = None  # the body camera: ("what"|"scan", lang)
     radar_where: Callable[[str], str] | None = None  # "where am I?": what the radar sees (lang)
+    # The weather said without Claude: (kind "today"|"tomorrow"|"air", lang) -> what to say, or None
+    # (then it goes to Claude, e.g. the robot does not know where it is).
+    weather: Callable[[str, str], Awaitable[str | None]] | None = None
 
 
 SPOKEN = {
@@ -200,9 +238,11 @@ SPOKEN = {
     "quieter": {"en": "Is this better?", "de": "Ist es so besser?"},
     "help": {
         "en": "You can say: stop, privacy on, follow me, stop following, look at me, louder, quieter, "
+        "what's the weather, the weather tomorrow, how's the air, what time is it, "
         "calibrate the radar, where am I, remember that, and forget that.",
         "de": "Du kannst sagen: stopp, Privatsphäre an, folge mir, nicht folgen, schau mich an, lauter, "
-        "leiser, Radar kalibrieren, wo bin ich, merk dir, und vergiss.",
+        "leiser, wie ist das Wetter, das Wetter morgen, wie ist die Luft, wie spät ist es, "
+        "Radar kalibrieren, wo bin ich, merk dir, und vergiss.",
     },
     "thanks": {"en": "You're welcome.", "de": "Gern geschehen."},
     "remember": {"en": "Okay, I'll remember that.", "de": "Okay, das merke ich mir."},
@@ -255,6 +295,11 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
             kind = {"camera_what": "what", "camera_scan": "scan", "camera_see": "see"}[m.intent]
             await ctx.look(kind, lang)
             return ""  # it says the answer itself
+        case "weather" | "weather_tomorrow" | "air":
+            if ctx.weather is None:
+                return None
+            kind = {"weather": "today", "weather_tomorrow": "tomorrow", "air": "air"}[m.intent]
+            return await ctx.weather(kind, lang)
         case "radar_where":
             if ctx.radar_where is None:
                 return None

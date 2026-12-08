@@ -527,6 +527,8 @@ class WebPanel:
             "profile": self._runner.profile.status() if self._runner.profile else None,
             "costs": self._runner.costs.status() if self._runner.costs else None,
             "weather_keep_min": self._runner.weather.keep_min if self._runner.weather else None,
+            "warnings": self._runner.alerts.status() if self._runner.alerts else None,
+            "quiet": list(self._runner.announcer.quiet) if self._runner.announcer else None,
             "archive": self._runner.archive.status() if self._runner.archive else None,
             "camera": (
                 {

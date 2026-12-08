@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from companion import __version__
+from companion.announce import Announcer
 from companion.archive import Archive
 from companion.audio.commands import CommandContext
 from companion.audio.hub import AudioHub
@@ -38,7 +39,7 @@ from companion.cli import CommandRunner, interactive, parse_command
 from companion.config import AppConfig, ConfigError, load_config
 from companion.llm.claude import ClaudeChat
 from companion.llm.costs import CostBook
-from companion.llm.weather import Weather
+from companion.llm.weather import Weather, WeatherError
 from companion.looks_memory import LooksMemory
 from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
@@ -58,6 +59,7 @@ from companion.stackchan.websocket import DeviceServer
 from companion.status_bar import announce_status
 from companion.vision.faces import FaceFinder, make_detector
 from companion.vision.fov import FovCalibration
+from companion.weather_alerts import WeatherAlerts
 from companion.web.server import WebPanel
 from companion.workspace import ConversationLog
 
@@ -155,6 +157,11 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     card_store = CardStore()  # cards the Pi draws for the body (T3), fetched from /card/<token>
     server.cards = card_store
     cards = CardShow(server, card_store, weather)
+    # Official weather warnings (DWD, 2026-12-08): on the weather card, in every weather answer, said once.
+    alerts = WeatherAlerts(weather, cfg.resolve("state/alerts.json"))
+    weather.alerts = alerts.active
+    cards.alerts = alerts
+    runner.alerts = alerts
     runner.cards = cards
     listen.cards = cards
     listen.expect = cards.expect
@@ -296,8 +303,57 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         task.add_done_callback(power_tasks.discard)
 
     head_power.on_alert = power_alert
+    # Speaking when nobody asked (2026-12-08): when free, someone near and not in the quiet hours.
+    announcer = Announcer(
+        runner.say,
+        busy=lambda: listen.state in ("listening", "thinking") or bool(server.audio and server.audio.playing),
+        present=lambda: server.state.radar.occupied,
+        settings_path=cfg.resolve("state/announce.json"),
+    )
+    runner.announcer = announcer
+    announcing: set[asyncio.Task[Any]] = set()
+
+    async def new_warning(alert: dict[str, Any]) -> None:
+        lang = "de" if listen.last_lang == "de" else "en"
+        log.info("%s", await cards.warning(alert, lang))
+        more = " Mehr dazu auf meinem Bildschirm." if lang == "de" else " There is more on my screen."
+
+        async def say_it() -> None:
+            said = await announcer.say_when_possible(
+                alert["spoken"][lang] + more, lang, until=lambda: alert not in alerts.active()
+            )
+            if said:
+                alerts.mark_announced(alert)
+
+        task = asyncio.get_running_loop().create_task(say_it())
+        announcing.add(task)
+        task.add_done_callback(announcing.discard)
+
+    async def weather_said(kind: str, lang: str) -> str | None:
+        """ "What's the weather?" answered on the Pi (no Claude), with the weather card."""
+        day = 1 if kind == "tomorrow" else 0
+        try:
+            text = await asyncio.to_thread(weather.spoken, lang, day, kind == "air")
+        except WeatherError as exc:
+            log.info("weather by voice: %s (Claude takes it)", exc)
+            return None
+        except Exception as exc:
+            log.warning("weather by voice: %s", exc)
+            return (
+                "Ich erreiche den Wetterdienst gerade nicht."
+                if lang == "de"
+                else "I can't reach the weather service right now."
+            )
+        cards.weather_soon(lang)
+        return text
+
+    listen.commands.weather = weather_said
+    runner.on_new_warning = new_warning
     listen.start()
-    status_task = asyncio.create_task(announce_status(server, costs, power=head_power))  # status bar
+    status_task = asyncio.create_task(  # status bar
+        announce_status(server, costs, power=head_power, warning=lambda: alerts.status_text(listen.last_lang))
+    )
+    alerts_task = asyncio.create_task(alerts.run(new_warning))  # weather warnings, every 10 minutes
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
     camera_task = asyncio.create_task(_watch_camera(camera, head_camera))  # whether each has a camera
@@ -322,6 +378,9 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         log.info("shutting down")
         preload.cancel()
         stt_preload.cancel()
+        alerts_task.cancel()
+        for task in announcing:
+            task.cancel()
         status_task.cancel()
         clock_task.cancel()
         purge_task.cancel()

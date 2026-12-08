@@ -135,7 +135,7 @@ def test_weather_finds_the_place_and_caches() -> None:
     assert "code" not in data["now"]  # Claude gets words; the codes stay for the card
     assert w.last and w.last["now"]["code"] == 3
     asyncio.run(w.run({}))
-    assert len(log) == 2  # one lookup, one forecast; then the cache
+    assert len(log) == 3  # one lookup, one forecast, the air quality; then the cache
     au = w.find("Springfield, Australia")
     assert au["country_code"] == "AU"
     assert log[-1][0] == GEO_URL and log[-1][1]["name"] == "Springfield"

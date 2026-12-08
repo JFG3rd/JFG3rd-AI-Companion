@@ -30,8 +30,11 @@ async def announce_status(
     every_s: float = 10.0,
     tz: str | None = None,
     power: Any = None,
+    warning: Any = None,
 ) -> None:
-    """power: HeadPower (stackchan/power.py); while the head runs on battery its text replaces the cost."""
+    """power: HeadPower (stackchan/power.py); while the head runs on battery its text replaces the cost.
+    warning: () -> the active weather warning's short text or None (weather_alerts.py, 2026-12-08), shown
+    in red instead of the cost (the battery comes first)."""
     last: tuple[str, str] | None = None
     sent_at = 0.0
     session: Any = None
@@ -48,8 +51,11 @@ async def announce_status(
         session = now_session
         shown = costs.body_text() if costs is not None else None
         on_battery = power.status_text() if power is not None else None
+        warned = warning() if warning is not None else None
         if on_battery:
             shown = (on_battery, "over")
+        elif warned:
+            shown = (warned, "over")
         now = (shown[0][:15], shown[1]) if shown else ("", "ok")
         if now == last and time.monotonic() - sent_at < every_s:
             continue

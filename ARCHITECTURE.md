@@ -215,7 +215,9 @@ stopping audio and camera.
 | `audio/wake*.py`, `audio/commands.py`, `audio/replies.py` | M4 | Wake phrases (openWakeWord, typed phrases spotted by Whisper, training on the Pi); voice commands; simple answers |
 | `captions.py`, `status_bar.py` | M4, M6 | Captions under the body; what the Pi puts on the body's status bar (the Claude cost, the time zone) |
 | `llm/claude.py` | M6 | Claude: async streaming client, the key from `secret_store.py`, a tool loop (weather, web search), costs per response, budgets (Haiku at the limit), note clean-up |
-| `llm/weather.py`, `llm/costs.py` | M6 | The `get_weather` tool (Open-Meteo, kept 30 min); list prices, credit and budgets (`state/costs.json`) |
+| `llm/weather.py`, `llm/costs.py` | M6 | The `get_weather` tool (Open-Meteo forecast plus air quality and pollen, kept 60 min, 5–360; also the spoken summary the robot gives without Claude); list prices, credit and budgets (`state/costs.json`) |
+| `weather_alerts.py`, `cards/warning.py` | M11 | Official DWD weather warnings through Bright Sky (Germany only), checked every 10 min, from a chosen level; the red warning card (`state/alerts.json`) |
+| `announce.py` | M11 | Speaks unasked only when it's allowed: not during quiet hours (default 22:00–07:00), not while busy, with someone near (`state/announce.json`) |
 | `profile.py`, `secret_store.py` | M6 | Who it lives with, places by network, notes (`state/profile.json`); write-only secrets (mode 600) |
 | `cards/` | M6 | Cards the Pi draws with Pillow (weather, clock) at the body's card size, served as RGB565 at `/card/<token>` on the device port |
 | `conversation/` | M6–8 | Turn manager, state, memory (later: the archive, T4) |

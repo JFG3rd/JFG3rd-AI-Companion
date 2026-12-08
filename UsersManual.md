@@ -911,8 +911,13 @@ Console: `archive`, `archive on|off`, `archive keep DAYS`, `archive search [TEXT
 
 ### Weather and web search
 
-Claude can look up the weather and search the web. Ask "What's the weather like?" (where the robot is now,
-from the *Profile* card's place) or "Will it rain in Hamburg tomorrow?". The weather comes from Open-Meteo
+**The robot answers the everyday weather questions itself, without Claude** (since 2026-12-08: free and
+immediate): "What's the weather (like)?", "Will it rain (today)?", "How cold is it?", "What's the weather
+tomorrow?", "How's the air?", "Pollen?" and the German ones ("Wie ist das Wetter?", "Wie wird das Wetter
+morgen?", "Regnet es heute?", "Wie ist die Luft?", "Pollenflug") get a short spoken summary for where the robot
+is (now, today's range and rain; tomorrow; or the air quality and pollen) and the weather card. Anything else
+about the weather ("Will it rain in Hamburg tomorrow?", "Should I take an umbrella?") goes to Claude, which
+looks it up. The weather comes from Open-Meteo
 (free; only the place's name and coordinates go there). Web search runs at Anthropic: up to 3 searches per
 answer, about 1 cent each on top of the tokens; switch it off with *Claude may search the web* on the
 *Claude* card (`claude search on|off`; it starts a new conversation). The card shows which tools the last
@@ -924,10 +929,34 @@ speaks, and it stays until you **tap it** (the full-screen card: tap anywhere) o
 "close", "danke", "vielen Dank", "schließen"; the robot answers "You're welcome"). It shows the place, now (icon, temperature, sky, feels like, wind), the next hours and the next
 days, in the language you asked in. It sits beside the figure (landscape) or below it (portrait). The **Weather
 card** button on the *Body display* card shows it any time; console: `weather card [en|de] [PLACE]`, or
-`weather full …` for full screen. The robot keeps a forecast for **30 minutes** (*Keep the weather for* on the
-*Claude* card, `weather keep MIN`, 1–180) and only looks it up again after that. Open-Meteo is free either way:
-the cost of a weather question is Claude's answer (about 1 cent). The Pi draws it (`tools/get_fonts.sh` once, for umlauts) and the body
+`weather full …` for full screen. The robot keeps a forecast for **60 minutes** (*Keep the weather for* on the
+*Claude* card, `weather keep MIN`, 5–360) and only looks it up again after that. Open-Meteo is free either way;
+a question Claude answers costs about 1 cent, one the robot answers itself nothing. The card also shows the
+**air quality** (the European index: good, fair, moderate, poor…) and **high pollen** (alder, birch, grass,
+mugwort, ragweed; Europe, in season; from Open-Meteo's air-quality service). The Pi draws it (`tools/get_fonts.sh` once, for umlauts) and the body
 fetches it from the Pi.
+
+### Official weather warnings
+
+*Since 2026-12-08.* The robot checks the German weather service's (**DWD**) official warnings for where it is
+every 10 minutes (through Bright Sky, free; only the place's coordinates are sent; outside Germany there is no
+warning service and it stays quiet). From the level you choose (default **moderate**: gales, heavy rain,
+thunderstorms, black ice; *minor* adds frost and light warnings; *severe* and *extreme* only the serious
+ones), a **new** warning:
+- shows at once as a **red card** on the body (the event, the area, from when to when, what to expect and
+  what to do; a tap or "thanks" closes it);
+- shows on the body's **status bar** in red (instead of the cost) until it expires;
+- is **said once**, the first time someone is near the robot (the radar) and it is not talking or listening:
+  "Official weather warning for Lankwitz: storm gusts, from 16:00 until 18:00. There is more on my screen."
+  Not during the **quiet hours** (default 22:00–07:00): it waits until they are over;
+- is part of every weather answer, the robot's own and Claude's.
+
+Settings on the *Claude* card under *Keep the weather for*: **Official weather warnings** on/off, the level, a
+**Test** button (a made-up severe warning for 30 minutes: card, status bar and announcement), the warnings now,
+and the **quiet hours** (nothing is said unasked between them; the card and the status bar still show).
+Console: `weather warnings` (the state and the active ones), `weather warnings on|off`, `weather warnings
+level minor|moderate|severe|extreme`, `weather warnings every MIN` (5–60), `weather warnings check`,
+`weather warnings test [LEVEL]`; `quiet [HH:MM HH:MM]` (the same time twice: no quiet hours).
 
 ### What it costs, and budgets
 
@@ -995,7 +1024,10 @@ music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
 | remember that … · merk dir, dass … | keeps a note in your profile (see *Your profile*) |
 | forget that … · vergiss … | removes the note that best matches |
 | what time is it · what's the date · wie spät ist es · welcher Tag ist heute | says the time and the date, and shows the clock card: the time in large bold digits, the date and this month's calendar with today marked (updated each minute; closed with a tap or "thanks"). Never goes to Claude, so it costs nothing |
-| thanks · close · danke · schließen | closes the weather or the clock card (only while one is shown; otherwise it is ordinary talk) |
+| what's the weather · will it rain · how cold is it · wie ist das Wetter · regnet es heute | says the weather now and today where the robot is (and any official warning) and shows the weather card; no Claude, no cost |
+| what's the weather tomorrow · will it rain tomorrow · wie wird das Wetter morgen | tomorrow's weather, the same way |
+| how's the air · air quality · pollen · wie ist die Luft · Pollenflug | the air quality and the pollen now |
+| thanks · close · danke · schließen | closes the weather, warning or clock card (only while one is shown; otherwise it is ordinary talk) |
 | what can you do · help · was kannst du | lists the commands |
 
 During the radar calibration it also listens by itself after each question: **start** (or ready, go, los),

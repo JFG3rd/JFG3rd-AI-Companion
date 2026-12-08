@@ -174,10 +174,10 @@ def test_time_command_shows_the_clock() -> None:
 def test_weather_is_kept_for_the_set_time(tmp_path) -> None:  # type: ignore[no-untyped-def]
     log: list[Any] = []
     w = Weather(here=lambda: "Springfield", fetch=fake_fetch(log), settings_path=tmp_path / "weather.json")
-    assert w.keep_min == 30
+    assert w.keep_min == 60  # an hour since 2026-12-08 (was 30)
     asyncio.run(w.run({}))
     asyncio.run(w.run({}))
-    assert len(log) == 2  # one place lookup, one forecast: the second question used the kept one
+    assert len(log) == 3  # the place, the forecast, the air: the second question used the kept one
     assert w.set_keep(0).startswith("refused")
     assert w.set_keep(45) == "the weather is kept for 45 minutes"
     assert Weather(settings_path=tmp_path / "weather.json").keep_min == 45
