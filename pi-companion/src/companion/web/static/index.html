@@ -105,8 +105,10 @@
     </div>
     <div class="buttons">
       <button data-cmd="listen">Listen now</button>
-      <button data-cmd="listen model base" title="~3 s per sentence">Model: base</button>
-      <button data-cmd="listen model small" title="better German, ~10 s per sentence">Model: small</button>
+      <button data-cmd="listen model base" title="whisper.cpp ~0.5 s per sentence (faster-whisper ~3 s)">Model: base</button>
+      <button data-cmd="listen model small" title="better German; whisper.cpp ~1.5 s per sentence (faster-whisper ~10 s)">Model: small</button>
+      <button data-cmd="listen engine auto" title="whisper.cpp where it is installed, else faster-whisper">Engine: auto</button>
+      <button data-cmd="listen engine faster-whisper" title="the old engine: ~3 s for any sentence">Engine: faster-whisper</button>
     </div>
     <div class="row">
       <label for="wakeSel">Wake phrase: <b id="wakeNow">–</b></label>

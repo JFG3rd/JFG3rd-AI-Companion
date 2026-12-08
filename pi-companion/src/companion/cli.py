@@ -98,7 +98,9 @@ profile             who the robot lives with (T1): status; profile name|language
                     profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
                     on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
                     note remove ID (also by voice: "remember that ...", "forget ...")
-listen model base|small   the speech-to-text model (base: ~3 s per sentence; small: better German, ~10 s)
+listen model base|small   the speech-to-text model (whisper.cpp: base ~0.5 s per sentence, small ~1.5 s
+                    and better German; faster-whisper: base ~3 s, small ~10 s); kept across restarts
+listen engine auto|whisper.cpp|faster-whisper  which Whisper (auto: whisper.cpp when installed)
 listen echotest [en|de]  play a sentence and measure how the robot hears itself (for barge-in)
 listen bargetrace [en|de]  a long paragraph; saves raw, cleaned and reference audio (barge-in tuning)
 listen bargein on|off|margin DB  talking over it stops it and is heard (margin 3..30 dB, default 10)
@@ -132,7 +134,7 @@ from companion.audio.hub import AudioHub
 from companion.audio.lipsync import MouthTrack
 from companion.audio.listen import MicRecorder, describe_recording, save_recording
 from companion.audio.listening import ListenService
-from companion.audio.stt import SttUnavailable, WhisperStt
+from companion.audio.stt import ENGINES, SttUnavailable, WhisperStt
 from companion.audio.tts import VOICES, PiperTts, TtsUnavailable
 from companion.audio.voices import BY_ID as VOICE_BY_ID
 from companion.audio.voices import CATALOGUE, LANGS, PITCH_RANGE, SPEED_RANGE, VoiceChoice
@@ -521,6 +523,10 @@ def parse_command(line: str) -> Command | None:
             if len(raw_args) != 2 or raw_args[1].lower() not in ("base", "small", "tiny", "medium"):
                 raise CommandError("listen model: base | small (tiny, medium if downloaded)")
             return Command("listen", ("model", raw_args[1].lower()))
+        if raw_args[0].lower() == "engine":
+            if len(raw_args) != 2 or raw_args[1].lower() not in ENGINES:
+                raise CommandError(f"listen engine: {' | '.join(ENGINES)}")
+            return Command("listen", ("engine", raw_args[1].lower()))
         if raw_args[0].lower() in ("bargein", "barge-in", "barge"):
             rest = [w.lower() for w in raw_args[1:]]
             if rest in (["on"], ["off"]):
@@ -990,9 +996,19 @@ class CommandRunner:
                     case "model":
                         size = str(cmd.args[1])
                         if not self.stt.installed(size):
-                            return f"the {size} model is not installed (tools/get_stt_models.sh {size})"
-                        self.stt.size = size
-                        return f"speech-to-text model: {size}"
+                            return f"the {size} model is not installed (tools/get_whisper_cpp.sh {size})"
+                        self.stt.choose(size=size)
+                        return f"speech-to-text model: {self.stt.describe()}"
+                    case "engine":
+                        engine = str(cmd.args[1])
+                        previous = self.stt.engine
+                        self.stt.choose(engine=engine)
+                        if not self.stt.installed(self.stt.size):
+                            self.stt.choose(engine=previous)
+                            return (
+                                f"{engine} has no {self.stt.size} model installed (tools/get_whisper_cpp.sh)"
+                            )
+                        return f"speech-to-text: {self.stt.describe()}"
                     case _:
                         return await self._listen_once()
             case "camera":

@@ -33,7 +33,7 @@ Verified on the working unit:
 - The living face (Milestone 3): springs, per-eye blinks, idle drowsiness and sleep, drawing in its own task.
 - The head's own web page, the body's, and the control panel, linked to each other.
 - Listening (Milestone 4 slice B): tap to talk on the head or the body, the trained wake phrase "Hey Robot",
-  or always; speech-to-text in English and German; privacy stops all listening.
+  or always; speech-to-text in English and German (whisper.cpp, ~0.5 s a sentence); privacy stops all listening.
 - Answers, voice commands and captions under the body (Milestone 4 slice C).
 - Claude (Milestones 5/6, first part): answers by voice with the API key from the panel; your profile, places
   and notes; the weather and web search; the weather card and the clock card on the body; costs, credit and
@@ -641,23 +641,30 @@ privacy is off**: with the red Privacy key on, nothing is sent, in every mode. *
 calls and private conversations.** No sound is saved while listening; what was heard shows in the panel and on
 the body, and goes into the log file only if you switch that on (`listen log on`).
 
-On the Pi (once): `pip install -e '.[listen]'` in `pi-companion/`, `tools/get_stt_models.sh` (the base and
-small speech models, ~600 MB) and, for the wake phrase, `tools/get_wake_models.sh`.
+On the Pi (once): `pip install -e '.[listen]'` in `pi-companion/`, `tools/get_whisper_cpp.sh` (builds
+whisper.cpp for the Pi 5, ~2 minutes, and fetches the tiny and base speech models, ~125 MB; add `small` for
+that one too), `tools/get_stt_models.sh` (the older faster-whisper engine's models, ~600 MB: used where
+whisper.cpp or a model is missing) and, for the wake phrase, `tools/get_wake_models.sh`.
 
 **Three ways to start listening** (the panel's *Listening* card, or `listen mode tap|wake|always`):
 
 | Mode | How | Note |
 |---|---|---|
 | **Tap to talk** (default) | a **tap on top of the head** (its touch sensor: a short touch across all three zones, front to back: a flat hand or fingers laid along the top; a fingertip alone does not count), the green **🎤 Talk** button in the body's status bar, the Talk keycap, *Listen now* in the panel, or `listen` | listens for one sentence; a tap on the head only starts it, a second tap on the body's button or key (after 1.5 s) stops it; a hand resting on the head (over 1.5 s) does not count |
-| **Wake phrase** | say the phrase; the robot answers "Yes?" and listens for one sentence | the phrase is "Hey Jarvis" for now ("Hey Robot" is planned); it must be clear and held: it once took part of a phone call for it |
+| **Wake phrase** | say the phrase; the robot answers "Yes?" and listens for one sentence | the phrase in use is the trained "Hey Robot" (others below); it must be clear: it once took part of a phone call for it |
 | **Always** | just speak | every sentence it hears counts: use only when you are alone |
 
 The robot does not listen while it speaks, and not at all while privacy is on: a Talk tap then does nothing. A sentence ends about 0.8 s after you stop; it is then turned into
-text in English or German (decided per sentence), in ~3 s with the base model (`listen model base|small`:
-small gets German a little better and takes ~10 s).
+text in English or German (decided per sentence) by **whisper.cpp**, in **0.2–0.8 s** with the base model
+(the longer the sentence, the longer it takes; until 2026-12-07 it was ~3 s for every sentence, because the
+old engine always worked through 30 s of sound). On the *Listening* card: **Model: base** (the default) or
+**Model: small** (`listen model base|small`; small takes 0.7–2.5 s and is not clearly better), and
+**Engine: auto** (whisper.cpp where it is installed, the default) or **Engine: faster-whisper** (the old
+engine, ~3 s; `listen engine auto|whisper.cpp|faster-whisper`). The card shows the one in use ("speech model
+base (whisper.cpp)"); the choice is kept across restarts.
 
 **What you see:** the head's side LEDs turn **green** while it listens (otherwise they show the hair's colour,
-the helmet's shell colour for the robot helmet, or stay off); the body's status bar shows the mode (`🎤 tap`, `🎤 say "hey jarvis"`, `🎤 always`) and
+the helmet's shell colour for the robot helmet, or stay off); the body's status bar shows the mode (`🎤 tap`, `🎤 say "hey robot"`, `🎤 always`) and
 `listening...` / `thinking...`; the Talk button turns red while it listens and amber while it thinks; the
 body shows "Listening..." and then "I heard: ..." for a few seconds. The panel lists the last sentences.
 
@@ -665,9 +672,10 @@ body shows "Listening..." and then "I heard: ..." for a few seconds. The panel l
 press **Change wake phrase** (`listen phrase hey mycroft`). Installed: hey jarvis, hey mycroft, alexa,
 hey rhasspy; more with `tools/get_wake_models.sh NAME`. **Your own phrase:** type it under *Your own phrase*
 (1–5 words, English or German, e.g. "hey robot") and press **Use this phrase** (`listen phrase hey robot`); it
-works at once. The Pi then turns every short utterance (up to 5 s) into text with Whisper's tiny model (~1.7 s)
+works at once. The Pi then turns every short utterance (up to 5 s) into text with Whisper's tiny model (~0.3 s
+with whisper.cpp)
 and wakes when the phrase is in it, allowing a small mishearing ("hey Robert"). Say more in the same breath
-("Hey robot, what time is it?") and that is taken as the sentence, without "Yes?". It reacts ~2 s later than a
+("Hey robot, what time is it?") and that is taken as the sentence, without "Yes?". It reacts a little later than a
 trained phrase and works harder while people talk. Typed phrases stay in the list (marked "typed").
 
 **Train a model for your phrase:** press **Train a model** (`listen train hey robot`; once per Pi first:
@@ -675,7 +683,7 @@ trained phrase and works harder while people talk. Typed phrases stay in the lis
 downloads ~4 GB of training data once and takes ~25 minutes (most of it making the phrase in its 24 voices);
 the card shows the progress and **Stop training** (started again, it continues where it stopped). When it is
 done and the phrase is the typed wake phrase in use, the trained model takes over by itself. It listens all
-the time at little cost, and each time it thinks it heard the phrase, Whisper checks the last 3 s (~1.5 s)
+the time at little cost, and each time it thinks it heard the phrase, Whisper checks the last 3 s (~0.3 s)
 before the robot wakes, which filters out its false triggers (measured: ~0.75 an hour on everyday audio before
 the check). The card shows how the phrase was last heard ("checked" after Whisper's check). **Head-tap sensitivity** (1–16, default 13; higher
 reacts to lighter taps; `listen touch 14`) is saved on the head; raise it if taps are missed, lower it if the
@@ -733,7 +741,7 @@ The robot can answer with Claude (Anthropic's AI). You need an API key from your
 Now talk to it as usual (Talk key, head tap or the wake phrase). The face thinks until Claude has written its
 first sentence; the robot speaks it at once and the next ones as they are written, in the language you used,
 each with its caption. With Opus the first words come about 2.5–3 s after the robot has understood you, with
-Haiku about 1.5 s (plus the 2–3 s speech-to-text takes). A tap on the head or the Talk key stops it at once;
+Haiku about 1.5 s (plus the 0.2–0.8 s speech-to-text takes). A tap on the head or the Talk key stops it at once;
 what it had said so far stays in the conversation. This works in every listening mode, *always* included;
 saying "stop" while it talks does not work yet (it does not listen while it speaks, or it would hear itself:
 that needs echo cancellation, a later step).

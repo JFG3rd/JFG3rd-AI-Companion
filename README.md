@@ -5,7 +5,7 @@ radar, a speaker and a microphone, and a Raspberry Pi that listens, speaks and t
 
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-CoreS3%20%7C%20ESP32--S3-orange)](https://platformio.org/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/Status-M6%20Claude%3A%20memory%2C%20tools%2C%20cards%20done%3B%20streaming%20speech%20next-blue)](ROADMAP.md)
+[![Status](https://img.shields.io/badge/Status-M9%20cameras%20and%20eye%20contact%3B%20Pi%20swap%20next-blue)](ROADMAP.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 
 ## Why this project exists
@@ -45,31 +45,39 @@ even while it is thinking.
   nearest one. The face is alive on its own: it blinks, glances around, gets drowsy and falls asleep when
   nobody is there, and shows nine emotions.
 - **Listens:** tap the head or the body's Talk key, say a wake phrase ("Hey Robot", trained on the Pi), or let it
-  listen always. Speech is turned into text on the Pi (Whisper, English and German); the red Privacy key stops all
-  listening. While it listens the head's LEDs turn green.
+  listen always. Speech is turned into text on the Pi (Whisper on whisper.cpp, English and German, ~0.5 s a
+  sentence); the red Privacy key stops all listening. While it listens the head's LEDs turn green. You can talk
+  over it to interrupt (echo cancellation on the body), and for a few seconds after an answer it listens without
+  the wake phrase.
 - **Speaks:** natural voices on the Pi (Piper, 24 voices in English and German), played on the body's speaker,
-  with the head's mouth moving in time; captions under the body (plain or as a comic speech bubble).
+  with the head's mouth moving in time, small nods and blinks with the phrases; it starts speaking while Claude
+  is still writing; captions under the body (plain or as a comic speech bubble).
+- **Sees:** the body's 2 MP camera answers *What is this?* and reads text (*Scan*); the head's camera answers
+  *What do you see?* and makes **eye contact**: faces found on the Pi fine-tune where the head looks. Pictures
+  go to Claude only when you ask; the Privacy key closes both cameras.
+- **Moves:** smooth head moves, the eyes first; gestures (nod, shake, tilt, recoil, lean in, look away) that come
+  with its feelings. *Follow people* and *Head still* switch from the panel, the body or by voice.
 - **Talks with Claude:** answers in the language you used (Claude Opus 5.5 by default; Sonnet or Haiku to choose).
   It knows your name, your languages, a few things about you and where it is (home or the hospital, by the
   network it is on), and keeps notes you give it by voice ("remember that ...", "forget ...").
 - **Looks things up:** the weather (Open-Meteo, kept 30 minutes) and the web (Anthropic's web search), and
   shows a **weather card** on the body; "what time is it?" shows a **clock card** with the date and this month.
   Cards stay until you tap them or say "thanks".
-- **Voice commands** without Claude: stop, privacy on, follow me, louder, quieter, the time, calibrate the radar,
-  remember / forget, thanks.
+- **Voice commands** without Claude: stop, privacy on, follow me / stop tracking me, hold still, louder,
+  quieter, the time, calibrate the radar, remember / forget, thanks.
 - **Keeps an eye on the money:** counts what each answer costs, shows the credit left on the panel and on the
   body's status bar, warns near a daily or monthly budget and switches to the cheaper Haiku at the limit.
-- **Set up from a browser:** the Companion Control panel on the Pi (password protected) holds every setting,
-  including the Claude API key (write-only, kept on the Pi), the profile, the costs and the voices. The head and
-  the body have their own pages too, and both update over Wi-Fi.
+- **Set up from a browser:** the Companion Control panel on the Pi holds every setting, including the Claude API
+  key (write-only, kept on the Pi), the profile, the costs, the voices and the speaker's maximum volume, plus a
+  *Logs* page with every log on one clock. The head and the body have their own pages too; one login over
+  HTTPS (the robot's own certificate authority) opens all three, and both devices update over Wi-Fi.
 
 **Coming next** (see [ROADMAP.md](ROADMAP.md)):
 
-- Interrupting it by voice (echo cancellation on the Pi), then head movements while it speaks.
-- Finishing the radar calibration by voice.
-- Later: proper logins for every page, both cameras (the body's 2 MP camera for pictures to Claude and faces,
-  the head's for eye contact; a second Pi with an AI accelerator if needed),
-  knowing who is speaking, smart-home tools, and a 3D-printed case.
+- Moving the companion to the Pi 5 with the Hailo-8L accelerator, so eye contact (and later faces in the body
+  camera's wide view) run on it.
+- Finishing the radar distances by voice.
+- Later: knowing who is speaking and who it sees, smart-home tools, and a 3D-printed case.
 
 ## Design approach
 
@@ -102,8 +110,9 @@ LD2450 ─UART─► StackChan (radar → gaze → head, face, idle life)   ◄�
    (or LD2450 ─UART─► body display ─UDP─► StackChan: the radar wired to the body, same reflex loop)
                    ▲  presence/state/diag        │ look/head/auto/track, emotion, gesture, face, mouth
                    └──────── WebSocket (Wi-Fi) ───┘
-               Raspberry Pi 5 (listening: Whisper, wake phrase; voices: Piper; Claude with tools,
-                   │             profile, notes, costs; cards drawn for the body; control panel :8080)
+               Raspberry Pi 5 (listening: whisper.cpp, wake phrase; voices: Piper; Claude with tools,
+                   │             profile, notes, costs; cards drawn for the body; faces for eye contact;
+                   │             control panel https :8443)
                    │  /audio WebSocket: speech to the body's speaker, the body's mic to the Pi
                    │  GET /card/<token>: weather and clock cards, drawn at the body's size
                    ▼
@@ -124,18 +133,28 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for timing and data flows, and [PROTOCOL.
 - **Head device console:** `http://<stackchan>.local/`, works without the Pi: status, Follow people and the face height, a live radar plot, the radar calibration, head buttons (back to following, look ahead, self-test, fall asleep), links to the body's page and the control panel.
 - **Face:** nine emotions on springs (a surprise pops and settles), per-eye blinks with the odd wink, micro-saccades and glances, a blink rate and gaze pace that follow the mood, drowsy after 5 minutes alone and asleep after 15; looks with face shapes (including a robot helmet), hair, nose, colours, lashes, lips, width and height; `tantrum` and `thinking` gestures move the head. The face draws in its own task. `tools/face_gallery.sh` draws every emotion on the Mac.
 - **Following people:** the calibrated radar, an attention that coasts through dropouts and ignores reflections, and eyes-first gaze (the head follows the eyes); switched on with `track on` or in the panel. Switching it on takes the head back from manual control (gaze pad, sliders), and manual control ends by itself 60 s after the last manual command.
-- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`, `track …`, `radar cal …`, `say`, `voice …`, `volume`), latency logging to JSONL, and a control panel in the browser (`:8080`). Runs as a service that starts at boot.
+- **Pi backend:** development console (`look`, `head`, `auto`, `selftest`, `diag`, `ping`, `status`, `latency`, `emotion`, `gesture`, `face …`, `body …`, `track …`, `radar cal …`, `say`, `voice …`, `volume`), latency logging to JSONL, and a control panel in the browser (`https://<pi-ip>:8443/`). Runs as a service that starts at boot.
 - **Simulator:** a simulated StackChan for working without hardware.
 - **Body display (M1.2):** on the ESP32-P4X: an animated body (neutral, feminine or masculine figure with pants, skirt or dress; a metal robot; a modern white companion robot on a stand), sized to fit the head and remembered per figure, that follows the emotions and the face's colours, text cards, touch, keycaps, a device console, landscape or portrait, and the radar forwarded to the head (the body finds the radar's baud rate by itself). The robot's voice plays on its speaker. A full-screen menu shows its status like the head's, a live radar plot, and has volume and brightness sliders, speaker mute, privacy and the radar calibration. Fixed addresses per Wi-Fi network come from its `secrets.h` (`WIFI_STATIC_IPS`).
 - **Listening (M4):** the body's microphone streamed to the Pi only while it listens; tap to talk (head or
   body), a wake phrase (openWakeWord, your own phrase trained on the Pi and checked by Whisper) or always;
-  faster-whisper speech-to-text in English and German; voice commands; captions under the body.
+  speech-to-text in English and German with whisper.cpp (the encoder's window cut to the sentence: 0.2–0.8 s
+  on the Pi 5; faster-whisper as the fallback); voice commands; captions under the body.
 - **Claude (M5/M6, first part):** a streaming client with the API key entered on the panel; the profile and
   notes; tools for the weather and web search; cards the Pi draws (weather, clock) and the body fetches;
   costs and budgets; status bar layouts on the body.
 
-Not yet implemented: interrupting it by voice (M5 slice F), head movements while it speaks (slice E),
-logins (M1.4), and the cameras, head and body (M9). See [ROADMAP.md](ROADMAP.md).
+- **Speaking (M5/M7):** speaking while Claude writes, interrupting by voice (echo cancellation on the body), beats,
+  blinks and eyes with the phrases, gestures from the feelings in the answer, a speaker maximum for clean full
+  volume.
+- **Cameras (M9):** the body camera (*What is this?*, *Scan*, viewfinder, live view) and the head camera (*What do
+  you see?*, live view, eye contact from faces found on the Pi with OpenCV YuNet), locked to the Pi and closed by
+  privacy.
+- **Logins (M1.4):** one login for the panel and both device pages, HTTPS with the robot's own CA, devices paired
+  to the Pi over TLS.
+
+Not yet implemented: the Pi swap with the Hailo-8L (M12), the radar's ruler offsets (M2), knowing who is speaking
+(M10). See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -191,7 +210,8 @@ cd JFG3rd-AI-Companion
 tools/pi_setup.sh --service                      # creates pi-companion/.venv and starts the companion at boot
                                                  # (prints the control-panel password once)
 cd pi-companion && .venv/bin/pip install -e '.[voice,listen]' && cd ..   # speaking and listening
-tools/get_voices.sh && tools/get_stt_models.sh && tools/get_wake_models.sh  # voices, speech-to-text, wake phrases
+tools/get_voices.sh && tools/get_whisper_cpp.sh && tools/get_wake_models.sh  # voices, speech-to-text, wake phrases
+tools/get_stt_models.sh                          # optional: the faster-whisper fallback's models (~600 MB)
 tools/get_fonts.sh                               # the font for the cards (umlauts); no root needed
 # by hand instead of the service: cd pi-companion && .venv/bin/companion
 ```
@@ -224,16 +244,20 @@ track on | off         the head follows the nearest person; track faces above|le
 
 All local-network only; the full list with ports and logins is in
 [UsersManual.md](UsersManual.md#web-pages-and-network-ports):
-- **Control panel** `http://<pi-ip>:8080/` (password protected): drive and style the robot.
-- **Body device console** `http://stackchan-body-xxxx.local/`: the body's status and settings.
+- **Control panel** `https://<pi-ip>:8443/` (`:8080` redirects there; the robot login): drive, set up and
+  watch the robot.
+- **Body device console** `https://stackchan-body-xxxx.local/`: the body's status and settings (the same login).
 - **Body Wi-Fi setup** `http://192.168.4.1/` on the body's own network during first setup.
-- **Head device console** `http://<stackchan-ip>/`: status, Follow people, radar plot, head buttons.
+- **Head device console** `https://<stackchan-ip>/`: status, Follow people, radar plot, head buttons (the same
+  login).
 
 ### Control panel
 
-With `companion` running, open `http://<pi-ip>:8080/` in a browser (any user name; the password is
-`web.password` in `config/config.yaml`, or `COMPANION_WEB__PASSWORD`, or, when neither is set, printed in the
-log at start). It drives emotions, the head, the body's cards and shows live state and the radar.
+With `companion` running, open `https://<pi-ip>:8443/` in a browser (install the robot's CA once from
+`http://<pi-ip>:8080/ca`; see the UsersManual's *Logins, HTTPS and pairing*). The first password is
+`web.password` in `config/config.yaml` or `COMPANION_WEB__PASSWORD`, or, when neither is set, made at the first
+start and printed once in the log; change it under *Settings → Login & security*. Its pages drive emotions, the
+head and the body, hold every setting, and show live state, the radar, the cameras and the logs.
 
 ### 3. No hardware? Use the simulator
 

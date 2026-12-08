@@ -493,7 +493,7 @@ class ListenService:
             "barge_margin": self.barge_margin,
             "state": self.state,
             "asking": self.asking,
-            "model": self.stt.size,
+            "model": self.stt.describe(),
             "wake_phrase": self.phrase_name(self.wake_model),
             "wake_model": self.wake_model,
             "privacy": self._server.body.privacy,

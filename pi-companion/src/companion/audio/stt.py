@@ -1,17 +1,27 @@
 """Speech-to-text on the Pi (Milestone 4 slice B): where an utterance starts and
-ends in the body's microphone, and faster-whisper on the Pi 5's CPU.
+ends in the body's microphone, and Whisper on the Pi 5's CPU.
 
 ``Endpointer`` finds one utterance in a stream of 20 ms frames: it learns the
 room's level, starts when the sound is clearly above it, and ends after a pause.
 ``WhisperStt`` turns the utterance into text, in English or German (whichever
 Whisper finds more likely for this sentence; other languages are not considered).
-Models live in state/stt/<size>/ (tools/get_stt_models.sh).
+
+Two engines (2026-12-07):
+- **whisper.cpp** (``WhisperCpp``, the default when installed): 8-bit models, and the encoder's
+  window cut to the sentence plus 2 s instead of Whisper's fixed 30 s. On the Pi 5 a sentence
+  takes 0.2-0.8 s with base (faster-whisper: ~3 s, whatever its length). Models in
+  state/stt/cpp/ggml-<size>-q8_0.bin (tools/get_whisper_cpp.sh).
+- **faster-whisper** (``FasterWhisper``): the 30 s window; models in state/stt/<size>/
+  (tools/get_stt_models.sh). Used when whisper.cpp or its model is missing, or when chosen.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
+import re
+import threading
 import time
 from array import array
 from dataclasses import dataclass
@@ -136,8 +146,10 @@ class SttUnavailable(RuntimeError):
     pass
 
 
-class WhisperStt:
+class FasterWhisper:
     """faster-whisper models from ``model_dir``/<size>, loaded on first use (int8, the Pi's 4 cores)."""
+
+    name = "faster-whisper"
 
     def __init__(self, model_dir: Path, size: str = "base", threads: int = 4) -> None:
         self.model_dir = model_dir
@@ -214,5 +226,232 @@ class WhisperStt:
             text, language, prob, len(pcm) / 2 / SAMPLE_RATE, detected - started, done - detected, size
         )
 
+    def preload(self, size: str | None = None) -> None:
+        self._model(size or self.size)
+
+
+CTX_PER_S = 50  # the encoder's window: 50 positions per second (1500 = Whisper's 30 s)
+CTX_MARGIN_S = 2.0  # room around the speech: with 1 s, short words came out in Greek or Polish and
+# one German sentence repeated itself (2026-12-07); 2 s fixed both at ~0.05 s more
+CTX_STEP = 32
+CTX_MAX = 1500
+
+
+def audio_ctx(seconds: float) -> int:
+    """whisper.cpp's encoder window for this much audio: the audio plus the margin, in steps."""
+    ctx = math.ceil((seconds + CTX_MARGIN_S) * CTX_PER_S / CTX_STEP) * CTX_STEP
+    return min(CTX_MAX, ctx)
+
+
+SOUND_LABEL = re.compile(
+    r"\[[^\]]*\]|\((?:[^()]*(?:music|applause|laugh|noise|sound|popping|silence|"
+    r"blank|inaudible|musik|lachen|geräusch|stille)[^()]*)\)|\*[^*]+\*",
+    re.IGNORECASE,
+)
+
+
+def without_sound_labels(text: str) -> str:
+    """whisper.cpp writes what it hears in silence or noise: [BLANK_AUDIO], (upbeat music), *cough*.
+    That is not speech: removed (faster-whisper left such clips empty)."""
+    return " ".join(SOUND_LABEL.sub(" ", text).split())
+
+
+REPEATED = re.compile(r"(\S.{3,}?)(?:[\s.,!?]+\1){2,}[.!?]?", re.IGNORECASE)
+
+
+def without_repeats(text: str) -> str:
+    """A phrase three times or more in a row is Whisper stuck in a loop: kept once ("tense. tense.
+    tense." from tiny on a short word, 2026-12-07). Short words ("no, no, no") stay."""
+    return REPEATED.sub(lambda m: m.group(1), text)
+
+
+def pick_language(probs: dict[str, float]) -> tuple[str, float]:
+    """English or German, whichever is likelier, and its share of the two."""
+    language = max(LANGUAGES, key=lambda lang: probs.get(lang, 0.0))
+    total = sum(probs.get(lang, 0.0) for lang in LANGUAGES) or 1.0
+    return language, probs.get(language, 0.0) / total
+
+
+class WhisperCpp:
+    """whisper.cpp (pywhispercpp, built on the Pi) with 8-bit models from ``model_dir``/cpp.
+
+    The encoder only looks at the sentence plus a margin (``audio_ctx``), so a short sentence is
+    quick. The language is decided first (English or German), then the text in that language.
+    One model is used by one thread at a time (a lock per model)."""
+
+    name = "whisper.cpp"
+    QUANT = "q8_0"
+
+    def __init__(self, model_dir: Path, threads: int = 4) -> None:
+        self.model_dir = model_dir / "cpp"
+        self.threads = threads
+        self._models: dict[str, Any] = {}
+        self._locks: dict[str, threading.Lock] = {}
+        self._guard = threading.Lock()
+
+    def path(self, size: str) -> Path:
+        return self.model_dir / f"ggml-{size}-{self.QUANT}.bin"
+
+    @staticmethod
+    def available() -> bool:
+        try:
+            import pywhispercpp.model  # noqa: F401
+        except (ImportError, OSError):  # OSError: its libraries not found (see tools/get_whisper_cpp.sh)
+            return False
+        return True
+
+    def installed(self, size: str) -> bool:
+        return self.path(size).exists() and self.available()
+
+    def _model(self, size: str) -> tuple[Any, threading.Lock]:
+        with self._guard:
+            if size not in self._models:
+                if not self.path(size).exists():
+                    raise SttUnavailable(
+                        f"the whisper.cpp {size} model is not installed (tools/get_whisper_cpp.sh)"
+                    )
+                try:
+                    from pywhispercpp.model import Model
+                except (ImportError, OSError) as exc:
+                    raise SttUnavailable("whisper.cpp is not installed (tools/get_whisper_cpp.sh)") from exc
+                logging.getLogger("pywhispercpp").setLevel(logging.WARNING)  # two lines per sentence
+                started = time.monotonic()
+                model = Model(
+                    str(self.path(size)),
+                    redirect_whispercpp_logs_to=None,
+                    n_threads=self.threads,
+                    print_progress=False,
+                    print_realtime=False,
+                    print_timestamps=False,
+                    no_context=True,
+                    # Timestamps on: without them, in the short window, short sentences came out
+                    # three or four times over ("What is the weather like today? What is ...").
+                    no_timestamps=False,
+                    single_segment=True,
+                    temperature=0.0,
+                    temperature_inc=0.2,  # a pass that went wrong (repeating itself) is redone warmer
+                    suppress_blank=True,
+                )
+                # One short pass: language detection runs with the window of the pass before it,
+                # which must not be the full 30 s.
+                silence = b"\0" * SAMPLE_RATE
+                self._models[size], self._locks[size] = model, threading.Lock()
+                self._run(model, silence, "en", None)
+                log.info("stt: whisper.cpp %s model loaded in %.1f s", size, time.monotonic() - started)
+            return self._models[size], self._locks[size]
+
+    def _run(
+        self, model: Any, pcm: bytes, language: str | None, hint: str | None
+    ) -> tuple[str, str, float, float]:
+        """(text, language, its probability, seconds spent deciding the language)."""
+        import numpy as np
+
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        if len(audio) < SHORT_S * SAMPLE_RATE:
+            pad = np.zeros(int(PAD_S * SAMPLE_RATE), dtype=np.float32)
+            audio = np.concatenate([pad, audio, pad])
+        seconds = len(audio) / SAMPLE_RATE
+        prob, detect_s = 1.0, 0.0
+        if language is None:
+            started = time.monotonic()
+            _, probs = model.auto_detect_language(audio)
+            language, prob = pick_language({k: float(v) for k, v in probs.items()})
+            detect_s = time.monotonic() - started
+        segments = model.transcribe(
+            audio,
+            language=language,
+            audio_ctx=audio_ctx(seconds),
+            max_tokens=int(MAX_TOKENS_BASE + MAX_TOKENS_PER_S * len(pcm) / 2 / SAMPLE_RATE),
+            # No hint: whisper.cpp takes it as the text before, and "Stop following me" then came
+            # out ten times over (2026-12-07). Settings stay between calls: always clear it.
+            initial_prompt="",
+        )
+        text = without_repeats(without_sound_labels(" ".join(s.text.strip() for s in segments)))
+        return text, language, prob, detect_s
+
+    def transcribe(
+        self, pcm: bytes, size: str, language: str | None = None, hint: str | None = None
+    ) -> Transcript:
+        model, lock = self._model(size)
+        with lock:
+            started = time.monotonic()
+            text, language, prob, detect_s = self._run(model, pcm, language, hint)
+            total = time.monotonic() - started
+        return Transcript(
+            text,
+            language,
+            prob,
+            len(pcm) / 2 / SAMPLE_RATE,
+            detect_s,
+            total - detect_s,
+            f"{size} ({self.name})",
+        )
+
+    def preload(self, size: str) -> None:
+        self._model(size)
+
+
+ENGINES = ("auto", WhisperCpp.name, FasterWhisper.name)
+
+
+class WhisperStt:
+    """The speech-to-text the companion uses: a model size and an engine.
+
+    engine "auto" uses whisper.cpp where it and the model are installed, else faster-whisper.
+    The choice (size, engine) is kept in ``model_dir``/choice.json once changed."""
+
+    def __init__(self, model_dir: Path, size: str = "base", threads: int = 4, engine: str = "auto") -> None:
+        self.model_dir = model_dir
+        self.size = size
+        self.engine = engine
+        self.cpp = WhisperCpp(model_dir, threads)
+        self.fw = FasterWhisper(model_dir, size, threads)
+        self._choice = model_dir / "choice.json"
+        try:
+            saved = json.loads(self._choice.read_text())
+            self.size = str(saved.get("size", self.size))
+            if saved.get("engine") in ENGINES:
+                self.engine = saved["engine"]
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def backend(self, size: str | None = None) -> FasterWhisper | WhisperCpp:
+        size = size or self.size
+        if self.engine == WhisperCpp.name or (self.engine == "auto" and self.cpp.installed(size)):
+            return self.cpp
+        return self.fw
+
+    def installed(self, size: str) -> bool:
+        if self.engine == WhisperCpp.name:
+            return self.cpp.installed(size)
+        if self.engine == FasterWhisper.name:
+            return self.fw.installed(size)
+        return self.cpp.installed(size) or self.fw.installed(size)
+
+    def describe(self) -> str:
+        return f"{self.size} ({self.backend().name})"
+
+    def choose(self, size: str | None = None, engine: str | None = None) -> None:
+        if size is not None:
+            self.size = size
+        if engine is not None:
+            if engine not in ENGINES:
+                raise ValueError(f"engine: {' | '.join(ENGINES)}")
+            self.engine = engine
+        try:
+            self._choice.parent.mkdir(parents=True, exist_ok=True)
+            self._choice.write_text(json.dumps({"size": self.size, "engine": self.engine}))
+        except OSError as exc:
+            log.warning("stt: could not save the choice: %s", exc)
+
+    def transcribe(
+        self, pcm: bytes, size: str | None = None, language: str | None = None, hint: str | None = None
+    ) -> Transcript:
+        """Text of one utterance (16 kHz mono 16-bit PCM). Blocking: run it in a thread.
+
+        hint: words that are likely now (e.g. "thanks" while a card is up)."""
+        size = size or self.size
+        return self.backend(size).transcribe(pcm, size, language, hint)
+
     def preload(self) -> None:
-        self._model(self.size)
+        self.backend().preload(self.size)

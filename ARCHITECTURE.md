@@ -211,7 +211,7 @@ stopping audio and camera.
 | `audio/frames.py`, `audio/hub.py` | M4 | The body's `/audio` link: binary framing; one body connection, paced playback, stop, volume, capture on/off |
 | `audio/tts.py` | M4 | Piper sentence by sentence in a worker thread, resampled to 16 kHz; pitch by resampling with the pace kept |
 | `audio/voices.py` | M4 | The voice catalogue (en, de), the choice per language (`state/voice.json`), downloads |
-| `audio/stt.py`, `audio/listening.py` | M4 | The endpointer and faster-whisper (en/de; short words padded, hotwords while a card waits); the listening modes (tap, wake phrase, always), privacy, replies |
+| `audio/stt.py`, `audio/listening.py` | M4 | The endpointer and Whisper (en/de; short words padded): whisper.cpp with the encoder's window cut to the sentence (default where installed), faster-whisper as the fallback (hotwords while a card waits); the listening modes (tap, wake phrase, always), privacy, replies |
 | `audio/wake*.py`, `audio/commands.py`, `audio/replies.py` | M4 | Wake phrases (openWakeWord, typed phrases spotted by Whisper, training on the Pi); voice commands; simple answers |
 | `captions.py`, `status_bar.py` | M4, M6 | Captions under the body; what the Pi puts on the body's status bar (the Claude cost, the time zone) |
 | `llm/claude.py` | M6 | Claude: async streaming client, the key from `secret_store.py`, a tool loop (weather, web search), costs per response, budgets (Haiku at the limit), note clean-up |
@@ -248,7 +248,7 @@ heard (never the sound), the profile and the notes go to Anthropic; nothing leav
 | Stage | Target | Instrumented as |
 |---|---|---|
 | Voice detected → StackChan attentive face | < 100 ms (local) | `voice_detected` → `stackchan_first_movement` |
-| End of speech → STT final | < 250 ms | `end_of_speech` → `stt_complete` |
+| End of speech → STT final | < 250 ms (2026-12-07: 0.2–0.8 s with whisper.cpp base, after the 0.8 s pause; was ~3 s) | `end_of_speech` → `stt_complete` |
 | Claude request → first token (TTFT) | < 500 ms | `claude_request_start` → `claude_first_token` |
 | First phrase → first audio | < 250 ms | `tts_first_request` → `tts_first_audio` |
 | **End of speech → first audio played** | **< 1.0 s target, < 0.7 s stretch; 1.5 s is the hard ceiling** | `end_of_speech` → `playback_first_audio` |
@@ -389,6 +389,15 @@ of 16 kHz PCM; PROTOCOL.md). On the body, `src/AudioLink` runs the socket (core 
 full-duplex I2S controller; the NS4150B amp on only while sound plays). On the Pi, `audio/hub.py` paces
 speech to real time plus a 1.5 s lead and `audio/tts.py` synthesizes sentence by sentence in a worker
 thread, resampled from 22.05 to 16 kHz.
+
+**Speech-to-text (2026-12-07):** an energy endpointer ends a sentence 0.8 s after the voice stops; then
+**whisper.cpp** (pywhispercpp, built on the Pi for the Cortex-A76, 8-bit `ggml-<size>-q8_0` models in
+`state/stt/cpp/`) decides English or German (only those two count) and transcribes with the encoder's window
+(`audio_ctx`) cut to the sentence plus 2 s, in steps of 32 positions (50 a second; Whisper's own window is
+1500 = 30 s, which made faster-whisper take ~3 s for any sentence). Timestamps stay on (without them, in the short window,
+short sentences repeated), loops of a phrase are cut to one, and labels such as `[BLANK_AUDIO]` are dropped. On the
+Pi 5, base: 0.2–0.8 s a sentence. `WhisperStt` picks the engine per model: whisper.cpp where it and the model
+are installed, else faster-whisper (`listen engine`, kept in `state/stt/choice.json`).
 
 Earlier options, still in the config: `audio.input` / `audio.output`: `pi` | `stackchan`. See HARDWARE.md for the three options. Lip-sync always uses a
 mouth amplitude or viseme stream to the StackChan, or local playback analysis when audio plays on the StackChan.

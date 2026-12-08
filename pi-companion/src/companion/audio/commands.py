@@ -79,7 +79,9 @@ PHRASES: dict[str, tuple[str, ...]] = {
                "close it", "close the card", "danke", "danke schön", "dankeschön", "vielen dank",
                "danke sehr", "schließen", "mach zu",
                # how Whisper has heard them: "danke" as "dunke" (user, 2026-12-02)
-               "dunke", "danka", "dankö", "thank", "thanks you", "thank u"),
+               "dunke", "danka", "dankö", "thank", "thanks you", "thank u",
+               # both Whispers on a short "thanks" (2026-12-07)
+               "thames"),
     "time": ("what time is it", "what's the time", "whats the time", "what is the time", "tell me the time",
              "the time", "time", "clock", "what's the date", "whats the date", "what is the date",
              "what day is it",

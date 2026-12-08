@@ -110,8 +110,18 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         looks=looks,
         tts=tts,
         recordings_dir=cfg.resolve("state/recordings"),
-        stt=WhisperStt(cfg.resolve("state/stt")),  # base by default: ~3 s per sentence (2026-12-01)
+        # base by default; whisper.cpp where installed: ~0.5 s per sentence (faster-whisper ~3 s)
+        stt=WhisperStt(cfg.resolve("state/stt")),
     )
+
+    def preload_stt() -> None:
+        try:
+            runner.stt.preload()
+            log.info("speech-to-text ready: %s", runner.stt.describe())
+        except Exception as exc:  # listening says why when it is used
+            log.warning("speech-to-text not ready: %s", exc)
+
+    stt_preload = asyncio.create_task(asyncio.to_thread(preload_stt))
     radar_cal.say = runner.say  # the calibration's prompts are spoken too: you are away from the screen
     # Listening: tap to talk (the Talk key), the wake phrase, or always; privacy stops it.
     listen = ListenService(
@@ -311,6 +321,7 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     finally:
         log.info("shutting down")
         preload.cancel()
+        stt_preload.cancel()
         status_task.cancel()
         clock_task.cancel()
         purge_task.cancel()

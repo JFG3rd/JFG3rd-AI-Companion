@@ -27,7 +27,9 @@ voice = [
     "piper-tts>=1.2",
     "numpy>=1.24",
 ]
-# Listening on the Pi (Milestone 4 slice B): faster-whisper speech-to-text; models: tools/get_stt_models.sh
+# Listening on the Pi (Milestone 4 slice B): faster-whisper speech-to-text (the fallback since 2026-12-07);
+# models: tools/get_stt_models.sh. The default engine, whisper.cpp (pywhispercpp), is not an extra: it must be
+# built on the Pi from source and its libraries repaired, which tools/get_whisper_cpp.sh does.
 listen = [
     "faster-whisper>=1.1",
     "numpy>=1.24",
