@@ -66,8 +66,10 @@ even while it is thinking.
   them or say "thanks".
 - **Warns you:** the German weather service's official warnings (DWD) for where it is: a red card, a red status
   bar line, and said once when you are near (not at night).
+- **Reminds you:** timers, alarms and reminders, medication too ("remind me every day at 8 pm to take my
+  tablets", "weck mich um 7"): a chime, the words and a card, again every 5 minutes until you say "done".
 - **Voice commands** without Claude: stop, privacy on, follow me / stop tracking me, hold still, louder,
-  quieter, the time, calibrate the radar, remember / forget, thanks.
+  quieter, the time, the weather, timers and reminders, calibrate the radar, remember / forget, thanks.
 - **Keeps an eye on the money:** counts what each answer costs, shows the credit left on the panel and on the
   body's status bar, warns near a daily or monthly budget and switches to the cheaper Haiku at the limit.
 - **Set up from a browser:** the Companion Control panel on the Pi holds every setting, including the Claude API

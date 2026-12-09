@@ -135,10 +135,7 @@ def test_a_warning_in_both_languages() -> None:
     a = normalise(alert_raw("a1", "severe", hours=4, starts_in_h=2), "Berl. - Mitte", NOW)
     assert a["event"] == "storm gusts" and a["event_de"] == "Sturmböen"
     assert a["span"] == {"en": "from 16:00 until 18:00", "de": "ab 16 Uhr bis 18 Uhr"}
-    assert (
-        a["spoken"]["en"]
-        == "Official weather warning for Mitte: storm gusts, from 16:00 until 18:00."
-    )
+    assert a["spoken"]["en"] == "Official weather warning for Mitte: storm gusts, from 16:00 until 18:00."
     night = normalise(alert_raw("a2", "moderate", hours=14), "B", NOW)
     assert night["span"]["de"] == "bis morgen 4 Uhr"
 

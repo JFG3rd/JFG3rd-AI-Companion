@@ -97,6 +97,12 @@ weather [PLACE]     the weather Claude would get (Open-Meteo; no place: where th
                     weather warnings [on|off|level minor|moderate|severe|extreme|every MIN|check|test]:
                     official warnings (DWD, Germany): said once, a red card, the status bar
 quiet [HH:MM HH:MM]  the quiet hours: nothing is said unasked (warnings...) between them (default 22:00 07:00)
+timer [MIN [LABEL] | cancel]  a timer (it rings with a chime and a card); no arguments: what is left
+remind              timers, alarms and reminders: the list; remind add reminder|alarm|timer WHEN [| TEXT]
+                    (WHEN: 20:00, +20 (minutes), 2026-12-24 09:00, daily|weekdays 07:00, weekly mon 09:00,
+                    or as said: tomorrow at 8); remind cancel ID|all; remind done; remind snooze;
+                    remind card [en|de]; remind say TEXT (a voice command as if heard, e.g. remind say
+                    remind me in 2 minutes to stretch)
 profile             who the robot lives with (T1): status; profile name|languages|about [TEXT];
                     profile place add NAME | CITY, place set ID NAME | CITY, place here ID (the place
                     on this network), place remove ID; profile note add TEXT, note edit ID TEXT,
@@ -131,6 +137,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from companion.archive import Archive
+from companion.audio.chime import chime
 from companion.audio.echo import analyze as echo_analyze
 from companion.audio.echo import describe_trace, trace_levels, wav_stereo
 from companion.audio.hub import AudioHub
@@ -151,6 +158,7 @@ from companion.looks_memory import LooksMemory
 from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.where import describe as radar_where
+from companion.schedule import voice_kind
 from companion.services.latency import LatencyTracker
 from companion.stackchan import device_web, head_wifi
 from companion.stackchan.protocol import (
@@ -462,6 +470,38 @@ def parse_command(line: str) -> Command | None:
         if not set(args) <= {"full", "en", "de"}:
             raise CommandError("clock [full] [en|de]")
         return Command("clock", ("full" in args, "de" if "de" in args else "en"))
+    if name == "timer":
+        if not raw_args:
+            return Command("timer", ())
+        if raw_args[0].lower() == "cancel" and len(raw_args) == 1:
+            return Command("timer", ("cancel",))
+        try:
+            minutes = float(raw_args[0].replace(",", "."))
+        except ValueError:
+            raise CommandError("timer [MIN [LABEL] | cancel]") from None
+        return Command("timer", ("add", minutes, " ".join(line.strip().split()[2:])))
+    if name == "remind":
+        sub = raw_args[0].lower() if raw_args else ""
+        rest = line.strip().split(None, 2)[2] if len(raw_args) > 1 else ""
+        if sub in ("", "list"):
+            return Command("remind", ())
+        if sub in ("done", "snooze"):
+            return Command("remind", (sub,))
+        if sub == "card":
+            return Command("remind", ("card", "de" if rest.lower() == "de" else "en"))
+        if sub == "cancel" and rest:
+            return Command("remind", ("cancel", rest))
+        if sub == "say" and rest:
+            return Command("remind", ("say", rest))
+        if sub == "add" and rest:
+            kind, _, spec = rest.partition(" ")
+            when, _, text = spec.partition("|")
+            if kind.lower() not in ("reminder", "alarm", "timer") or not when.strip():
+                raise CommandError("remind add reminder|alarm|timer WHEN [| TEXT]")
+            return Command("remind", ("add", kind.lower(), when.strip(), text.strip()))
+        raise CommandError(
+            "remind [add KIND WHEN [| TEXT] | cancel ID|all | done | snooze | card | say TEXT]"
+        )
     if name == "quiet":
         if raw_args and len(raw_args) != 2:
             raise CommandError("quiet [HH:MM HH:MM] (the same twice: no quiet hours)")
@@ -872,6 +912,8 @@ class CommandRunner:
         self.alerts: Any = None  # WeatherAlerts (weather_alerts.py): official warnings (2026-12-08)
         self.on_new_warning: Any = None  # what the companion does with a new warning (card, said once)
         self.announcer: Any = None  # Announcer (announce.py): the quiet hours
+        self.schedule: Any = None  # Schedule (schedule.py): timers, alarms, reminders (2026-12-08)
+        self.on_answered: Any = None  # () -> awaitable: what rang is answered (the card goes)
         self.costs: CostBook | None = None  # what Claude costs (M6); set by the assistant
         self.archive: Archive | None = None  # Claude's answers kept on the Pi (T4); set by the assistant
         self.workspace: Any = None  # ConversationLog (workspace.py): the conversation the panel shows (T5)
@@ -964,6 +1006,8 @@ class CommandRunner:
                 return self._profile(cmd.args)
             case "weather":
                 return await self._weather(cmd.args)
+            case "timer" | "remind":
+                return await self._schedule(cmd)
             case "quiet":
                 if self.announcer is None:
                     return "announcements are not set up in this companion"
@@ -1299,6 +1343,59 @@ class CommandRunner:
                 return c.set_body(str(args[1]))
         return c.describe()
 
+    async def _schedule(self, cmd: Command) -> str:
+        sched = self.schedule
+        if sched is None:
+            return "timers and reminders are not set up in this companion"
+        args = cmd.args
+        lang = "de" if self.listen is not None and self.listen.last_lang == "de" else "en"
+        try:
+            if cmd.name == "timer":
+                if not args:
+                    return sched.left_text("en")
+                if args[0] == "cancel":
+                    gone = [sched.remove(i["id"]) for i in sched.of_kind("timer")]
+                    return f"{len(gone)} timer(s) cancelled"
+                item = sched.add_timer(float(args[1]) * 60, str(args[2]), lang)
+                return f"timer {item['id']} set: {sched.describe_item(item)['when']}"
+            match args:
+                case ():
+                    return sched.describe()
+                case ("add", kind, when, text):
+                    item = sched.add_parsed(str(kind), str(when), str(text), lang)
+                    d = sched.describe_item(item)
+                    return f"{d['kind']} {d['id']} set: {d['when']} {d['text']}".rstrip()
+                case ("cancel", which):
+                    if which == "all":
+                        n = len(sched.items)
+                        for item in list(sched.items):
+                            sched.remove(item["id"])
+                        return f"{n} removed"
+                    return "removed" if sched.remove(str(which)) else f"no item {which}"
+                case ("done",):
+                    answered = sched.done()
+                    if self.on_answered is not None:
+                        await self.on_answered()
+                    return f"{len(answered)} answered" if answered else "nothing rings"
+                case ("snooze",):
+                    snoozed = sched.snooze()
+                    if self.on_answered is not None:
+                        await self.on_answered()
+                    return f"{len(snoozed)} again in 10 minutes" if snoozed else "nothing rings"
+                case ("card", card_lang):
+                    if self.cards is None:
+                        return "cards are not set up in this companion"
+                    return await self.cards.reminders(sched, str(card_lang))
+                case ("say", text):
+                    kind = voice_kind(str(text))
+                    if kind is None:
+                        return "not a timer, alarm or reminder command"
+                    reply = sched.voice(kind, str(text), lang)
+                    return reply or "could not read it (by voice it would go to Claude)"
+        except ValueError as exc:
+            return f"refused: {exc}"
+        return sched.describe()
+
     async def _warnings(self, args: tuple[Any, ...]) -> str:
         alerts = self.alerts
         if alerts is None:
@@ -1424,7 +1521,11 @@ class CommandRunner:
         """Speak on the body (the radar calibration's prompts)."""
         return await self._say(lang, text)
 
-    async def _say(self, lang: str, text: str, choice: VoiceChoice | None = None) -> str:
+    async def ring(self, text: str, lang: str = "en") -> str:
+        """A chime, then the words (a timer, an alarm or a reminder; schedule.py)."""
+        return await self._say(lang, text, before=chime())
+
+    async def _say(self, lang: str, text: str, choice: VoiceChoice | None = None, before: bytes = b"") -> str:
         """Speak on the body: Piper on the Pi, streamed while it is being made."""
         hub = self._audio_hub()
         if self.tts is None:
@@ -1439,6 +1540,8 @@ class CommandRunner:
 
                 async def chunks():
                     nonlocal first
+                    if before:
+                        yield before
                     async for pcm in self.tts.speak(text, lang, choice):
                         if first:
                             first = False

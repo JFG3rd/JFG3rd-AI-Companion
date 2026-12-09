@@ -217,6 +217,7 @@ stopping audio and camera.
 | `llm/claude.py` | M6 | Claude: async streaming client, the key from `secret_store.py`, a tool loop (weather, web search), costs per response, budgets (Haiku at the limit), note clean-up |
 | `llm/weather.py`, `llm/costs.py` | M6 | The `get_weather` tool (Open-Meteo forecast plus air quality and pollen, kept 60 min, 5–360; also the spoken summary the robot gives without Claude); list prices, credit and budgets (`state/costs.json`) |
 | `weather_alerts.py`, `cards/warning.py` | M11 | Official DWD weather warnings through Bright Sky (Germany only), checked every 10 min, from a chosen level; the red warning card (`state/alerts.json`) |
+| `schedule.py`, `when.py`, `llm/robot_tools.py`, `cards/rows.py`, `audio/chime.py` | M11 | Timers, alarms and reminders (`state/schedule.json`): times and durations as said in English and German, ringing with a chime, the words and a card until "done", Claude's reminder tools, the generic title-and-rows card |
 | `announce.py` | M11 | Speaks unasked only when it's allowed: not during quiet hours (default 22:00–07:00), not while busy, with someone near (`state/announce.json`) |
 | `profile.py`, `secret_store.py` | M6 | Who it lives with, places by network, notes (`state/profile.json`); write-only secrets (mode 600) |
 | `cards/` | M6 | Cards the Pi draws with Pillow (weather, clock) at the body's card size, served as RGB565 at `/card/<token>` on the device port |

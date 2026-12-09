@@ -1,6 +1,6 @@
 # Roadmap
 
-**Where we are (2026-12-07, evening):** M1, M1.1 (first part), M1.2, M1.3 and M1.4 built and in daily use;
+**Where we are (2026-12-08, evening):** M1, M1.1 (first part), M1.2, M1.3 and M1.4 built and in daily use;
 M2 follows the nearest person (the ruler offsets still to do); M3 largely done; **M4 done**, and since
 2026-12-07 speech-to-text runs on **whisper.cpp** with the encoder's window cut to the sentence: **0.2–0.8 s a
 sentence** instead of ~3 s (step 7 below). **M5/M6 done in their first form** (Claude by voice with tools,
@@ -11,7 +11,8 @@ is this?*, *Scan*, viewfinder, live view) and the head camera (*What do you see?
 from faces found on the Pi, its field of view measured at 52° × 33°). Since 2026-12-07 also: smooth head moves
 and homing at start, the head on the strongest Wi-Fi access point (or a pinned one), a Logs page, *Follow
 people* and *Head still* switches on the panel, the body and by voice, and a speaker maximum (full volume
-without distortion).
+without distortion). **Since 2026-12-08, M11 everyday functions:** the weather answered on the Pi with the
+official warnings, air and pollen; timers, alarms and reminders (medication too).
 **Next: the Pi swap (M12; the Hailo-8L for eye contact); the radar distances by voice (step 5); the M1.4
 browser checks; the wake-phrase counts (step 1).**
 
@@ -386,7 +387,10 @@ only on an explicit request and stay on the Pi, with retention limits and delete
   - [x] 1. Weather (2026-12-08): kept an hour (5–360 min); "what's the weather / tomorrow / the air" answered
     on the Pi; the DWD's official warnings (moderate and above by default): a red card, the status bar, said
     once; air quality and pollen
-  - [ ] 2. Timers, alarms, reminders and medication (repeat until "done")
+  - [x] 2. Timers, alarms, reminders and medication (2026-12-08): by voice in English and German (a parser for
+    times and durations on the Pi), Claude's tools, the panel's Reminders card, the console; a chime, the words
+    and a card, again every 5 minutes (3 times) until "done", a tap or "snooze"; a timer counts down on the
+    status bar
   - [ ] 3. Morning briefing; shopping and to-do lists
   - [ ] 4. News headlines (tagesschau, BBC); public-transport departures (BVG/VBB)
   - [ ] 5. Internet radio (PyAV on the Pi; 16 kHz until the audio link is widened)

@@ -340,6 +340,7 @@ function showState(s) {
   showArchive(s.archive);
   setNumberIfIdle("weatherKeep", s.weather_keep_min);
   showWarnings(s.warnings, s.quiet);
+  showSchedule(s.schedule);
   if (document.activeElement !== $("captions")) $("captions").checked = !!s.captions;
   if (s.caption_style && document.activeElement !== $("captionStyle")) $("captionStyle").value = s.caption_style;
 }
@@ -1000,6 +1001,60 @@ function showWarnings(w, quiet) {
     if (document.activeElement !== $("quietFrom")) $("quietFrom").value = quiet[0].padStart(5, "0");
     if (document.activeElement !== $("quietTo")) $("quietTo").value = quiet[1].padStart(5, "0");
   }
+}
+
+// ------------------------------------------------------------------ timers, alarms, reminders (2026-12-08)
+
+const KIND_ICON = { timer: "⏲", alarm: "⏰", reminder: "🔔" };
+
+function leftText(sec) {
+  sec = Math.max(0, sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`;
+}
+
+function showSchedule(sc) {
+  if (!sc) return;
+  const list = $("remList"), key = JSON.stringify(sc.items.map((i) => [i.id, i.due, i.ringing, i.kind === "timer" ? i.left_s : 0]));
+  $("remCount").textContent = sc.items.length ? `${sc.items.length}` : "";
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...sc.items.map((i) => {
+      const li = document.createElement("li");
+      const span = document.createElement("span");
+      const when = i.kind === "timer" ? `${leftText(i.left_s)} left` : i.when;
+      span.textContent = `${KIND_ICON[i.kind] || ""} ${when}${i.text ? " — " + i.text : ""}${i.ringing ? "  (ringing)" : ""}`;
+      if (i.ringing) span.style.fontWeight = "600";
+      li.append(span, smallButton("Delete", () => send(`remind cancel ${i.id}`)));
+      return li;
+    }));
+    if (!sc.items.length) list.replaceChildren(Object.assign(document.createElement("li"), { textContent: "Nothing set." }));
+  }
+  $("remMissed").textContent = (sc.missed || []).length
+    ? "Not answered: " + sc.missed.map((m) => `${m.when} ${m.text || m.kind}`).join(" · ") : "";
+}
+
+function setupSchedule() {
+  const add = () => {
+    const kind = $("remKind").value, text = $("remText").value.replace(/\|/g, " ").trim();
+    let when = $("remWhen").value.replace(/\|/g, " ").trim();
+    if (!when) { $("remWhen").focus(); return; }
+    if (kind === "reminder" && !text) { $("remText").focus(); return; }
+    const rep = $("remRepeat").value;
+    if (kind === "timer" && /^\d+(\.\d+)?$/.test(when)) when = `+${when}`;
+    if (rep === "weekly") when = `weekly ${$("remDay").value} ${when}`;
+    else if (rep !== "none") when = `${rep} ${when}`;
+    send(`remind add ${kind} ${when}${text ? " | " + text : ""}`);
+    $("remText").value = ""; $("remWhen").value = "";
+  };
+  $("remAdd").onclick = add;
+  $("remWhen").onkeydown = (e) => { if (e.key === "Enter") add(); };
+  $("remRepeat").onchange = (e) => { $("remDay").hidden = e.target.value !== "weekly"; };
+  $("remKind").onchange = (e) => {
+    $("remWhen").placeholder = e.target.value === "timer" ? "Minutes, e.g. 10" : "When: 20:00, +20, tomorrow at 8";
+    $("remRepeat").disabled = e.target.value === "timer";
+  };
+  $("remDone").onclick = () => send("remind done");
 }
 
 // ------------------------------------------------------------------ profile (T1)
@@ -1964,6 +2019,7 @@ setupClaude();
 setupQuick();
 setupCamera();
 setupProfile();
+setupSchedule();
 setupCosts();
 setupArchive();
 setupChat();

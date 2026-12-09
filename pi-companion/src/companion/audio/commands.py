@@ -24,6 +24,7 @@ from typing import Any
 
 from companion.cards.clock import spoken as clock_spoken
 from companion.profile import meaningful_words
+from companion.schedule import voice_kind
 
 log = logging.getLogger(__name__)
 
@@ -123,6 +124,31 @@ PHRASES: dict[str, tuple[str, ...]] = {
             "die luftqualität", "wie ist die luftqualität", "pollen heute", "pollenflug",
             "wie ist der pollenflug",
             "gibt es pollen", "fliegen pollen"),
+    # Timers, alarms and reminders (2026-12-08); setting one is a prefix command (schedule.voice_kind).
+    "timer_left": ("how long is left", "how much time is left", "how long left", "how much longer",
+                   "how long is left on the timer", "how much time is left on the timer",
+                   "how long until the timer",
+                   "time left", "timer", "the timer", "how's the timer", "hows the timer", "wie lange noch",
+                   "wie lange dauert es noch", "wie lange läuft der timer noch", "wie viel zeit ist noch",
+                   "wieviel zeit ist noch", "wie viel zeit bleibt noch", "restzeit", "der timer"),
+    "schedule_list": ("what are my reminders", "my reminders", "reminders", "list my reminders",
+                      "show my reminders", "what reminders do i have", "do i have any reminders",
+                      "what alarms do i have", "which alarms are set", "what timers are running", "my alarms",
+                      "what's planned", "whats planned", "what is planned", "welche erinnerungen habe ich",
+                      "meine erinnerungen", "erinnerungen", "zeig meine erinnerungen",
+                      "welche wecker sind gestellt",
+                      "welche timer laufen", "habe ich erinnerungen", "was steht an", "was ist geplant"),
+    "done": ("done", "i'm done", "im done", "i am done", "i did it", "i've done it", "ive done it",
+             "i have done it", "did it", "i took them", "i took it", "i've taken them", "ive taken them",
+             "taken", "got it", "i'm up", "im up", "i'm awake", "im awake", "all done",
+             "it's done", "its done",
+             "erledigt", "ist erledigt", "schon erledigt", "gemacht", "hab ich gemacht", "habe ich gemacht",
+             "hab ich", "habe ich", "genommen", "hab sie genommen", "habe sie genommen", "ich bin wach",
+             "bin wach", "ich bin auf", "fertig"),
+    "snooze": ("snooze", "later", "remind me later", "not now", "in a minute", "ten more minutes",
+               "10 more minutes", "five more minutes", "später", "spaeter", "schlummern", "nicht jetzt",
+               "gleich", "noch zehn minuten", "noch 10 minuten", "erinner mich später",
+               "erinnere mich später"),
     "help": ("what can you do", "help", "commands", "voice commands", "was kannst du", "hilfe", "befehle"),
     # Checking the radar (2026-12-04): what it sees, said aloud (radar/where.py).
     "radar_where": ("where am i", "how far am i", "how far away am i", "how far am i away", "do you see me",
@@ -159,7 +185,8 @@ _NOTE = re.compile(
 class Match:
     intent: str
     distance_mm: float | None = None  # "calibrate the radar at 70 cm"
-    text: str | None = None  # the note of "remember ..." / "forget ..."
+    text: str | None = None  # the note of "remember ..." / "forget ..."; a schedule command as heard
+    kind: str | None = None  # a schedule command: "timer", "alarm", "reminder" or "cancel"
 
 
 def match_note(text: str) -> Match | None:
@@ -179,6 +206,15 @@ def match_command(text: str) -> Match | None:
     note = match_note(text)
     if note is not None:
         return note
+    exact = _exact(text)
+    if exact is not None:
+        return exact
+    kind = voice_kind(text)
+    return Match("schedule", text=text, kind=kind) if kind is not None else None
+
+
+def _exact(text: str) -> Match | None:
+    """The phrase the whole utterance is (PHRASES), or None."""
     distance = None
     found = _DISTANCE.search(text.lower())
     if found:
@@ -221,6 +257,9 @@ class CommandContext:
     # The weather said without Claude: (kind "today"|"tomorrow"|"air", lang) -> what to say, or None
     # (then it goes to Claude, e.g. the robot does not know where it is).
     weather: Callable[[str, str], Awaitable[str | None]] | None = None
+    schedule: Any = None  # Schedule (schedule.py): timers, alarms, reminders
+    answered: Callable[[], Awaitable[Any]] | None = None  # "done": the ringing ones answered, the card gone
+    show_reminders: Callable[[str], Awaitable[Any]] | None = None  # "what are my reminders": the card
 
 
 SPOKEN = {
@@ -239,9 +278,13 @@ SPOKEN = {
     "help": {
         "en": "You can say: stop, privacy on, follow me, stop following, look at me, louder, quieter, "
         "what's the weather, the weather tomorrow, how's the air, what time is it, "
+        "set a timer for 10 minutes, "
+        "wake me at 7, remind me at 8 pm to take my tablets, what are my reminders, "
         "calibrate the radar, where am I, remember that, and forget that.",
         "de": "Du kannst sagen: stopp, Privatsphäre an, folge mir, nicht folgen, schau mich an, lauter, "
         "leiser, wie ist das Wetter, das Wetter morgen, wie ist die Luft, wie spät ist es, "
+        "Timer auf 10 Minuten, weck mich um 7, erinnere mich um 20 Uhr an meine Tabletten, "
+        "meine Erinnerungen, "
         "Radar kalibrieren, wo bin ich, merk dir, und vergiss.",
     },
     "thanks": {"en": "You're welcome.", "de": "Gern geschehen."},
@@ -249,6 +292,8 @@ SPOKEN = {
     "remembered": {"en": "I know that already.", "de": "Das weiß ich schon."},
     "forget": {"en": "Okay, I've forgotten that.", "de": "Okay, das habe ich vergessen."},
     "no_note": {"en": "I have no note like that.", "de": "So eine Notiz habe ich nicht."},
+    "done": {"en": "Okay.", "de": "Okay."},
+    "snooze": {"en": "Okay, again in 10 minutes.", "de": "Okay, in 10 Minuten noch einmal."},
 }  # fmt: skip
 
 
@@ -282,13 +327,40 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
                 await ctx.show_clock(lang)
             return clock_spoken(time.localtime(), lang)
         case "thanks":
-            # Only while a card the Pi drew is up; otherwise "thanks" is ordinary talk.
+            # Something ringing is answered; otherwise only while a card the Pi drew is up ("thanks" is
+            # ordinary talk then).
+            if await _answer(ctx):
+                return SPOKEN["thanks"][lang]
             if ctx.dismiss_card is None or not await ctx.dismiss_card():
                 return None
         case "stop":
             if ctx.stop_speaking:
                 await ctx.stop_speaking()
+            await _answer(ctx)  # an alarm: "stop"
             return ""  # silence is the answer
+        case "done":
+            if not await _answer(ctx):
+                return None  # nothing rings: ordinary talk
+        case "snooze":
+            if ctx.schedule is None or not ctx.schedule.ringing():
+                return None
+            ctx.schedule.snooze()
+            if ctx.answered is not None:
+                await ctx.answered()  # the card goes (nothing rings now)
+        case "schedule":
+            if ctx.schedule is None:
+                return None
+            return ctx.schedule.voice(m.kind, m.text or "", lang)  # None: Claude takes it
+        case "timer_left":
+            if ctx.schedule is None:
+                return None
+            return ctx.schedule.left_text(lang)
+        case "schedule_list":
+            if ctx.schedule is None:
+                return None
+            if ctx.show_reminders is not None:
+                await ctx.show_reminders(lang)
+            return ctx.schedule.spoken_list(lang)
         case "camera_what" | "camera_scan" | "camera_see":
             if ctx.look is None:
                 return None  # no camera: ordinary talk
@@ -336,6 +408,16 @@ async def run_command(m: Match, lang: str, ctx: CommandContext) -> str | None:
             new = max(10, min(100, now + (15 if m.intent == "louder" else -15)))
             await ctx.run(f"volume {new}")
     return SPOKEN.get(m.intent, {}).get(lang, "")
+
+
+async def _answer(ctx: CommandContext) -> bool:
+    """Whatever rings is answered ("done", "thanks", "stop"); False if nothing rings."""
+    if ctx.schedule is None or not ctx.schedule.ringing():
+        return False
+    ctx.schedule.done()
+    if ctx.answered is not None:
+        await ctx.answered()
+    return True
 
 
 async def _note(m: Match, lang: str, ctx: CommandContext) -> str | None:

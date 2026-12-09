@@ -28,6 +28,8 @@ from typing import Any
 import yaml
 
 from companion.llm.costs import usage_cost
+from companion.llm.robot_tools import NOTE as SCHEDULE_NOTE
+from companion.llm.robot_tools import SCHEDULE_TOOL_NAMES, SCHEDULE_TOOLS, run_schedule_tool
 from companion.llm.tags import TagFilter, strip_tags
 from companion.llm.weather import TOOL as WEATHER_TOOL
 from companion.secret_store import SecretStore, hint
@@ -316,6 +318,7 @@ class ClaudeChat:
         self.system = system_prompt(personality, self.small_talk, self.emotions)
         self.profile: Any = None  # Profile (profile.py), set by the companion
         self.weather: Any = None  # Weather (weather.py), the get_weather tool; set by the companion
+        self.schedule: Any = None  # Schedule (schedule.py): the reminder tools (2026-12-08)
         self.web_search = True
         self.costs: Any = None  # CostBook (costs.py); set by the companion
         self.notice: str | None = None  # a cost warning to say after the next answer
@@ -432,6 +435,8 @@ class ClaudeChat:
             parts.append(ESCALATE_NOTE)
         if self.weather is not None:
             parts.append(TOOLS_NOTE.format(web=" and search the web (web_search)" if self.web_search else ""))
+        if self.schedule is not None:
+            parts.append(SCHEDULE_NOTE)
         if self.profile is not None and (extra := self.profile.prompt()):
             parts.append(extra)
         return "\n\n".join(parts)
@@ -456,6 +461,8 @@ class ClaudeChat:
         tools: list[dict[str, Any]] = [ESCALATE_TOOL] if escalate else []
         if self.weather is not None:
             tools.append(WEATHER_TOOL)
+        if self.schedule is not None:
+            tools.extend(SCHEDULE_TOOLS)
         if self.web_search:
             # Dynamic filtering (the 20260209 version) is for Opus and Sonnet; Haiku has the basic one.
             kind = "web_search_20250305" if model == HAIKU else "web_search_20260209"
@@ -468,6 +475,8 @@ class ClaudeChat:
     async def _run_tool(self, block: Any) -> dict[str, Any]:
         if block.name == "get_weather" and self.weather is not None:
             text, error = await self.weather.run(block.input)
+        elif block.name in SCHEDULE_TOOL_NAMES and self.schedule is not None:
+            text, error = run_schedule_tool(self.schedule, block.name, block.input, self._lang)
         else:
             text, error = f"Error: there is no tool called {block.name}", True
         result: dict[str, Any] = {"type": "tool_result", "tool_use_id": block.id, "content": text}

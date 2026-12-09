@@ -45,6 +45,7 @@ from companion.profile import Profile
 from companion.radar.cal_routine import RadarCalRoutine
 from companion.radar.target_state import TargetState
 from companion.radar.where import describe as radar_where
+from companion.schedule import Schedule
 from companion.secret_store import SecretStore
 from companion.security import Security
 from companion.services.latency import LatencyTracker
@@ -162,6 +163,10 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
     weather.alerts = alerts.active
     cards.alerts = alerts
     runner.alerts = alerts
+    # Timers, alarms and reminders (M11 slice 2): by voice, Claude's tools, the panel.
+    schedule = Schedule(cfg.resolve("state/schedule.json"))
+    claude.schedule = schedule
+    runner.schedule = schedule
     runner.cards = cards
     listen.cards = cards
     listen.expect = cards.expect
@@ -348,11 +353,58 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         return text
 
     listen.commands.weather = weather_said
+
+    async def answered() -> None:
+        await cards.close_ring()
+
+    def ring(item: dict[str, Any]) -> None:
+        """Something is due: the card at once, then a chime and the words (after a conversation that is
+        going on, at most 30 s later). Quiet hours do not hold it: it was asked for."""
+        lang = item.get("lang", "en")
+
+        async def go() -> None:
+            log.info("%s", await cards.ring(item, lang))
+            for _ in range(30):
+                if listen.state not in ("listening", "thinking") and not (
+                    server.audio and server.audio.playing
+                ):
+                    break
+                await asyncio.sleep(1)
+            if item.get("ringing"):  # not answered meanwhile
+                await runner.ring(schedule.ring_text(item, lang), lang)
+
+        task = asyncio.get_running_loop().create_task(go())
+        announcing.add(task)
+        task.add_done_callback(announcing.discard)
+
+    async def ring_now(item: dict[str, Any]) -> None:
+        ring(item)
+
+    async def watch_ring() -> None:
+        """A tap on the ringing card answers it."""
+        while True:
+            await asyncio.sleep(1)
+            if schedule.ringing() and cards.ring_closed():
+                for item in schedule.done():
+                    log.info("schedule: answered by a tap: %s %s", item["kind"], item.get("text", ""))
+
+    listen.commands.schedule = schedule
+    listen.commands.answered = answered
+    listen.commands.show_reminders = lambda lang: cards.reminders(schedule, lang)
+    runner.on_answered = answered
     runner.on_new_warning = new_warning
     listen.start()
     status_task = asyncio.create_task(  # status bar
-        announce_status(server, costs, power=head_power, warning=lambda: alerts.status_text(listen.last_lang))
+        announce_status(
+            server,
+            costs,
+            power=head_power,
+            warning=lambda: alerts.status_text(listen.last_lang),
+            timer=lambda: schedule.status_text(listen.last_lang),
+        )
     )
+    schedule_task = asyncio.create_task(schedule.run(ring_now))  # timers, alarms, reminders: each second
+    ring_watch_task = asyncio.create_task(watch_ring())
     alerts_task = asyncio.create_task(alerts.run(new_warning))  # weather warnings, every 10 minutes
     clock_task = asyncio.create_task(cards.keep_clock_fresh())  # the clock card, each minute
     purge_task = asyncio.create_task(_purge_daily(archive))  # old archive entries go
@@ -379,6 +431,8 @@ async def run(cfg: AppConfig, use_cli: bool = True) -> None:
         preload.cancel()
         stt_preload.cancel()
         alerts_task.cancel()
+        schedule_task.cancel()
+        ring_watch_task.cancel()
         for task in announcing:
             task.cancel()
         status_task.cancel()

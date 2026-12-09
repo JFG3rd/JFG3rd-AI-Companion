@@ -529,6 +529,7 @@ class WebPanel:
             "weather_keep_min": self._runner.weather.keep_min if self._runner.weather else None,
             "warnings": self._runner.alerts.status() if self._runner.alerts else None,
             "quiet": list(self._runner.announcer.quiet) if self._runner.announcer else None,
+            "schedule": self._runner.schedule.status() if self._runner.schedule else None,
             "archive": self._runner.archive.status() if self._runner.archive else None,
             "camera": (
                 {

@@ -958,6 +958,40 @@ Console: `weather warnings` (the state and the active ones), `weather warnings o
 level minor|moderate|severe|extreme`, `weather warnings every MIN` (5–60), `weather warnings check`,
 `weather warnings test [LEVEL]`; `quiet [HH:MM HH:MM]` (the same time twice: no quiet hours).
 
+### Timers, alarms and reminders (medication too)
+
+*Since 2026-12-08.* Set them by voice, on the panel's **Reminders** card (Home page) or by asking Claude in
+your own words. The usual phrasings are understood by the robot itself, in English and German (no Claude, no
+cost); anything else goes to Claude, which can set, list and cancel them too.
+
+| Say | It does |
+|---|---|
+| set a timer for 10 minutes · timer 5 minutes for the eggs · a timer for half an hour · stell einen Timer auf zehn Minuten · Timer für eine Viertelstunde | a timer; the status bar counts it down ("Timer 9:41") |
+| how long is left · timer · wie lange noch | the time left |
+| wake me at 7 · wake me tomorrow at 6:30 · wake me on weekdays at 7 · weck mich um 7 · weck mich werktags um halb sieben | an alarm (a plain "7" is 7 in the morning) |
+| remind me at 8 pm to take my tablets · remind me every day at 8 pm to take my tablets · remind me to call Anna in 20 minutes · remind me tomorrow to call the doctor · erinnere mich um 20 Uhr an meine Tabletten · erinnere mich jeden Tag um acht Uhr abends, meine Tabletten zu nehmen | a reminder, once, every day, on weekdays or every Monday (…); without a time of day "tomorrow" means 9:00. A plain "at 8" is the next 8 o'clock (20:00 if the morning has passed); the robot says the time it understood, so you can correct it |
+| what are my reminders · meine Erinnerungen | says them and shows them on the body |
+| cancel the timer · cancel the alarm · cancel the reminder about Anna · cancel all reminders · lösche den Wecker · lösche die Erinnerung an Anna | cancels it |
+
+**When one is due** the robot chimes, says it ("Reminder: take your tablets. Say done when you have.") and shows
+a card (purple for medication: tablets, pills, drops, insulin…). Then it waits for an answer:
+- **"done"**, "thanks", "stop", "I took them" (**"erledigt"**, "danke", "hab ich", "ich bin wach") or a **tap**
+  on the card: answered. A one-off goes; a repeating one waits for its next time;
+- **"snooze"**, "later", "not now" (**"später"**, "nicht jetzt"): again in 10 minutes;
+- no answer: it rings again after 5 minutes, 3 times in all; then it gives up and the panel lists it under
+  *Not answered*.
+
+They ring in the quiet hours too (you asked for them), and wait at most 30 s for a conversation to finish.
+They are kept on the Pi (`state/schedule.json`) and survive a restart; one that was due while the robot was off
+rings late if it is less than 2 hours late.
+
+**Panel (Home, Reminders):** the list with a *Delete* button each; add a reminder, an alarm or a timer (*When*:
+`20:00`, `+20` for in 20 minutes, `2026-12-24 09:00`, or as you would say it, "tomorrow at 8"; *once*, *every
+day*, *on weekdays*, *every week on* a day); timer buttons for 1, 5 and 10 minutes; *Show on the robot*; *Done*.
+Console: `timer [MIN [LABEL] | cancel]`, `remind` (the list), `remind add reminder|alarm|timer WHEN [| TEXT]`
+(WHEN also `daily 20:00`, `weekdays 07:00`, `weekly mon 09:00`), `remind cancel ID|all`, `remind done`,
+`remind snooze`, `remind card [en|de]`, `remind say TEXT` (a voice command as if heard).
+
 ### What it costs, and budgets
 
 The robot counts what it spends at Anthropic's list prices: every answer, web search and note clean-up. The
@@ -1027,7 +1061,9 @@ music" does not), so ordinary talk never triggers one. Nothing leaves the Pi.
 | what's the weather · will it rain · how cold is it · wie ist das Wetter · regnet es heute | says the weather now and today where the robot is (and any official warning) and shows the weather card; no Claude, no cost |
 | what's the weather tomorrow · will it rain tomorrow · wie wird das Wetter morgen | tomorrow's weather, the same way |
 | how's the air · air quality · pollen · wie ist die Luft · Pollenflug | the air quality and the pollen now |
-| thanks · close · danke · schließen | closes the weather, warning or clock card (only while one is shown; otherwise it is ordinary talk) |
+| set a timer for 10 minutes · wake me at 7 · remind me at 8 pm to take my tablets · what are my reminders · Timer auf 10 Minuten · weck mich um 7 · erinnere mich um 20 Uhr an meine Tabletten | timers, alarms and reminders (see *Timers, alarms and reminders*) |
+| done · snooze · erledigt · später | answers what rings now, or puts it off 10 minutes |
+| thanks · close · danke · schließen | answers what rings; closes the weather, warning, clock or reminder card (only while one is shown; otherwise it is ordinary talk) |
 | what can you do · help · was kannst du | lists the commands |
 
 During the radar calibration it also listens by itself after each question: **start** (or ready, go, los),

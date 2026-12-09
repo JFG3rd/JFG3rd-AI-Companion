@@ -77,6 +77,39 @@
     <ul class="archive-list" id="ovAnswers"></ul>
     <p class="hint">More on <a href="#talk">Talk</a>; every setting under <a href="#settings">Settings</a>.</p>
   </section>
+  <section class="card wide" id="reminders">
+    <h2>Reminders <small id="remCount"></small></h2>
+    <ul class="heard plain-list" id="remList"></ul>
+    <p class="live" id="remMissed"></p>
+    <div class="row inline-inputs">
+      <select id="remKind" aria-label="What">
+        <option value="reminder">Reminder</option><option value="alarm">Alarm</option><option value="timer">Timer</option>
+      </select>
+      <input type="text" id="remText" maxlength="120" placeholder="What, e.g. take my tablets">
+      <input type="text" id="remWhen" maxlength="40" placeholder="When: 20:00, +20, tomorrow at 8" title="20:00 (the next 20:00), +20 (in 20 minutes), 2026-12-24 09:00, or as you would say it: tomorrow at 8, Friday at 9">
+      <select id="remRepeat" aria-label="Repeat">
+        <option value="none">once</option><option value="daily">every day</option>
+        <option value="weekdays">on weekdays</option><option value="weekly">every week on</option>
+      </select>
+      <select id="remDay" aria-label="Day" hidden>
+        <option value="mon">Monday</option><option value="tue">Tuesday</option><option value="wed">Wednesday</option>
+        <option value="thu">Thursday</option><option value="fri">Friday</option><option value="sat">Saturday</option>
+        <option value="sun">Sunday</option>
+      </select>
+      <button id="remAdd">Add</button>
+    </div>
+    <div class="buttons">
+      <button data-cmd="timer 1" title="A 1-minute timer">Timer 1 min</button>
+      <button data-cmd="timer 5">5 min</button>
+      <button data-cmd="timer 10">10 min</button>
+      <button data-cmd="remind card" title="The list on the body">Show on the robot</button>
+      <button id="remDone" title="Answer what rings now (like saying &quot;done&quot;)">Done</button>
+    </div>
+    <p class="hint">Or say <i>"set a timer for 10 minutes"</i>, <i>"wake me at 7"</i>, <i>"remind me every day at 8 pm to take my
+      tablets"</i>, <i>"what are my reminders"</i> (<i>"Timer auf 10 Minuten"</i>, <i>"weck mich um 7"</i>, <i>"erinnere mich um 20 Uhr
+      an meine Tabletten"</i>). When one is due the robot chimes, says it and shows a card, again every 5 minutes (3 times)
+      until you say <i>"done"</i> / <i>"erledigt"</i> or tap the card; <i>"snooze"</i> / <i>"später"</i>: 10 minutes. Quiet hours do not hold them back.</p>
+  </section>
     </div>
     <div class="page" data-page="talk" data-title="Talk">
   <section class="card" id="listening">
