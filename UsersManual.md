@@ -394,7 +394,11 @@ the panel opens on the page you used last:
   - **Sync time** off: each log in its own pane with its own clock (the devices as time since they started).
   - The head keeps the last 32 KB of its log (since its firmware of 2026-12-07), the body the last 16 KB; both
     are lost at a restart (what the head kept from a crash comes with the Pi's log: *the head restarted: …*).
-- **Console:** any terminal command, with a log of results.
+- **Console:** any terminal command, with a log of results. `help` (or `Hilfe`) lists every command;
+  `help WORD` only those with that word, e.g. `help voice`, `help timer`.
+
+Every button and control on the panel explains itself: hold the mouse over it. A button that runs a console
+command also shows that command, so the same can be typed (or scripted) later.
 
 Below the pages, the menu has the robot's quick controls: the volume, *Mute*, *Privacy*, the camera buttons,
 **Head still** (since 2026-12-07: red *✋ Head still: on* while the head holds still; nothing moves it then:

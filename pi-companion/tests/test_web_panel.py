@@ -148,6 +148,13 @@ async def test_live_state_and_commands(panel, fake_body):
         await ws.send(json.dumps({"id": 3, "cmd": "head 10 0"}))  # no head connected
         assert not (await recv_type(ws, "result"))["ok"]
 
+        for word in ("help", "Hilfe"):  # the command list, without quit (it cannot run here)
+            await ws.send(json.dumps({"id": 5, "cmd": word}))
+            result = await recv_type(ws, "result")
+            assert result["ok"] and "camera what" in result["text"] and "\nquit" not in result["text"]
+        await ws.send(json.dumps({"id": 6, "cmd": "help timer"}))
+        assert (await recv_type(ws, "result"))["text"].startswith("timer [MIN")
+
         for bad in ("quit", "fly away", "x" * 700):
             await ws.send(json.dumps({"id": 4, "cmd": bad}))
             assert not (await recv_type(ws, "result"))["ok"]

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from companion.cli import Command, CommandError, parse_command
+from companion.cli import HELP, Command, CommandError, help_text, parse_command
 from companion.config import ConfigError, load_config
 from companion.radar.target_state import TargetState
 from companion.services.latency import LatencyTracker
@@ -59,6 +59,8 @@ def test_config_rejects_bad_values(tmp_path):
         ("selftest", Command("selftest")),
         ("exit", Command("quit")),
         ("?", Command("help")),
+        ("Hilfe", Command("help")),
+        ("help Voice", Command("help", ("Voice",))),
         ("ping", Command("ping")),
         ("ping BODY", Command("ping", ("body",))),
         ("devices", Command("devices")),
@@ -160,3 +162,16 @@ def test_target_state_staleness():
     assert ts.occupied and ts.active.y_mm == 900
     now[0] = 4.0
     assert ts.is_stale and not ts.occupied and ts.active is None
+
+
+def test_help_lists_every_command_and_filters_by_word() -> None:
+    full = help_text()
+    assert full.splitlines()[0].startswith("All commands")
+    commands = HELP.split("\n\n", 1)[1].splitlines()
+    assert all(line in full.splitlines() for line in commands)  # the whole list, nothing left out
+    assert "Interactive" not in full
+    voice = help_text("voice")  # the entries starting with the word
+    assert voice.startswith("voice [list") and "volume" not in voice
+    assert "listen model" in help_text("whisper")  # else any entry mentioning it
+    assert help_text("nonsense").startswith("no command mentions")
+    assert "\nquit" in full and "\nquit" not in help_text(panel=True)  # quit cannot run on the panel

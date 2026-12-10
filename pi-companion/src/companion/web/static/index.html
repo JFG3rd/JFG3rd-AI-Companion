@@ -16,26 +16,26 @@
   <aside class="sidebar" id="sidebar">
     <div class="brand"><img class="site-logo" alt="" width="32" height="32" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230B1B4D'/%3E%3Crect x='14.5' y='31.5' width='71' height='39' rx='19.5' fill='none' stroke='%237FE6B3' stroke-width='5.5'/%3E%3Ccircle cx='36' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='41' cy='47.5' r='4' fill='%230B1B4D'/%3E%3Ccircle cx='64' cy='51' r='10' fill='%237FE6B3'/%3E%3Ccircle cx='69' cy='47.5' r='4' fill='%230B1B4D'/%3E%3C/svg%3E"><span>Companion Control</span></div>
     <nav class="menu" id="menu">
-      <a href="#home" data-page="home"><span class="mi">⌂</span>Home</a>
-      <a href="#talk" data-page="talk"><span class="mi">💬</span>Talk</a>
-      <a href="#workspace" data-page="workspace"><span class="mi">✍</span>Workspace</a>
-      <a href="#robot" data-page="robot"><span class="mi">🤖</span>Robot</a>
-      <a href="#radar" data-page="radar"><span class="mi">📡</span>Radar</a>
-      <a href="#settings" data-page="settings"><span class="mi">⚙</span>Settings</a>
-      <a href="#logs" data-page="logs"><span class="mi">📜</span>Logs</a>
-      <a href="#console" data-page="console"><span class="mi">⌨</span>Console</a>
+      <a title="Overview: the robot&#x27;s state, quick buttons, the last answers, reminders" href="#home" data-page="home"><span class="mi">⌂</span>Home</a>
+      <a title="Listening (how the robot hears you, the wake phrase) and Claude&#x27;s settings" href="#talk" data-page="talk"><span class="mi">💬</span>Talk</a>
+      <a title="Write to Claude with pictures and documents; the archive of answers" href="#workspace" data-page="workspace"><span class="mi">✍</span>Workspace</a>
+      <a title="Camera, looks, face, body display, voice, emotions and gestures, head control" href="#robot" data-page="robot"><span class="mi">🤖</span>Robot</a>
+      <a title="What the radar sees, and its calibration" href="#radar" data-page="radar"><span class="mi">📡</span>Radar</a>
+      <a title="Password and pairing, the Claude API key, costs, profile, head Wi-Fi, body status bar" href="#settings" data-page="settings"><span class="mi">⚙</span>Settings</a>
+      <a title="The Pi&#x27;s, the head&#x27;s and the body&#x27;s logs in one place" href="#logs" data-page="logs"><span class="mi">📜</span>Logs</a>
+      <a title="Type any console command (help or Hilfe lists them all)" href="#console" data-page="console"><span class="mi">⌨</span>Console</a>
     </nav>
     <div class="pills">
       <span class="pill" id="pillLink">panel …</span>
       <span class="pill" id="pillHead">head …</span>
       <span class="pill" id="pillBody">body …</span>
-      <a class="pill bad" id="pairPill" href="#settings" hidden>a device wants to pair</a>
+      <a title="A device asks to pair: accept or reject it under Settings" class="pill bad" id="pairPill" href="#settings" hidden>a device wants to pair</a>
     </div>
     <nav class="pages" id="devicePages"></nav>
     <nav class="pages"><a href="/logout" title="Log out of this page (Log out everywhere: Settings)">Log out</a></nav>
     <div class="quick" id="quick" aria-label="The robot">
       <label for="qVolume">🔊 Volume <output id="qVolumeOut">–</output></label>
-      <input type="range" id="qVolume" min="0" max="100" step="5" value="70" disabled>
+      <input title="The body&#x27;s speaker volume (saved on the body)" type="range" id="qVolume" min="0" max="100" step="5" value="70" disabled>
       <div class="quick-row">
         <button id="qMute" title="The body's speaker on or off (saved on the body)" disabled>Mute</button>
         <button id="qPrivacy" title="Privacy on: the robot stops listening. Only the red key on the body switches it off again." disabled>Privacy</button>
@@ -51,14 +51,14 @@
     </div>
     <div class="theme" id="themeSwitch" role="group" aria-label="Colours">
       <button data-theme-set="auto" title="Follow this computer or phone">Auto</button>
-      <button data-theme-set="light">☀ Light</button>
-      <button data-theme-set="dark">☾ Dark</button>
+      <button title="Light colours for this page" data-theme-set="light">☀ Light</button>
+      <button title="Dark colours for this page" data-theme-set="dark">☾ Dark</button>
     </div>
   </aside>
   <div class="scrim" id="scrim"></div>
   <div class="content">
     <header class="topbar">
-      <button id="menuToggle" aria-label="Menu" aria-controls="sidebar">☰</button>
+      <button title="Show or hide the menu" id="menuToggle" aria-label="Menu" aria-controls="sidebar">☰</button>
       <h1 id="pageTitle">Home</h1>
     </header>
     <main>
@@ -67,41 +67,41 @@
     <h2>Overview <small id="ovState"></small></h2>
     <dl class="kv" id="ovFacts"></dl>
     <div class="buttons">
-      <button data-cmd="listen">Listen now</button>
-      <button data-cmd="weather card">Weather card</button>
-      <button data-cmd="clock">Clock card</button>
+      <button title="Listen for one sentence now, as after a tap on the Talk key" data-cmd="listen">Listen now</button>
+      <button title="Show the weather where the robot is as a card on the body" data-cmd="weather card">Weather card</button>
+      <button title="Show the time, the date and this month&#x27;s calendar on the body" data-cmd="clock">Clock card</button>
       <button data-cmd="claude forget" title="Claude starts a new conversation">New conversation</button>
-      <button data-cmd="voice stop">Stop talking</button>
+      <button title="Stop what the robot is saying" data-cmd="voice stop">Stop talking</button>
     </div>
     <h2>Last answers</h2>
     <ul class="archive-list" id="ovAnswers"></ul>
-    <p class="hint">More on <a href="#talk">Talk</a>; every setting under <a href="#settings">Settings</a>.</p>
+    <p class="hint">More on <a title="Go to the Talk page" href="#talk">Talk</a>; every setting under <a title="Go to the Settings page" href="#settings">Settings</a>.</p>
   </section>
   <section class="card wide" id="reminders">
     <h2>Reminders <small id="remCount"></small></h2>
     <ul class="heard plain-list" id="remList"></ul>
     <p class="live" id="remMissed"></p>
     <div class="row inline-inputs">
-      <select id="remKind" aria-label="What">
+      <select title="Reminder: the robot says your text when it is due. Alarm: it rings (to wake you). Timer: it rings after so many minutes" id="remKind" aria-label="What">
         <option value="reminder">Reminder</option><option value="alarm">Alarm</option><option value="timer">Timer</option>
       </select>
-      <input type="text" id="remText" maxlength="120" placeholder="What, e.g. take my tablets">
+      <input title="What the robot should remind you of: said and shown on a card when it is due" type="text" id="remText" maxlength="120" placeholder="What, e.g. take my tablets">
       <input type="text" id="remWhen" maxlength="40" placeholder="When: 20:00, +20, tomorrow at 8" title="20:00 (the next 20:00), +20 (in 20 minutes), 2026-12-24 09:00, or as you would say it: tomorrow at 8, Friday at 9">
-      <select id="remRepeat" aria-label="Repeat">
+      <select title="Once, or again every day, on weekdays, or every week on one day" id="remRepeat" aria-label="Repeat">
         <option value="none">once</option><option value="daily">every day</option>
         <option value="weekdays">on weekdays</option><option value="weekly">every week on</option>
       </select>
-      <select id="remDay" aria-label="Day" hidden>
+      <select title="The day of the week for a weekly reminder" id="remDay" aria-label="Day" hidden>
         <option value="mon">Monday</option><option value="tue">Tuesday</option><option value="wed">Wednesday</option>
         <option value="thu">Thursday</option><option value="fri">Friday</option><option value="sat">Saturday</option>
         <option value="sun">Sunday</option>
       </select>
-      <button id="remAdd">Add</button>
+      <button title="Add it to the list" id="remAdd">Add</button>
     </div>
     <div class="buttons">
       <button data-cmd="timer 1" title="A 1-minute timer">Timer 1 min</button>
-      <button data-cmd="timer 5">5 min</button>
-      <button data-cmd="timer 10">10 min</button>
+      <button title="A 5-minute timer" data-cmd="timer 5">5 min</button>
+      <button title="A 10-minute timer" data-cmd="timer 10">10 min</button>
       <button data-cmd="remind card" title="The list on the body">Show on the robot</button>
       <button id="remDone" title="Answer what rings now (like saying &quot;done&quot;)">Done</button>
     </div>
@@ -131,13 +131,13 @@
     </label>
     <div class="buttons" id="listenFollow">
       <span title="After Claude has answered aloud it keeps listening this long: ask on without the wake phrase or a tap">Listen on after an answer:</span>
-      <button data-cmd="listen followup off" data-follow="0">Off</button>
-      <button data-cmd="listen followup 4" data-follow="4">4 s</button>
-      <button data-cmd="listen followup 6" data-follow="6">6 s</button>
-      <button data-cmd="listen followup 10" data-follow="10">10 s</button>
+      <button title="Do not listen on after an answer: ask again with the wake phrase or a tap" data-cmd="listen followup off" data-follow="0">Off</button>
+      <button title="Listen on for 4 seconds after an answer" data-cmd="listen followup 4" data-follow="4">4 s</button>
+      <button title="Listen on for 6 seconds after an answer (the default)" data-cmd="listen followup 6" data-follow="6">6 s</button>
+      <button title="Listen on for 10 seconds after an answer" data-cmd="listen followup 10" data-follow="10">10 s</button>
     </div>
     <div class="buttons">
-      <button data-cmd="listen">Listen now</button>
+      <button title="Listen for one sentence now, as after a tap on the Talk key" data-cmd="listen">Listen now</button>
       <button data-cmd="listen model base" title="whisper.cpp ~0.5 s per sentence (faster-whisper ~3 s)">Model: base</button>
       <button data-cmd="listen model small" title="better German; whisper.cpp ~1.5 s per sentence (faster-whisper ~10 s)">Model: small</button>
       <button data-cmd="listen engine auto" title="whisper.cpp where it is installed, else faster-whisper">Engine: auto</button>
@@ -145,22 +145,22 @@
     </div>
     <div class="row">
       <label for="wakeSel">Wake phrase: <b id="wakeNow">–</b></label>
-      <select id="wakeSel"></select>
-      <button id="wakeUse">Change wake phrase</button>
+      <select title="The wake phrases the robot knows" id="wakeSel"></select>
+      <button title="Use the wake phrase chosen in the list" id="wakeUse">Change wake phrase</button>
     </div>
     <div class="row">
       <label for="wakeText">Your own phrase <small>(1–5 words, e.g. hey robot; works at once)</small></label>
-      <input type="text" id="wakeText" maxlength="40" placeholder="hey robot">
-      <button id="wakeTextUse">Use this phrase</button>
+      <input title="Your own wake phrase, 1 to 5 words; it works at once (Whisper listens for it)" type="text" id="wakeText" maxlength="40" placeholder="hey robot">
+      <button title="Use the phrase typed here as the wake phrase" id="wakeTextUse">Use this phrase</button>
       <button id="wakeTrain" title="Build a real wake-phrase model for this phrase on the Pi (an hour or more, in the background); it then replaces the Whisper spotting">Train a model</button>
-      <button id="wakeTrainStop" hidden>Stop training</button>
+      <button title="Stop the training running in the background" id="wakeTrainStop" hidden>Stop training</button>
     </div>
     <p class="live" id="wakeTrainState"></p>
     <p class="live" id="wakeLast"></p>
     <div class="row">
       <label for="topTouch">Head-tap sensitivity <output id="topTouchOut">–</output> of 16
         <small>(higher reacts to lighter taps; saved on the head)</small></label>
-      <input type="range" id="topTouch" min="1" max="16" step="1" value="13" disabled>
+      <input title="How light a tap on the top of the head may be to start listening: 1 needs a firm tap, 16 the lightest (saved on the head)" type="range" id="topTouch" min="1" max="16" step="1" value="13" disabled>
     </div>
     <ul class="heard" id="listenHistory"></ul>
     <p class="hint">Tap the top of the head (or the body's Talk key) to talk. The red Privacy key on the body stops all listening: it sends no sound then. While the robot
@@ -171,9 +171,9 @@
     <h2>Claude <small id="claudeState"></small></h2>
     <div class="row">
       <label for="claudeModel">Model</label>
-      <select id="claudeModel"></select>
+      <select title="The Claude model that answers (or takes the hard questions, as chosen beside)" id="claudeModel"></select>
       <label for="claudeMode">Which model answers</label>
-      <select id="claudeMode">
+      <select title="Which model answers: Haiku (the model on the left when you say think harder), Auto (Haiku hands hard questions on), or always the model on the left" id="claudeMode">
         <option value="haiku">Haiku; the model above when I say "think harder"</option>
         <option value="auto">Auto: Haiku, handing hard questions to the model above</option>
         <option value="fixed">Always the model above</option>
@@ -181,27 +181,27 @@
       <button data-cmd="claude forget" title="Start a new conversation (it forgets by itself after 10 quiet minutes)">New conversation</button>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="claudeSearch"> Claude may search the web
+      <label title="Claude may look things up on the web: up to 3 searches an answer, about 1 cent each"><input type="checkbox" id="claudeSearch"> Claude may search the web
         <small>(up to 3 searches an answer, about 1 cent each; the weather comes from Open-Meteo, free)</small></label>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="claudeSmallTalk"> Small talk
+      <label title="On: Claude chats and asks back. Off: it just answers, and asks only when it must"><input type="checkbox" id="claudeSmallTalk"> Small talk
         <small>(it chats and asks back; off: it just answers and asks only when it must; also in the body's menu)</small></label>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="claudeEmotions"> Feelings on the face
+      <label title="The face, the body and the head show the feelings Claude marks in its answer, sentence by sentence"><input type="checkbox" id="claudeEmotions"> Feelings on the face
         <small>(Claude marks how it feels and when it nods or shakes its head; the face, the body and the head show it as
         each sentence is spoken)</small></label>
     </div>
     <div class="row inline-inputs">
       <label for="weatherKeep">Keep the weather for</label>
-      <input type="number" id="weatherKeep" min="5" max="360" step="5"> <span>minutes</span>
+      <input title="How many minutes a forecast is reused before a new one is fetched (5 to 360)" type="number" id="weatherKeep" min="5" max="360" step="5"> <span>minutes</span>
       <small>(a new forecast only after that; "what's the weather?" is answered by the robot itself, without Claude)</small>
     </div>
     <div class="row inline-inputs">
-      <label><input type="checkbox" id="warnOn"> Official weather warnings</label>
+      <label title="Official weather warnings (DWD, Germany): said once, shown as a red card and on the status bar"><input type="checkbox" id="warnOn"> Official weather warnings</label>
       <label for="warnLevel">from</label>
-      <select id="warnLevel">
+      <select title="The least severe warning that is announced" id="warnLevel">
         <option value="minor">minor (frost too)</option>
         <option value="moderate">moderate (gales, heavy rain, black ice)</option>
         <option value="severe">severe (storms, heavy snow)</option>
@@ -212,12 +212,12 @@
     <p class="live" id="warnNow"></p>
     <div class="row inline-inputs">
       <label for="quietFrom">Quiet hours: nothing is said unasked from</label>
-      <input type="time" id="quietFrom"> <label for="quietTo">to</label> <input type="time" id="quietTo">
+      <input title="Quiet hours start: from this time nothing is said unasked" type="time" id="quietFrom"> <label for="quietTo">to</label> <input title="Quiet hours end: from this time the robot may speak unasked again" type="time" id="quietTo">
       <small>(warnings still show on the card and the status bar)</small>
     </div>
     <p class="live" id="claudeLast"></p>
     <ul class="heard" id="claudeSources"></ul>
-    <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it; the API key and the costs are under <a href="#settings">Settings</a>. Only then is what the robot
+    <p class="hint">Choose <b>Claude</b> under Replies on the Listening card to talk with it; the API key and the costs are under <a title="Go to the Settings page" href="#settings">Settings</a>. Only then is what the robot
       hears sent to Anthropic; the red Privacy key still stops all listening.</p>
   </section>
 
@@ -228,19 +228,19 @@
     <div class="chat-log" id="chatLog" aria-live="polite"></div>
     <div class="chat-pics" id="chatPics"></div>
     <div class="chat-input" id="chatDrop">
-      <textarea id="chatText" rows="3" placeholder="Write, or paste text, a picture or a document (Enter sends, Shift+Enter for a new line)"></textarea>
+      <textarea title="Your message to Claude. Enter sends, Shift+Enter starts a new line; paste or drop pictures and documents here" id="chatText" rows="3" placeholder="Write, or paste text, a picture or a document (Enter sends, Shift+Enter for a new line)"></textarea>
       <div class="chat-buttons">
-        <button id="chatSend" class="primary">Send</button>
+        <button title="Send the message to Claude" id="chatSend" class="primary">Send</button>
         <button id="chatStop" title="Stop the answer and the voice">Stop</button>
       </div>
     </div>
     <div class="row inline-inputs">
       <button id="chatAddPic" title="Pictures (up to four) and documents (PDF, Word .docx, text; up to three)">📎 Add</button>
       <button id="chatCamera" title="A picture from the body camera, added to this message" disabled>📷 Take a picture</button>
-      <input type="file" id="chatFile" accept="image/*,.pdf,.docx,.txt,.md,.csv,application/pdf" multiple hidden>
-      <label><input type="checkbox" id="chatSpeak" checked> The robot says the answer</label>
+      <input title="Choose pictures and documents to add" type="file" id="chatFile" accept="image/*,.pdf,.docx,.txt,.md,.csv,application/pdf" multiple hidden>
+      <label title="On: the robot speaks the answer. Off: answers to read, which may be longer, with lists and headings"><input type="checkbox" id="chatSpeak" checked> The robot says the answer</label>
       <label for="chatLang">Language</label>
-      <select id="chatLang"><option value="auto">as written</option><option value="en">English</option><option value="de">Deutsch</option></select>
+      <select title="The answer&#x27;s language: as you wrote, English or German" id="chatLang"><option value="auto">as written</option><option value="en">English</option><option value="de">Deutsch</option></select>
       <button data-cmd="claude forget" title="Claude starts a new conversation">New conversation</button>
     </div>
     <p class="hint">The same conversation the robot has by voice: what you say to it shows here too, and what you write
@@ -255,17 +255,17 @@
   <section class="card wide" id="archive">
     <h2>Archive <small id="archiveState"></small></h2>
     <div class="row inline-inputs">
-      <input type="text" id="archiveSearch" placeholder="Search questions and answers (all words must match)">
-      <button id="archiveFind">Search</button>
+      <input title="Words to look for in the questions and answers (all must match)" type="text" id="archiveSearch" placeholder="Search questions and answers (all words must match)">
+      <button title="Search the archive" id="archiveFind">Search</button>
       <button id="archiveAll" title="The newest answers, no search">Newest</button>
     </div>
     <ul class="archive-list" id="archiveList"></ul>
-    <div class="buttons"><button id="archiveMore" hidden>Older answers</button></div>
+    <div class="buttons"><button title="Show older answers" id="archiveMore" hidden>Older answers</button></div>
     <div class="row inline-inputs">
-      <label><input type="checkbox" id="archiveOn"> Keep Claude's answers</label>
+      <label title="Keep Claude&#x27;s questions and answers on the Pi"><input type="checkbox" id="archiveOn"> Keep Claude's answers</label>
       <label for="archiveKeep">for</label>
-      <input type="number" id="archiveKeep" min="1" max="3650" step="1"> <span>days</span>
-      <button id="archiveClear">Delete all</button>
+      <input title="How many days answers are kept before they are deleted" type="number" id="archiveKeep" min="1" max="3650" step="1"> <span>days</span>
+      <button title="Delete every answer in the archive (asks Sure? first)" id="archiveClear">Delete all</button>
     </div>
     <p class="hint">Every question Claude answered and its answer, kept on the Pi only (<code>state/archive.db</code>), and
       deleted after the days set here. <b>Copy</b> puts the question and the answer on the clipboard.</p>
@@ -296,7 +296,7 @@
       </select>
     </div>
     <div class="row inline-inputs">
-      <label><input type="checkbox" id="eyeOn"> Eye contact</label>
+      <label title="Eye contact: while someone is near, the Pi finds faces in the head camera and the head looks at the face"><input type="checkbox" id="eyeOn"> Eye contact</label>
       <small id="eyeState" title="The Pi finds faces in the head camera while someone is near and the head follows people; the head then looks at the face, not where the radar guesses it">–</small>
     </div>
     <div class="cam-wrap"><img id="camView" class="cam-view" alt="the body camera" hidden><div id="camBoxes" class="cam-boxes"></div></div>
@@ -314,45 +314,45 @@
   <section class="card" id="face">
     <h2>Face <small>the head's look, saved on the head</small></h2>
     <div class="swatches">
-      <label>Shape <select data-face-choice="shape">
+      <label>Shape <select title="The face&#x27;s outline on the head&#x27;s screen" data-face-choice="shape">
         <option value="full">Full screen</option><option value="oval">Oval</option>
         <option value="round">Round</option><option value="square">Square</option>
         <option value="helmet">Robot helmet</option></select></label>
-      <label>Hair <select data-face-choice="hair">
+      <label>Hair <select title="The hair style" data-face-choice="hair">
         <option value="none">None</option><option value="short">Short</option><option value="bangs">Bangs</option>
         <option value="long">Long</option><option value="bun">Buns</option><option value="spiky">Spiky</option></select></label>
-      <label>Nose <select data-face-choice="nose">
+      <label>Nose <select title="The nose" data-face-choice="nose">
         <option value="button">Button</option><option value="dot">Dot</option><option value="triangle">Triangle</option>
         <option value="round">Round</option><option value="none">None</option></select></label>
     </div>
     <div class="swatches">
-      <label>Skin <small>(the body's hands too)</small> <input type="color" id="faceColor" data-face="color" value="#000000"></label>
-      <label>Background <input type="color" data-face="background" value="#000000"></label>
-      <label>Hair <input type="color" data-face="hair-color" value="#3a2a20"></label>
-      <label>Eyes <input type="color" data-face="eyes" value="#ffffff"></label>
-      <label>Pupils <input type="color" data-face="pupils" value="#14204a"></label>
-      <label>Brows, nose, mouth <input type="color" data-face="features" value="#ffffff"></label>
-      <label>Lips <input type="color" data-face="lips" value="#d0506a"></label>
-      <label>Helmet shell <input type="color" data-face="shell" value="#f2f4f5"></label>
-      <label>Helmet accent <input type="color" data-face="accent" value="#5fd3cc"></label>
+      <label>Skin <small>(the body's hands too)</small> <input title="The skin colour; the body&#x27;s hands and neck follow it" type="color" id="faceColor" data-face="color" value="#000000"></label>
+      <label>Background <input title="The colour around the face" type="color" data-face="background" value="#000000"></label>
+      <label>Hair <input title="The hair colour" type="color" data-face="hair-color" value="#3a2a20"></label>
+      <label>Eyes <input title="The colour of the eyes (the whites)" type="color" data-face="eyes" value="#ffffff"></label>
+      <label>Pupils <input title="The colour of the pupils" type="color" data-face="pupils" value="#14204a"></label>
+      <label>Brows, nose, mouth <input title="The colour of the eyebrows, the nose and the mouth" type="color" data-face="features" value="#ffffff"></label>
+      <label>Lips <input title="The colour of the lips" type="color" data-face="lips" value="#d0506a"></label>
+      <label>Helmet shell <input title="The robot helmet: the shell&#x27;s colour" type="color" data-face="shell" value="#f2f4f5"></label>
+      <label>Helmet accent <input title="The robot helmet: the accent colour" type="color" data-face="accent" value="#5fd3cc"></label>
     </div>
-    <label><input type="checkbox" id="faceBrows" checked> Eyebrows</label>
-    <label><input type="checkbox" id="faceLashes"> Eyelashes</label>
+    <label title="Show eyebrows"><input type="checkbox" id="faceBrows" checked> Eyebrows</label>
+    <label title="Show eyelashes"><input type="checkbox" id="faceLashes"> Eyelashes</label>
     <div class="row">
       <label for="faceWidth">Face width <output id="faceWidthOut">95</output> % <small>(on the head's screen; remembered per body type)</small></label>
-      <input type="range" id="faceWidth" min="60" max="100" step="1" value="95">
+      <input title="The face&#x27;s width on the head&#x27;s screen, 60 to 100 % (remembered per body type)" type="range" id="faceWidth" min="60" max="100" step="1" value="95">
     </div>
     <div class="row">
       <label for="faceHeight">Face height <output id="faceHeightOut">95</output> % <small>(sits on the bottom edge, where the neck is)</small></label>
-      <input type="range" id="faceHeight" min="60" max="100" step="1" value="95">
+      <input title="The face&#x27;s height on the head&#x27;s screen, 60 to 100 % (it sits on the bottom edge)" type="range" id="faceHeight" min="60" max="100" step="1" value="95">
     </div>
     <div class="buttons">
-      <button data-preset="classic">Classic</button>
-      <button data-preset="peach">Peach, long hair</button>
-      <button data-preset="kid">Round, short hair</button>
-      <button data-preset="robot">White robot</button>
-      <button data-preset="pink">Pink, buns</button>
-      <button data-cmd="face reset">Reset</button>
+      <button title="The classic face (the face only; the body stays)" data-preset="classic">Classic</button>
+      <button title="A peach face with long hair (the face only)" data-preset="peach">Peach, long hair</button>
+      <button title="A round face with short hair (the face only)" data-preset="kid">Round, short hair</button>
+      <button title="A white robot face (the face only)" data-preset="robot">White robot</button>
+      <button title="A pink face with buns (the face only)" data-preset="pink">Pink, buns</button>
+      <button title="Back to the default face" data-cmd="face reset">Reset</button>
     </div>
     <p class="hint">The same works in the console (<code>face color #F2C9A0</code>) and, later, by voice.</p>
   </section>
@@ -360,50 +360,50 @@
   <section class="card" id="body">
     <h2>Body display</h2>
     <div class="row">
-      <textarea id="cardText" rows="3" maxlength="480" placeholder="Card text (up to 480 bytes). Long texts go full screen."></textarea>
+      <textarea title="Text for a card on the body display, up to 480 bytes; long texts go full screen" id="cardText" rows="3" maxlength="480" placeholder="Card text (up to 480 bytes). Long texts go full screen."></textarea>
     </div>
     <div class="row">
-      <label><input type="checkbox" id="captions"> Captions under the body <small>(what the robot says, and what
+      <label title="Captions under the body: what the robot says and what it heard"><input type="checkbox" id="captions"> Captions under the body <small>(what the robot says, and what
         it heard)</small></label>
-      <label>Style <select id="captionStyle">
+      <label>Style <select title="Comic: a speech bubble. Plain: a dark strip" id="captionStyle">
         <option value="comic">Comic (speech bubble)</option><option value="plain">Plain (dark strip)</option>
       </select></label>
     </div>
     <div class="buttons">
-      <button id="cardShow">Show card</button>
-      <button data-cmd="body clear">Clear card</button>
+      <button title="Show the text above as a card on the body" id="cardShow">Show card</button>
+      <button title="Remove the card from the body display" data-cmd="body clear">Clear card</button>
       <button data-cmd="weather card" title="The weather where the robot is, as a card beside (or below) the body">Weather card</button>
       <button data-cmd="clock" title="The time, the date and this month's calendar (also: what time is it?)">Clock card</button>
-      <button data-cmd="ping all">Ping all</button>
+      <button title="Measure the round trip from the Pi to the head and the body" data-cmd="ping all">Ping all</button>
     </div>
     <div class="swatches">
-      <label>Figure <select data-body-choice="figure">
+      <label>Figure <select title="The body&#x27;s figure" data-body-choice="figure">
         <option value="neutral">Neutral</option><option value="feminine">Feminine</option>
         <option value="masculine">Masculine</option><option value="robot">Robot</option><option value="modern">Modern robot</option></select></label>
-      <label>Outfit <select data-body-choice="outfit">
+      <label>Outfit <select title="The clothes: pants, skirt or dress" data-body-choice="outfit">
         <option value="pants">Pants</option><option value="skirt">Skirt</option><option value="dress">Dress</option></select></label>
-      <label>Top <input type="color" data-body-color="top" value="#1e88e5"></label>
-      <label>Bottom <input type="color" data-body-color="bottom" value="#283593"></label>
+      <label>Top <input title="The colour of the top (and of a dress)" type="color" data-body-color="top" value="#1e88e5"></label>
+      <label>Bottom <input title="The colour of the pants or the skirt" type="color" data-body-color="bottom" value="#283593"></label>
     </div>
     <div class="row">
       <label for="bodyScale">Body size <output id="bodyScaleOut">95</output> % <small>(so the figure fits the real head)</small></label>
-      <input type="range" id="bodyScale" min="70" max="110" step="1" value="95">
+      <input title="The body figure&#x27;s size around its neck, 70 to 110 %" type="range" id="bodyScale" min="70" max="110" step="1" value="95">
     </div>
     <div class="row">
       <label for="bodyShift">Body position <output id="bodyShiftOut">26</output> mm left
         <small>(landscape: moves the body under the real head; 0 = where a raised arm just fits, default 26)</small></label>
-      <input type="range" id="bodyShift" min="0" max="40" step="1" value="26">
+      <input title="Landscape: how far left the body is drawn, under the real head, 0 to 40 mm" type="range" id="bodyShift" min="0" max="40" step="1" value="26">
     </div>
     <div class="row orient">
       <label for="rotation">Orientation <small>(saved on the body; it restarts to apply)</small></label>
       <div class="buttons">
-        <select id="rotation">
+        <select title="Which way the body&#x27;s screen is turned" id="rotation">
           <option value="0">Landscape (0°)</option>
           <option value="90">Portrait (90°)</option>
           <option value="180">Landscape, upside down (180°)</option>
           <option value="270">Portrait, upside down (270°)</option>
         </select>
-        <button id="rotationApply">Apply &amp; restart body</button>
+        <button title="Save the orientation on the body; the body restarts to apply it" id="rotationApply">Apply &amp; restart body</button>
       </div>
     </div>
     <p class="hint">The arms follow the emotion. Moving them on their own needs the planned <code>gesture</code> message.</p>
@@ -413,36 +413,36 @@
   <section class="card" id="voice">
     <h2>Voice <small id="voiceState"></small></h2>
     <div class="row">
-      <textarea id="sayText" rows="2" maxlength="400" placeholder="What the robot should say"></textarea>
+      <textarea title="What the robot should say" id="sayText" rows="2" maxlength="400" placeholder="What the robot should say"></textarea>
     </div>
     <div class="buttons">
-      <select id="sayLang"><option value="en">English</option><option value="de">Deutsch</option></select>
-      <button id="sayGo">Say it</button>
-      <button data-cmd="voice stop">Stop</button>
+      <select title="The language to say it in; the voice settings below are for this language" id="sayLang"><option value="en">English</option><option value="de">Deutsch</option></select>
+      <button title="Say the text through the body&#x27;s speaker" id="sayGo">Say it</button>
+      <button title="Stop what the robot is saying" data-cmd="voice stop">Stop</button>
     </div>
     <div class="swatches voice-pick">
-      <label>Voice <select id="voiceSel"></select></label>
-      <label id="speakerWrap" hidden>Speaker <input type="number" id="voiceSpeaker" min="0" value="0" style="width:5em"></label>
-      <button id="voicePreview">Preview</button>
-      <button id="voiceUse">Use this voice</button>
+      <label>Voice <select title="The Piper voices for the language chosen above" id="voiceSel"></select></label>
+      <label id="speakerWrap" hidden>Speaker <input title="This voice has several speakers: which one" type="number" id="voiceSpeaker" min="0" value="0" style="width:5em"></label>
+      <button title="Hear the chosen voice without switching to it" id="voicePreview">Preview</button>
+      <button title="Use the chosen voice for this language" id="voiceUse">Use this voice</button>
     </div>
     <div class="row">
       <label for="voicePitch">Pitch <output id="voicePitchOut">0</output> % <small>(− deeper, + higher)</small></label>
-      <input type="range" id="voicePitch" min="-25" max="25" step="1" value="0">
+      <input title="Pitch for this language, -25 % (deeper) to +25 % (higher)" type="range" id="voicePitch" min="-25" max="25" step="1" value="0">
     </div>
     <div class="row">
       <label for="voiceSpeed">Speed <output id="voiceSpeedOut">100</output> %</label>
-      <input type="range" id="voiceSpeed" min="70" max="140" step="5" value="100">
+      <input title="Speaking speed for this language, 70 to 140 %" type="range" id="voiceSpeed" min="70" max="140" step="5" value="100">
     </div>
     <p class="live" id="voiceNow"></p>
     <div class="row">
       <label for="volume">Speaker volume <output id="volumeOut">70</output> % <small>(saved on the body)</small></label>
-      <input type="range" id="volume" min="0" max="100" step="5" value="70">
+      <input title="The body&#x27;s speaker volume (saved on the body)" type="range" id="volume" min="0" max="100" step="5" value="70">
     </div>
     <div class="row">
       <label for="volumeMax">Speaker maximum <output id="volumeMaxOut">–</output> % <small>(what 100 % volume plays at;
         above ~60 this speaker distorts; saved on the body)</small></label>
-      <input type="range" id="volumeMax" min="20" max="100" step="1" value="60" disabled>
+      <input title="What 100 % volume plays at, 20 to 100 (above ~60 this speaker distorts; saved on the body)" type="range" id="volumeMax" min="20" max="100" step="1" value="60" disabled>
     </div>
     <p class="hint">Spoken by Piper on the Pi and played on the body's speaker; nothing leaves the room.
       The voice, pitch and speed are set per language (pick the language above).
@@ -454,54 +454,54 @@
     <h2>Emotion <small>sent to every device</small></h2>
     <div class="row">
       <label for="intensity">Intensity <output id="intensityOut">0.7</output></label>
-      <input type="range" id="intensity" min="0" max="1" step="0.05" value="0.7">
+      <input title="How strongly the emotion shows, 0 to 1 (angry from 0.85 also plays the tantrum)" type="range" id="intensity" min="0" max="1" step="0.05" value="0.7">
     </div>
     <div class="buttons" id="emotionButtons"></div>
     <p class="hint">"angry" at 0.85 or more also plays the tantrum.</p>
     <h2>Gesture</h2>
     <div class="buttons">
-      <button data-cmd="gesture tantrum 1" data-confirm="Play the tantrum? The head shakes and then looks all the way up at the ceiling. Hold the StackChan.">Tantrum</button>
-      <button data-cmd="gesture tantrum 0.2">Small tantrum</button>
-      <button data-cmd="gesture thinking 1">Thinking</button>
-      <button data-cmd="gesture nod 1">Nod</button>
-      <button data-cmd="gesture shake 1">Shake</button>
-      <button data-cmd="gesture tilt 1">Tilt</button>
-      <button data-cmd="gesture recoil 1">Recoil</button>
-      <button data-cmd="gesture lean_in 1">Lean in</button>
-      <button data-cmd="gesture look_away 1">Look away</button>
+      <button title="The head shakes, then looks all the way up at the ceiling; the body huffs (hold the StackChan)" data-cmd="gesture tantrum 1" data-confirm="Play the tantrum? The head shakes and then looks all the way up at the ceiling. Hold the StackChan.">Tantrum</button>
+      <button title="A short, small tantrum" data-cmd="gesture tantrum 0.2">Small tantrum</button>
+      <button title="The head turns toward its eyes, as when thinking" data-cmd="gesture thinking 1">Thinking</button>
+      <button title="Nod: yes" data-cmd="gesture nod 1">Nod</button>
+      <button title="Shake the head: no" data-cmd="gesture shake 1">Shake</button>
+      <button title="Tilt the head, curious" data-cmd="gesture tilt 1">Tilt</button>
+      <button title="Pull back, surprised" data-cmd="gesture recoil 1">Recoil</button>
+      <button title="Lean toward you" data-cmd="gesture lean_in 1">Lean in</button>
+      <button title="Look away for a moment" data-cmd="gesture look_away 1">Look away</button>
     </div>
   </section>
 
   <section class="card" id="head">
     <h2>Head <small id="headOwner"></small></h2>
-    <label class="interlock">
+    <label title="Allow the sliders, the gaze pad and the buttons below to move the head" class="interlock">
       <input type="checkbox" id="headEnable">
       Head control enabled <small>(the servos move: hold the StackChan, keep fingers clear)</small>
     </label>
     <div class="row">
       <label for="yaw">Yaw <output id="yawOut">0</output>° <small>+ = robot's right</small></label>
-      <input type="range" id="yaw" min="-60" max="60" step="1" value="0" disabled>
+      <input title="Turn the head left or right, -60 to +60 degrees (+ = the robot&#x27;s right)" type="range" id="yaw" min="-60" max="60" step="1" value="0" disabled>
     </div>
     <div class="row">
       <label for="pitch">Pitch <output id="pitchOut">0</output>° <small>+ = up</small></label>
-      <input type="range" id="pitch" min="0" max="84" step="1" value="0" disabled>
+      <input title="Tilt the head up, 0 to 84 degrees (84 = straight at the ceiling)" type="range" id="pitch" min="0" max="84" step="1" value="0" disabled>
     </div>
     <div class="row">
       <label for="speed">Speed <output id="speedOut">0.3</output></label>
-      <input type="range" id="speed" min="0.05" max="1" step="0.05" value="0.3" disabled>
+      <input title="How fast the head moves, 0.05 (slow) to 1" type="range" id="speed" min="0.05" max="1" step="0.05" value="0.3" disabled>
     </div>
     <div class="buttons">
-      <button data-head="neutral" disabled>Neutral</button>
-      <button data-cmd="auto" data-needs-head disabled>Auto (release)</button>
-      <button data-cmd="selftest" data-needs-head data-confirm="Run the servo self-test? The head moves left, right and up." disabled>Self-test</button>
-      <button data-cmd="diag">Diagnostics</button>
+      <button title="Look straight ahead, level" data-head="neutral" disabled>Neutral</button>
+      <button title="Give the head back: it follows people by itself again" data-cmd="auto" data-needs-head disabled>Auto (release)</button>
+      <button title="The servo self-test: the head moves left, right and up, slowly" data-cmd="selftest" data-needs-head data-confirm="Run the servo self-test? The head moves left, right and up." disabled>Self-test</button>
+      <button title="Radar and link diagnostics from the head" data-cmd="diag">Diagnostics</button>
     </div>
-    <label class="interlock">
+    <label title="The head turns to the nearest person by itself (saved on the head)" class="interlock">
       <input type="checkbox" id="trackEnable" disabled>
       Follow people <small>(the head turns to the nearest person by itself; saved on the head)</small>
     </label>
     <div class="row cal-inputs">
-      <label>People's faces are <select id="trackFaces" disabled>
+      <label>People's faces are <select title="Where people&#x27;s faces are compared with the robot&#x27;s eyes, so the head aims at them" id="trackFaces" disabled>
         <option value="above">above the robot's eyes</option>
         <option value="level">level with them</option>
         <option value="below">below them</option>
@@ -510,7 +510,7 @@
     <p class="live" id="trackLive"></p>
     <p class="hint">Gaze pad: click or drag to look there (<code>look x y</code>). Left–right ±60°; the top edge tilts the head
       fully up (84°, straight at the ceiling), the middle is level, below the middle only the eyes look down.</p>
-    <div class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
+    <div title="Click or drag: the head looks there" class="pad" id="lookPad" aria-label="gaze pad"><div class="dot" id="lookDot"></div></div>
     <p class="live" id="headLive"></p>
   </section>
     </div>
@@ -522,10 +522,10 @@
     <h2>Calibration <small id="calState"></small></h2>
     <p class="live" id="calCurrent"></p>
     <div class="row cal-inputs">
-      <label>Line in front of the face <input type="number" id="calDistance" min="50" max="300" step="5" value="100"> cm</label>
-      <label>Radar below the eyes <input type="number" id="calHeight" min="-200" max="200" step="1" value="0"> cm</label>
-      <label>Radar right of the head's axis <input type="number" id="calOffsetX" min="-50" max="50" step="0.5" value="0"> cm</label>
-      <label>Radar in front of the head's axis <input type="number" id="calOffsetY" min="-50" max="50" step="0.5" value="0"> cm</label>
+      <label>Line in front of the face <input title="How far in front of the face the line on the floor is, 50 to 300 cm" type="number" id="calDistance" min="50" max="300" step="5" value="100"> cm</label>
+      <label>Radar below the eyes <input title="How far the radar is below the robot&#x27;s eyes (negative: above)" type="number" id="calHeight" min="-200" max="200" step="1" value="0"> cm</label>
+      <label>Radar right of the head's axis <input title="How far the radar is right of the head&#x27;s turning axis (negative: left)" type="number" id="calOffsetX" min="-50" max="50" step="0.5" value="0"> cm</label>
+      <label>Radar in front of the head's axis <input title="How far the radar is in front of the head&#x27;s turning axis (negative: behind)" type="number" id="calOffsetY" min="-50" max="50" step="0.5" value="0"> cm</label>
     </div>
     <p class="cal-text" id="calText">Put a straight line on the floor in front of the robot's face, parallel to it (1 m, or 1.5 m
       if there is room), about 1 m to each side. You walk along it twice; the robot finds how the radar is turned.
@@ -545,24 +545,24 @@
       you are logged in on all three.</p>
     <div class="row">
       <label for="pwCurrent">Current password</label>
-      <input type="password" id="pwCurrent" autocomplete="current-password">
+      <input title="The password you log in with now" type="password" id="pwCurrent" autocomplete="current-password">
       <label for="pwNew">New password <small>(8 or more characters)</small></label>
-      <input type="password" id="pwNew" autocomplete="new-password">
+      <input title="The new password, 8 or more characters" type="password" id="pwNew" autocomplete="new-password">
       <label for="pwNew2">New password again</label>
-      <input type="password" id="pwNew2" autocomplete="new-password">
-      <button id="pwSave">Change password</button>
+      <input title="The new password once more, to catch typing errors" type="password" id="pwNew2" autocomplete="new-password">
+      <button title="Change the password (for Companion Control, the head&#x27;s page and the body&#x27;s page)" id="pwSave">Change password</button>
     </div>
     <p class="live" id="pwState"></p>
     <h3>Sessions</h3>
     <div class="row">
       <button id="logoutAll" title="Ends every login on all three pages, on every computer and phone">Log out everywhere</button>
-      <a href="/logout">Log out here</a>
+      <a title="Log out of this page on this computer or phone" href="/logout">Log out here</a>
     </div>
     <h3>Paired devices</h3>
     <ul id="pairedList"><li>–</li></ul>
     <h3>The robot's certificate</h3>
     <p class="hint">SHA-256 <code id="caFp">–</code></p>
-    <p class="hint">For another computer or phone: <a id="caLink" href="#">the certificate page</a>
+    <p class="hint">For another computer or phone: <a title="A plain-http page to install the robot&#x27;s certificate on another computer or phone" id="caLink" href="#">the certificate page</a>
       (plain http on port 8080; compare the fingerprint before installing).</p>
   </section>
 
@@ -571,10 +571,10 @@
     <div class="row">
       <label for="claudeKey">API key <b id="claudeKeyNow">–</b>
         <small>(from console.anthropic.com; kept on the Pi only, never shown again)</small></label>
-      <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
-      <button id="claudeKeySave">Save key</button>
-      <button data-cmd="claude test">Test</button>
-      <button id="claudeKeyRemove">Remove key</button>
+      <input title="Your Anthropic API key (sk-ant-...); kept on the Pi only, never shown again" type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+      <button title="Save the key on the Pi" id="claudeKeySave">Save key</button>
+      <button title="Ask Claude a short test question with the saved key" data-cmd="claude test">Test</button>
+      <button title="Delete the key from the Pi: Claude can no longer answer" id="claudeKeyRemove">Remove key</button>
     </div>
     <p class="live" id="claudeTest"></p>
     <p class="hint">Without a key the robot cannot answer with Claude. The key never leaves the Pi again: the page
@@ -586,28 +586,28 @@
     <p class="live" id="costLine"></p>
     <div class="row inline-inputs">
       <label for="costCredit">Credit on the account $</label>
-      <input type="number" id="costCredit" min="0" step="0.01" placeholder="e.g. 25">
+      <input title="The credit the Anthropic Console shows, in US dollars" type="number" id="costCredit" min="0" step="0.01" placeholder="e.g. 25">
       <button id="costCreditSet" title="Enter what the Anthropic Console shows; again after each top-up">Set credit</button>
     </div>
     <div class="row inline-inputs">
       <label for="costDay">Budget per day $</label>
-      <input type="number" id="costDay" min="0" step="0.1" placeholder="none">
+      <input title="The most to spend a day, in US dollars (empty: no budget)" type="number" id="costDay" min="0" step="0.1" placeholder="none">
       <label for="costMonth">per month $</label>
-      <input type="number" id="costMonth" min="0" step="1" placeholder="none">
-      <button id="costBudgetSave">Save budgets</button>
+      <input title="The most to spend a month, in US dollars (empty: no budget)" type="number" id="costMonth" min="0" step="1" placeholder="none">
+      <button title="Save the day and month budgets" id="costBudgetSave">Save budgets</button>
     </div>
     <div class="row inline-inputs">
       <label for="costLimit">At a budget</label>
-      <select id="costLimit">
+      <select title="What the robot does when a budget is reached" id="costLimit">
         <option value="haiku">answer with Haiku (about 40&times; cheaper)</option>
         <option value="simple">simple answers only (no Claude)</option>
       </select>
       <label for="costWarn">Warn below $</label>
-      <input type="number" id="costWarn" min="0" step="0.5">
+      <input title="The robot says so when the credit falls below this" type="number" id="costWarn" min="0" step="0.5">
     </div>
     <div class="row inline-inputs">
       <label for="costBody">On the body's status bar</label>
-      <select id="costBody">
+      <select title="When the body&#x27;s status bar shows the Claude cost" id="costBody">
         <option value="always">always</option>
         <option value="low">only when low or near a budget</option>
         <option value="off">never</option>
@@ -623,27 +623,27 @@
     <h2>Profile <small id="profileState"></small></h2>
     <div class="row">
       <label for="profName">Name</label>
-      <input type="text" id="profName" maxlength="600" autocomplete="off" placeholder="What the robot calls you">
+      <input title="What the robot calls you" type="text" id="profName" maxlength="600" autocomplete="off" placeholder="What the robot calls you">
       <label for="profLangs">Languages</label>
-      <input type="text" id="profLangs" maxlength="600" autocomplete="off" placeholder="e.g. English and German">
+      <input title="The languages you speak with the robot" type="text" id="profLangs" maxlength="600" autocomplete="off" placeholder="e.g. English and German">
       <label for="profAbout">Things to know</label>
-      <textarea id="profAbout" rows="3" maxlength="600" placeholder="A few sentences the robot should always know about you"></textarea>
-      <div class="buttons"><button id="profSave">Save</button></div>
+      <textarea title="A few sentences the robot always knows about you (sent to Claude with each conversation)" id="profAbout" rows="3" maxlength="600" placeholder="A few sentences the robot should always know about you"></textarea>
+      <div class="buttons"><button title="Save the name, the languages and the text" id="profSave">Save</button></div>
     </div>
     <h2>Places <small id="profNet"></small></h2>
     <ul class="heard plain-list" id="profPlaces"></ul>
     <div class="row inline-inputs">
-      <input type="text" id="placeName" maxlength="40" placeholder="Place, e.g. Home">
-      <input type="text" id="placeCity" maxlength="80" placeholder="City, e.g. Springfield">
-      <button id="placeAdd">Add place</button>
+      <input title="A name for the place, e.g. Home" type="text" id="placeName" maxlength="40" placeholder="Place, e.g. Home">
+      <input title="The place&#x27;s city: for the weather and the local time" type="text" id="placeCity" maxlength="80" placeholder="City, e.g. Springfield">
+      <button title="Add the place" id="placeAdd">Add place</button>
     </div>
     <p class="hint"><b>Here now</b> ties a place to the network the Pi is on, so the robot knows where it is when it
       is back on that network. A place without a network is used when no network matches.</p>
     <h2>Notes <small id="profNoteCount"></small></h2>
     <ul class="heard plain-list" id="profNotes"></ul>
     <div class="row inline-inputs">
-      <input type="text" id="noteText" maxlength="300" placeholder="Something to remember">
-      <button id="noteAdd">Add note</button>
+      <input title="Something the robot should remember about you" type="text" id="noteText" maxlength="300" placeholder="Something to remember">
+      <button title="Add the note" id="noteAdd">Add note</button>
     </div>
     <p class="hint">Or say <i>"remember that …"</i> / <i>"forget …"</i> (<i>"merk dir …"</i> / <i>"vergiss …"</i>). In the
       Claude reply mode, the profile, the place and the notes are sent to Anthropic with each conversation; changes
@@ -656,11 +656,11 @@
     <div class="buttons">
       <button id="hwHere" title="Keep the head on the access point it is on now (it goes back to it after a drop)">Pin this one</button>
       <button id="hwAuto" title="No pin: the head joins the strongest access point">Strongest</button>
-      <button id="hwRefresh">Refresh</button>
+      <button title="Ask the head again which access point it is on" id="hwRefresh">Refresh</button>
     </div>
     <form id="hwForm" class="row inline-inputs" autocomplete="off">
-      <input id="hwBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" spellcheck="false" size="18">
-      <button type="submit">Pin</button>
+      <input title="The address (BSSID) of the access point to pin, e.g. AA:BB:CC:DD:EE:FF" id="hwBssid" type="text" placeholder="AA:BB:CC:DD:EE:FF" spellcheck="false" size="18">
+      <button title="Pin the head to the access point typed here" type="submit">Pin</button>
     </form>
     <p class="hint">A mesh has several access points with one name. Pinned, the head joins that one when it is in
       range, else the strongest, and checks every 10 minutes to go back. A change moves the head at once: its link
@@ -669,7 +669,7 @@
   <section class="card" id="statusbar">
     <h2>Body status bar</h2>
     <div class="row">
-      <label>What it shows <select id="statusBar" disabled>
+      <label>What it shows <select title="What the body&#x27;s status bar shows (also in the body&#x27;s menu)" id="statusBar" disabled>
         <option value="full">Full: Wi-Fi, network, address, Claude cost, Pi, ms, fps</option>
         <option value="standard">Standard: Wi-Fi, Claude cost, Pi, ms, fps</option>
         <option value="simple">Simple: Wi-Fi, Claude cost, Pi</option>
@@ -685,24 +685,24 @@
     <h2>Logs <small>the Pi's, the head's and the body's, in one place</small></h2>
     <div class="logbar">
       <span class="logsrc" id="logSources">
-        <label><input type="checkbox" value="pi" checked> Pi</label>
-        <label><input type="checkbox" value="head" checked> Head</label>
-        <label><input type="checkbox" value="body" checked> Body</label>
+        <label title="Show the Pi&#x27;s log"><input type="checkbox" value="pi" checked> Pi</label>
+        <label title="Show the head&#x27;s log"><input type="checkbox" value="head" checked> Head</label>
+        <label title="Show the body&#x27;s log"><input type="checkbox" value="body" checked> Body</label>
         <label title="The head's power, a reading a minute"><input type="checkbox" value="power"> Head power</label>
         <label title="The Pi's timings (many lines: round trips every few seconds)"><input type="checkbox" value="latency"> Latency</label>
       </span>
       <label title="On: one timeline, every line on the Pi's clock (the head and the body count from their start; the Pi converts). Off: each log beside the others with its own clock."><input type="checkbox" id="logSync" checked> Sync time</label>
-      <label>Lines <select id="logLimit">
+      <label>Lines <select title="How many lines to load" id="logLimit">
         <option value="200">200</option><option value="500" selected>500</option>
         <option value="1000">1000</option><option value="5000">5000</option>
       </select></label>
-      <label>Show <select id="logLevel">
+      <label>Show <select title="The least important lines to show" id="logLevel">
         <option value="D">everything</option><option value="I" selected>info and up</option>
         <option value="W">warnings and errors</option><option value="E">errors</option>
       </select></label>
-      <input id="logFilter" placeholder="filter, e.g. disconnected" spellcheck="false">
-      <button id="logRefresh">Refresh</button>
-      <label><input type="checkbox" id="logAuto"> every 5 s</label>
+      <input title="Show only lines containing this text" id="logFilter" placeholder="filter, e.g. disconnected" spellcheck="false">
+      <button title="Load the logs again" id="logRefresh">Refresh</button>
+      <label title="Load the logs again every 5 seconds"><input type="checkbox" id="logAuto"> every 5 s</label>
     </div>
     <p class="hint" id="logInfo">Choose the logs and press Refresh. With <b>Sync time</b> on, click a line to measure
       the time from it to every other line (the Δ column).</p>
@@ -713,8 +713,8 @@
   <section class="card wide" id="console">
     <h2>Console <small>any terminal command, e.g. <code>head 15 5 0.3</code>, <code>latency</code></small></h2>
     <form id="cmdForm" autocomplete="off">
-      <input id="cmdInput" placeholder="command" spellcheck="false">
-      <button type="submit">Run</button>
+      <input title="A console command, e.g. head 15 5 0.3; help (or Hilfe) lists them all, help WORD only those with WORD" id="cmdInput" placeholder="command" spellcheck="false">
+      <button title="Run the command" type="submit">Run</button>
     </form>
     <pre id="log"></pre>
   </section>

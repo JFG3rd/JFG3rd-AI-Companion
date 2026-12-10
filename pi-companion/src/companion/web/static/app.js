@@ -193,7 +193,7 @@ function showCamera(body, head, privacy) {
   for (const id of ["camLive", "camSnap", "camWhat", "camScan"]) {
     const b = $(id);
     b.disabled = !ok || b.dataset.busy === "1" || (isHead && id === "camScan");
-    if (!ok) b.title = why;
+    b.title = !ok ? why : CAM_TIPS[id][isHead ? 1 : 0];
   }
   showEyeContact(head && head.eye_contact, isHead);
 }
@@ -218,6 +218,18 @@ function showEyeContact(ec, isHead) {
     return d;
   }));
 }
+
+// The camera card's buttons, for the body camera and for the head camera.
+const CAM_TIPS = {
+  camLive: ["A live picture from the body camera (~8 frames a second); stops when you close this page, after 5 minutes, or with privacy on",
+            "A live picture from the head camera; stops when you close this page, after 5 minutes, or with privacy on"],
+  camSnap: ["A photo from the body camera after the countdown (the viewfinder on the body), shown here",
+            "A photo from the head camera, shown here"],
+  camWhat: ["A photo from the body camera after the countdown; Claude says what it sees",
+            "A photo from the head camera; Claude says what the robot sees"],
+  camScan: ["A photo of a document after the countdown: the text on the Workspace page, a summary spoken",
+            "Scan needs the body camera: choose Body above"],
+};
 
 function setupCamera() {
   const look = (id, what) => {
@@ -424,7 +436,7 @@ function showClaude(c) {
     src.dataset.key = skey;
     src.replaceChildren(...((l && l.sources) || []).map((x) => {
       const li = document.createElement("li");
-      const a = Object.assign(document.createElement("a"), { href: x.url, target: "_blank", rel: "noopener noreferrer", textContent: x.title || x.url });
+      const a = Object.assign(document.createElement("a"), { href: x.url, title: x.url, target: "_blank", rel: "noopener noreferrer", textContent: x.title || x.url });
       li.append("Source: ", a);
       return li;
     }));
@@ -523,7 +535,7 @@ function inlineMd(text) {
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" title="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 }
 
 // A small, safe markdown reader for Claude's written answers: paragraphs, headings, lists, code.
@@ -607,7 +619,7 @@ function chatFill(el, t) {
     t.sources.forEach((s, i) => {
       if (i) src.append(", ");
       src.append(Object.assign(document.createElement("a"),
-        { href: s.url, textContent: s.title || s.url, target: "_blank", rel: "noopener noreferrer" }));
+        { href: s.url, title: s.url, textContent: s.title || s.url, target: "_blank", rel: "noopener noreferrer" }));
     });
     el.append(src);
   }
@@ -890,15 +902,16 @@ function archiveEntry(e) {
     src.append("Sources: ");
     e.sources.forEach((x, i) => {
       if (i) src.append(" · ");
-      src.append(Object.assign(document.createElement("a"), { href: x.url, target: "_blank", rel: "noopener noreferrer", textContent: x.title || x.url }));
+      src.append(Object.assign(document.createElement("a"), { href: x.url, title: x.url, target: "_blank", rel: "noopener noreferrer", textContent: x.title || x.url }));
     });
     li.append(src);
   }
   const actions = document.createElement("div");
   actions.className = "archive-actions";
   const both = smallButton("Copy", () => copyText(`${e.question}\n\n${e.answer}`, both), "Question and answer");
-  const only = smallButton("Copy answer", () => copyText(e.answer, only));
-  actions.append(both, only, sureButton("Delete", () => { send(`archive delete ${e.id}`); li.remove(); }));
+  const only = smallButton("Copy answer", () => copyText(e.answer, only), "Only the answer");
+  actions.append(both, only, sureButton("Delete", () => { send(`archive delete ${e.id}`); li.remove(); },
+    "Delete this question and answer from the archive (asks Sure? first)"));
   li.append(actions);
   return li;
 }
@@ -939,7 +952,8 @@ function setupArchive() {
   $("archiveMore").onclick = () => archiveLoad(archiveQuery, true);
   $("archiveOn").onchange = (e) => { send(`archive ${e.target.checked ? "on" : "off"}`); e.target.blur(); };
   $("archiveKeep").onchange = (e) => { if (e.target.value !== "") send(`archive keep ${Math.round(e.target.value)}`); };
-  const clear = sureButton("Delete all", () => { send("archive clear"); $("archiveList").replaceChildren(); });
+  const clear = sureButton("Delete all", () => { send("archive clear"); $("archiveList").replaceChildren(); },
+    $("archiveClear").title);
   clear.id = "archiveClear";
   $("archiveClear").replaceWith(clear);
 }
@@ -1025,7 +1039,7 @@ function showSchedule(sc) {
       const when = i.kind === "timer" ? `${leftText(i.left_s)} left` : i.when;
       span.textContent = `${KIND_ICON[i.kind] || ""} ${when}${i.text ? " — " + i.text : ""}${i.ringing ? "  (ringing)" : ""}`;
       if (i.ringing) span.style.fontWeight = "600";
-      li.append(span, smallButton("Delete", () => send(`remind cancel ${i.id}`)));
+      li.append(span, smallButton("Delete", () => send(`remind cancel ${i.id}`), `Cancel this ${i.kind}`));
       return li;
     }));
     if (!sc.items.length) list.replaceChildren(Object.assign(document.createElement("li"), { textContent: "Nothing set." }));
@@ -1074,25 +1088,26 @@ function smallButton(label, onclick, title) {
 
 // A button that asks "Sure?" on the first tap and acts on the second (no browser dialogs:
 // some browsers, e.g. VS Code's, block them).
-function sureButton(label, act) {
+function sureButton(label, act, title) {
   const b = smallButton(label, () => {
     if (b.dataset.armed) { act(); return; }
     b.dataset.armed = "1";
     b.textContent = "Sure?";
     setTimeout(() => { delete b.dataset.armed; b.textContent = label; }, 3000);
-  });
+  }, title);
   return b;
 }
 
 function textInput(value, maxlength, placeholder) {
-  const i = Object.assign(document.createElement("input"), { type: "text", value, maxLength: maxlength, placeholder });
+  const i = Object.assign(document.createElement("input"), { type: "text", value, maxLength: maxlength, placeholder, title: placeholder });
   return i;
 }
 
 // Edit a list row in place: inputs, Save and Cancel; Enter saves, Escape cancels.
 function editRow(li, inputs, save, rerender) {
-  const ok = smallButton("Save", () => { if (save(inputs.map((i) => i.value.replace(/[|]/g, " ").replace(/\s+/g, " ").trim())) !== false) rerender(); });
-  const cancel = smallButton("Cancel", rerender);
+  const ok = smallButton("Save", () => { if (save(inputs.map((i) => i.value.replace(/[|]/g, " ").replace(/\s+/g, " ").trim())) !== false) rerender(); },
+    "Save the change (Enter)");
+  const cancel = smallButton("Cancel", rerender, "Keep it as it was (Escape)");
   li.classList.add("editing");
   li.replaceChildren(...inputs, ok, cancel);
   for (const i of inputs) i.onkeydown = (e) => { if (e.key === "Enter") ok.click(); if (e.key === "Escape") cancel.click(); };
@@ -1129,8 +1144,8 @@ function showProfile(p) {
         smallButton("Edit", () => editRow(li, [textInput(x.name, 40, "Place"), textInput(x.city, 80, "City")], ([name, city]) => {
           if (!name || !city) return false;
           send(`profile place set ${x.id} ${name} | ${city}`);
-        }, redrawProfile)),
-        sureButton("Remove", () => send(`profile place remove ${x.id}`)));
+        }, redrawProfile), "Change the place's name or city"),
+        sureButton("Remove", () => send(`profile place remove ${x.id}`), "Remove this place (asks Sure? first)"));
       return li;
     }));
     if (!p.places.length) places.replaceChildren(Object.assign(document.createElement("li"), { textContent: "No places yet." }));
@@ -1147,8 +1162,8 @@ function showProfile(p) {
         smallButton("Edit", () => editRow(li, [textInput(n.text, 300, "Note")], ([t]) => {
           if (!t) return false;
           send(`profile note edit ${n.id} ${t}`);
-        }, redrawProfile)),
-        sureButton("Remove", () => send(`profile note remove ${n.id}`)));
+        }, redrawProfile), "Change this note"),
+        sureButton("Remove", () => send(`profile note remove ${n.id}`), "Forget this note (asks Sure? first)"));
       return li;
     }));
     if (!p.notes.length) notes.replaceChildren(Object.assign(document.createElement("li"), { textContent: "No notes yet." }));
@@ -1304,9 +1319,11 @@ function showSecurity(sec) {
       what.querySelector(".code").textContent = r.code;
       const yes = document.createElement("button");
       yes.textContent = "Accept";
+      yes.title = "Let it join, only if the same code is on its screen";
       yes.onclick = () => typed({ type: "pair", device_id: r.device_id, accept: true }, (m) => logLine("pair", m.text, m.ok));
       const no = document.createElement("button");
       no.textContent = "Reject";
+      no.title = "Refuse it: it gets no secrets";
       no.onclick = () => typed({ type: "pair", device_id: r.device_id, accept: false }, (m) => logLine("pair", m.text, m.ok));
       box.append(what, yes, no);
       reqs.append(box);
@@ -1394,6 +1411,7 @@ function showPages(pages) {
     a.target = "_blank";
     a.rel = "noopener";
     a.textContent = `${label} ↗`;
+    a.title = `The ${role}'s own web page, in a new tab`;
     nav.append(a);
   }
 }
@@ -1497,6 +1515,12 @@ function showRadarCal(rc, headConnected) {
   const want = rc.active
     ? rc.actions.map((a) => ({ label: a.label, cmd: `radar cal ${a.id}` }))
     : [{ label: "Start calibration", cmd: "start" }, { label: "Reset to defaults", cmd: "radar cal reset", confirm: true }];
+  const CAL_TIPS = {
+    start: "Start the guided calibration with the distance and the radar position entered above",
+    reset: "Forget the head's radar calibration: back to the defaults (asks first)",
+    go: "Go on to the next step", next: "Go on to the next step", retry: "Do this walk again",
+    save: "Save the calibration on the head", cancel: "Stop the calibration; nothing is changed",
+  };
   const box = $("calButtons");
   const key = JSON.stringify(want) + headConnected;
   if (box.dataset.key === key) return;                    // don't rebuild under the pointer
@@ -1505,6 +1529,7 @@ function showRadarCal(rc, headConnected) {
   for (const w of want) {
     const b = document.createElement("button");
     b.textContent = w.label;
+    b.title = w.title || CAL_TIPS[w.cmd.split(" ").pop()] || w.label;
     b.disabled = !headConnected;
     b.onclick = () => {
       if (w.confirm && !confirm("Forget the radar calibration on the head?")) return;
@@ -1620,6 +1645,8 @@ function setupEmotions() {
   for (const name of EMOTIONS) {
     const b = document.createElement("button");
     b.textContent = name;
+    b.title = `Show ${name} on every device at the intensity above${name === "angry" ? " (from 0.85 the tantrum too)" : ""}`
+      + `\nConsole: emotion ${name} 0.7`;
     b.onclick = () => send(`emotion ${name} ${$("intensity").value}`);
     box.append(b);
   }
@@ -1795,7 +1822,8 @@ function setupLooks() {
   for (const look of LOOKS) {
     const b = document.createElement("button");
     b.textContent = look.label;
-    if (look.voice) b.title = `Voice: ${look.voice.en[0]} (English), ${look.voice.de[0]} (German)`;
+    b.title = "The face, the figure and the clothes" + (look.voice
+      ? `, and the voice: ${look.voice.en[0]} (English), ${look.voice.de[0]} (German)` : "; the voice stays");
     b.onclick = () => applyLook(look);
     box.append(b);
   }
@@ -1984,6 +2012,8 @@ function setupLogs() {
 
 function setupGeneric() {
   document.querySelectorAll("button[data-cmd]").forEach((b) => {
+    // The tooltip says what it does, and the console command that does the same.
+    b.title = `${b.title ? b.title + "\n" : ""}Console: ${b.dataset.cmd}`;
     b.onclick = () => {
       if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
       send(b.dataset.cmd);

@@ -17,7 +17,8 @@ gesture NAME [I]    an expressive movement on every device (tantrum: the head sh
                     nod shake; tilt (also `emotion curious`), recoil (also
                     `emotion surprised`), lean_in, look_away: the head only)
 face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
-                    (also: face background|eyes|pupils|features|hair-color #RRGGBB)
+                    (also: face background|eyes|pupils|features|hair-color|shell|accent #RRGGBB;
+                    shell and accent: the robot helmet)
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
 face nose NAME      none button dot triangle round (on/off too)
 face brows on|off   eyebrows (also: face lashes on|off, face lips #RRGGBB)
@@ -116,7 +117,7 @@ listen bargein on|off|margin DB  talking over it stops it and is heard (margin 3
 listen record [S]   record S seconds (default 5) from the body's microphone into state/recordings/,
                     with the levels (privacy must be off)
 latency             latency summary (p50/p95) collected so far
-help                this text
+help [WORD]         this list (also: Hilfe, ?); with a word, only the commands with it (help voice)
 quit                exit
 """
 
@@ -190,11 +191,37 @@ from companion.stackchan.websocket import DeviceServer, NotConnectedError
 log = logging.getLogger(__name__)
 
 HELP = __doc__.strip()
+_HELP_HEAD = "All commands (help WORD or Hilfe WORT: only those with that word):"
+
+
+def _help_entries() -> list[str]:
+    """HELP split into its entries: a line at the left edge and the indented lines under it."""
+    entries: list[str] = []
+    for line in HELP.split("\n\n", 1)[1].splitlines():  # after the module's one-line summary
+        if line.startswith(" ") and entries:
+            entries[-1] += "\n" + line
+        elif line.strip():
+            entries.append(line)
+    return entries
+
+
+def help_text(topic: str = "", panel: bool = False) -> str:
+    """The console's command list; with a topic only the entries for it (the command's first word,
+    else any entry mentioning it). On the panel quit is left out: it cannot run there."""
+    entries = [e for e in _help_entries() if not (panel and e.split()[0] == "quit")]
+    if not topic:
+        return "\n".join([_HELP_HEAD, *entries])
+    word = topic.lower()
+    found = [e for e in entries if e.split()[0].lower() == word] or [e for e in entries if word in e.lower()]
+    if not found:
+        return f"no command mentions {topic!r}; help (or Hilfe) lists them all"
+    return "\n".join(found)
+
 
 # Commands whose arguments are all numbers: (min, max) argument count.
 _NUMERIC: dict[str, tuple[int, int]] = {"look": (2, 2), "head": (2, 3)}
 # Commands without arguments.
-_PLAIN = {"status", "devices", "diag", "auto", "selftest", "latency", "help", "quit"}
+_PLAIN = {"status", "devices", "diag", "auto", "selftest", "latency", "quit"}
 _PING_TARGETS = ("head", "body", "all")
 _BODY_SUBCOMMANDS = (
     "show",
@@ -240,7 +267,7 @@ BARGE_TRACE_TEXT = {
 }
 CALM_AFTER_S = 2.5  # after an answer with a feeling, the face goes back to neutral
 BODY_CONSOLE_PORT = 80  # the body display's own web console (settings API)
-_ALIASES = {"exit": "quit", "q": "quit", "?": "help"}
+_ALIASES = {"exit": "quit", "q": "quit", "?": "help", "hilfe": "help"}
 _RADAR_CAL_ACTIONS = ("go", "next", "retry", "save", "cancel")  # "next" = "go" (older habits)
 # radar cal set NAME: the radar_cal field and the console unit (cm -> mm x10)
 _RADAR_CAL_SET = {
@@ -406,6 +433,10 @@ def parse_command(line: str) -> Command | None:
         if raw_args:
             raise CommandError(f"{name}: expected no arguments")
         return Command(name)
+    if name == "help":
+        if len(raw_args) > 1:
+            raise CommandError("help [WORD]")
+        return Command("help", (raw_args[0],) if raw_args else ())
     if name in _NUMERIC:
         lo, hi = _NUMERIC[name]
         if not lo <= len(raw_args) <= hi:
@@ -947,7 +978,7 @@ class CommandRunner:
         server = self._server
         match cmd.name:
             case "help":
-                return HELP
+                return help_text(*cmd.args)
             case "status":
                 return "\n".join(
                     [_block("head", server.state.snapshot()), _block("body", server.body.snapshot())]

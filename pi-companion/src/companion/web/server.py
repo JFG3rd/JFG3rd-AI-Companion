@@ -38,7 +38,7 @@ from companion import logview
 from companion.audio.tts import VOICES
 from companion.audio.voices import CATALOGUE
 from companion.camera_live import LiveRelay, Viewer
-from companion.cli import CommandError, CommandRunner, parse_command, redact_secret
+from companion.cli import CommandError, CommandRunner, help_text, parse_command, redact_secret
 from companion.config import WebConfig
 from companion.llm.claude import ClaudeError
 from companion.secret_store import SecretStore
@@ -54,7 +54,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 MAX_COMMAND_BYTES = 600  # a body card is at most ~480 bytes of text
 MAX_MESSAGE_BYTES = 48_000_000  # a workspace message with pictures and documents (base64)
 PAGES = {"/", "/index.html", "/workspace"}  # the panel (the workspace is one of its pages)
-_BLOCKED = {"quit", "help"}  # quit would stop nothing useful; help is the console's
+_BLOCKED = {"quit"}  # quit would stop nothing useful
 OPEN_FILES = {"/login", "/login.html", "/style.css"}  # served before a login
 
 
@@ -333,6 +333,10 @@ class WebPanel:
             await _send(conn, {"type": "result", "id": req_id, "ok": False, "text": str(exc)})
             return
         shown = redact_secret(line)  # the API key never reaches the log or the page's console
+        if cmd.name == "help":  # the list without quit, which cannot run here
+            await _send(conn, {"type": "result", "id": req_id, "ok": True, "cmd": shown,
+                               "text": help_text(*cmd.args, panel=True)})
+            return
         log.info("panel: %s", shown)
         text = await self._runner.run(cmd)
         ok = not text.startswith(("refused", "no ")) and "not connected" not in text and "timeout" not in text
