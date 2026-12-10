@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <cstring>
+#include <strings.h>
 
 static const char* TAG = "WSBridge";
 
@@ -23,6 +24,12 @@ static WebSocketsClient s_ws;
 
 namespace {
 constexpr uint32_t kStatusRefreshMs = 1000;
+// The loop's pace (2026-12-10): it polled every 2 ms, and with each round asking the Wi-Fi driver for the
+// access point and polling TLS, the task took ~35 % of core 0 while the live view ran. Now it waits up to
+// kIdleWaitMs for something to send (send() wakes it at once); what comes in waits at most that long.
+constexpr uint32_t kIdleWaitMs      = 10;
+constexpr int kMaxFramesPerRound    = 8;     // incoming messages handled back to back in one round
+constexpr uint32_t kOtaPollMs       = 100;   // the OTA invitation is a UDP packet the uploader repeats
 constexpr uint32_t kScanTimeoutMs   = 10000;  // a scan that never finishes: join blind
 constexpr uint32_t kTrySeenMs       = 15000;  // a network the scan saw: time to join it
 constexpr uint32_t kTryUnseenMs     = 8000;   // one the scan didn't see (hidden, or missed)
@@ -90,6 +97,7 @@ bool WebSocketBridge::send(const char* data, size_t len)
         _tx_dropped.fetch_add(1);
         return false;
     }
+    if (_task) xTaskNotifyGive(_task);  // out now, not at the end of the network task's wait
     return true;
 }
 
@@ -308,7 +316,9 @@ void WebSocketBridge::pinStep(uint32_t now)
 {
     char pin[18];
     pinnedAp(pin, sizeof(pin));
-    const bool on_pin = pin[0] && WiFi.BSSIDstr().equalsIgnoreCase(pin);
+    // The access point recorded when the link came up (this task writes it; no reconnect happens without the
+    // loop seeing Wi-Fi down first). Asking the driver (WiFi.BSSIDstr()) every round cost ~0.7 ms each.
+    const bool on_pin = pin[0] && strcasecmp(_status.bssid, pin) == 0;
     if (!_page_scanning && !_pin_scanning && _pin_changed.exchange(false) && pin[0] && !on_pin) {
         ESP_LOGI(TAG, "Wi-Fi: moving to the pinned access point %s", pin);
         WiFi.disconnect();  // the loop sees Wi-Fi down: joinStep scans and joins it
@@ -409,6 +419,7 @@ void WebSocketBridge::taskLoop()
     uint32_t backoff_mark   = millis();
     uint32_t link_mark      = millis();  // the Pi link was last up (or the task started)
     uint32_t rejoin_mark    = millis();  // the last self-repair rejoin
+    uint32_t ota_mark       = 0;
 
     // The task watchdog (30 s, set up by the app): a network task stuck in a call becomes a panic
     // with a crash dump and a restart. ArduinoOTA's transfer blocks here: onProgress feeds it.
@@ -487,8 +498,14 @@ void WebSocketBridge::taskLoop()
             if (!_ota_started) {
                 startOta();
             }
-            s_ws.loop();
-            if (_ota_enabled) {
+            // One call handles at most one incoming frame: go on while they keep coming.
+            for (int i = 0; i < kMaxFramesPerRound; ++i) {
+                const uint32_t events = _ws_events;
+                s_ws.loop();
+                if (_ws_events == events) break;
+            }
+            if (_ota_enabled && now - ota_mark >= kOtaPollMs) {
+                ota_mark = now;
                 ArduinoOTA.handle();
             }
             // Exponential reconnect backoff while the Pi is unreachable.
@@ -527,7 +544,7 @@ void WebSocketBridge::taskLoop()
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(2));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(kIdleWaitMs));
     }
 }
 
@@ -544,6 +561,7 @@ void WebSocketBridge::setCredentials(const char* ca_pem, const char* cert_pem, c
 
 void WebSocketBridge::onWsEvent(int type, uint8_t* payload, size_t length)
 {
+    ++_ws_events;
     if (type != WStype_DISCONNECTED && type != WStype_ERROR) _last_rx_ms.store(millis());
     switch (static_cast<WStype_t>(type)) {
         case WStype_CONNECTED: {

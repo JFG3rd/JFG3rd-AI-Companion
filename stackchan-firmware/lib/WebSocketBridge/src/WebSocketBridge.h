@@ -144,6 +144,7 @@ private:
     std::atomic<uint32_t> _send_fails{0};
 
     bool _ws_started  = false;
+    uint32_t _ws_events = 0;  // onWsEvent calls (the network task's own)
     std::atomic<bool> _secure{false};
     std::atomic<bool> _creds_changed{false};
     // In PSRAM (allocated in begin(); internal RAM is scarce): the pending ones guarded by _mutex,
