@@ -428,9 +428,16 @@ esp_err_t hCameraJpg(httpd_req_t* req)
     return r;
 }
 
-void liveTask(void* arg)
+// The live view's senders (2026-12-10): kLiveWorkers tasks started once, each waiting for a request.
+// Before, each live view started a task that deleted itself at the end (vTaskDeleteWithCaps on its PSRAM
+// stack); that path panicked in the scheduler (12-07, 12-10 09:03) and hung the head (12-10 00:41), each time
+// just after eye contact stopped. Core 1 at the main loop's priority (2026-12-09): encrypting ~5 frames a
+// second (AES-GCM, partly in software) on core 0 starved its idle task.
+constexpr int kLiveWorkers = 2;  // = HeadCamera::kMaxViewers
+QueueHandle_t s_live = nullptr;
+
+void streamLive(httpd_req_t* req)
 {
-    auto* req    = static_cast<httpd_req_t*>(arg);
     auto* buf    = static_cast<uint8_t*>(heap_caps_malloc(kLiveFrameMax, MALLOC_CAP_SPIRAM));
     const int64_t until = esp_timer_get_time() + kLiveMaxUs;
     uint32_t seq = 0;
@@ -458,7 +465,30 @@ void liveTask(void* arg)
     }
     callbacks.live_end();
     httpd_req_async_handler_complete(req);
-    vTaskDeleteWithCaps(nullptr);
+}
+
+void liveWorker(void*)
+{
+    for (;;) {
+        httpd_req_t* req = nullptr;
+        if (xQueueReceive(s_live, &req, portMAX_DELAY) == pdTRUE && req) streamLive(req);
+    }
+}
+
+void startLiveWorkers()
+{
+    s_live = xQueueCreate(kLiveWorkers, sizeof(httpd_req_t*));
+    if (!s_live) {
+        ESP_LOGE(TAG, "live view: no queue");
+        return;
+    }
+    for (int i = 0; i < kLiveWorkers; ++i) {
+        // Stacks in PSRAM: internal RAM is scarce on the head.
+        if (xTaskCreatePinnedToCoreWithCaps(liveWorker, "live_view", 6144, nullptr, 1, nullptr, 1,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+            ESP_LOGE(TAG, "live view: sender %d not started", i);
+        }
+    }
 }
 
 esp_err_t hCameraLive(httpd_req_t* req)
@@ -475,9 +505,8 @@ esp_err_t hCameraLive(httpd_req_t* req)
         callbacks.live_end();
         return cameraRefused(req, 500);
     }
-    // Its stack in PSRAM: internal RAM is scarce on the head.
-    if (xTaskCreatePinnedToCoreWithCaps(liveTask, "live_view", 6144, copy, 2, nullptr, 0,
-                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+    // To a waiting sender (live_begin already limits the viewers to the senders there are).
+    if (!s_live || xQueueSend(s_live, &copy, 0) != pdTRUE) {
         callbacks.live_end();
         httpd_req_async_handler_complete(copy);
         return ESP_FAIL;
@@ -621,6 +650,7 @@ void WebPortal::begin(const char* device_id, const char* firmware, const PortalC
     current_firmware = firmware;
     callbacks        = cb;
     s_jobs           = xQueueCreate(4, sizeof(Job*));
+    startLiveWorkers();
     wa_site_t site   = {};
     site.self           = "head";
     site.login_html     = kLoginHtml;

@@ -34,6 +34,25 @@ struct Crash {
     uint8_t depth = 0;
     bool corrupted = false;
     char elf_sha[17] = "";        // first 16 hex digits of the crashed build's ELF SHA-256
+    // A task-watchdog reset (2026-12-09): the tasks that did not feed it, e.g. "IDLE0 (CPU 0)". The dump's
+    // task is only whatever was running when it fired; this is the one that starved.
+    char starved[64] = "";
+};
+
+// Where the CPU time went (2026-12-09): per core the idle share, and the busiest tasks, over the last
+// sample (~5 s). A core with no idle time for 30 s is a task-watchdog reset.
+struct CpuTask {
+    char name[16] = "";
+    int8_t core   = -1;  // -1: either core
+    uint8_t pct   = 0;   // of one core
+};
+struct CpuLoad {
+    bool valid        = false;
+    uint8_t idle[2]   = {0, 0};      // percent, per core
+    uint8_t least_idle[2] = {100, 100};  // the lowest seen since start
+    uint32_t least_idle_at_s[2] = {0, 0};  // the uptime when it was seen (startup or later?)
+    CpuTask top[6];
+    uint8_t count     = 0;
 };
 
 void begin();      // at the very start: the reason, the breadcrumb, the crash dump; the watchdog at 30 s
@@ -47,5 +66,8 @@ void describe(char* out, size_t cap);
 // The task watchdog for the calling task (the network and screen tasks); feed() each loop.
 void watchTask();
 void feed();
+// From the main loop, often; it samples every ~5 s (and logs a line when a core runs short of idle time).
+void sampleCpu(uint32_t now_ms);
+const CpuLoad& cpu();
 
 }  // namespace runlog

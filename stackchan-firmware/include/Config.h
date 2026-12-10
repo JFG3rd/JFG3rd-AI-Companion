@@ -101,6 +101,11 @@ constexpr int CAM_JPEG_QUALITY_PHOTO = 85;  // fmt2jpg: 1..100
 constexpr int CAM_JPEG_QUALITY_LIVE  = 60;
 constexpr uint32_t CAM_LIVE_INTERVAL_MS = 200;  // ~5 frames a second
 constexpr uint32_t CAM_SETTLE_MS = 700;         // after opening: the auto exposure settles
+// The camera task (the JPEG encoding) on core 1 beside the main loop, at its priority (round-robin), 2026-12-09:
+// on core 0 it pushed the network, Wi-Fi, web server and screen past 100 % while the eye-contact stream ran
+// (core 0 ~35 % idle without it), so core 0's idle task starved for 30 s: task-watchdog resets every minute.
+constexpr int CAM_TASK_CORE          = 1;
+constexpr uint32_t CAM_TASK_PRIORITY = 1;
 // Eye contact (M9 slice 2): the Pi finds faces in the head camera's live view (lib/EyeContact).
 // The head camera's view in the head's own commanded degrees, measured on the unit (`vision fov`,
 // 2026-12-07: 52.4 across from yaw steps; 33.4 / 31.5 high from pitch steps in two runs). Taller than

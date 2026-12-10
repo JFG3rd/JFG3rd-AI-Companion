@@ -131,9 +131,10 @@ void HeadCamera::begin()
     if (!_live_jpeg || !_live_rgb) {
         ESP_LOGE(TAG, "no PSRAM for the live view");
     }
-    // Stack in PSRAM (internal RAM is the scarce thing on the head); core 0, where the camera's
-    // interrupt runs; below the network task's priority.
-    if (xTaskCreatePinnedToCoreWithCaps(entry, "camera", 8192, this, 2, &_task, 0,
+    // Stack in PSRAM (internal RAM is the scarce thing on the head); core 1 beside the main loop (see
+    // CAM_TASK_CORE: core 0 has no room for the encoding).
+    if (xTaskCreatePinnedToCoreWithCaps(entry, "camera", 8192, this, config::CAM_TASK_PRIORITY, &_task,
+                                        config::CAM_TASK_CORE,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         ESP_LOGE(TAG, "could not start the camera task");
     }

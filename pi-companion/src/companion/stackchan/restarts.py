@@ -4,7 +4,8 @@ When the head starts a session within a few minutes of booting, the Pi asks its 
 (``GET http://<head>/api/status``) and logs what the firmware's RunLog kept: the reset reason, the
 previous run (how long, Wi-Fi and the link at the end) and the crash dump (task, program counter,
 backtrace: decode on the Mac with the firmware's ELF and ``xtensa-esp32s3-elf-addr2line``). The head
-erases the dump once read (2026-12-06), so it comes only with the start right after the crash.
+erases the dump once read (2026-12-06), so it comes only with the start right after the crash. After a
+task-watchdog reset the head also names the tasks that starved (2026-12-09).
 """
 
 from __future__ import annotations
@@ -37,10 +38,15 @@ def describe(status: dict[str, Any]) -> str | None:
         )
     crash = status.get("crash_dump")
     if isinstance(crash, dict):
-        text += (
-            f"; crash dump: task {crash.get('task')} at {crash.get('pc')}, backtrace "
-            f"{' '.join(crash.get('backtrace') or [])} (build {crash.get('elf_sha')})"
-        )
+        if crash.get("task"):
+            text += (
+                f"; crash dump: task {crash.get('task')} at {crash.get('pc')}, backtrace "
+                f"{' '.join(crash.get('backtrace') or [])} (build {crash.get('elf_sha')})"
+            )
+        # A task-watchdog reset (2026-12-09): the dump's task is only what happened to be running; these
+        # are the tasks that did not feed the watchdog ("IDLE0 (CPU 0)": core 0 had no idle time for 30 s).
+        if crash.get("starved"):
+            text += f"; starved: {crash['starved']}"
     return text
 
 

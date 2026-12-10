@@ -378,6 +378,7 @@ void App::tick()
         const BridgeStatus bs = _bridge.status();
         runlog::note(now, bs.wifi_connected, _session, static_cast<int8_t>(bs.rssi), ESP.getFreeHeap());
     }
+    runlog::sampleCpu(now);
 
     if (_rate_radar_read.due(now)) {
         _radar.poll(now);
@@ -1330,6 +1331,27 @@ void App::portalStatus(JsonDocument& doc)
         }
         crash["corrupted"] = c.corrupted;
         crash["elf_sha"]   = c.elf_sha;
+        if (c.starved[0]) crash["starved"] = c.starved;
+    }
+    if (runlog::cpu().valid) {
+        const runlog::CpuLoad& l = runlog::cpu();
+        JsonObject cpu = doc["cpu"].to<JsonObject>();
+        JsonArray idle = cpu["idle_pct"].to<JsonArray>();
+        idle.add(l.idle[0]);
+        idle.add(l.idle[1]);
+        JsonArray least = cpu["least_idle_pct"].to<JsonArray>();
+        least.add(l.least_idle[0]);
+        least.add(l.least_idle[1]);
+        JsonArray least_at = cpu["least_idle_at_s"].to<JsonArray>();
+        least_at.add(l.least_idle_at_s[0]);
+        least_at.add(l.least_idle_at_s[1]);
+        JsonArray top = cpu["busiest"].to<JsonArray>();
+        for (uint8_t i = 0; i < l.count; ++i) {
+            JsonObject t = top.add<JsonObject>();
+            t["task"] = l.top[i].name;
+            t["core"] = l.top[i].core;
+            t["pct"]  = l.top[i].pct;
+        }
     }
 
     const RadarSnapshot& s = _radar.snapshot();

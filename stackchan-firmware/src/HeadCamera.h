@@ -2,7 +2,7 @@
 //
 // Pictures and a live view for the Pi (GET /api/camera.jpg, /api/camera.mjpg with X-Camera-Key). The
 // head moves with the person, so this camera sees what the robot looks at (*What do you see?*).
-//  - Its own task (stack in PSRAM, core 0): the main loop and the face never wait. The JPEG is made in
+//  - Its own task (stack in PSRAM, core 1 at the loop's priority, 2026-12-09): the main loop and the face never wait. The JPEG is made in
 //    software (esp_new_jpeg, from the GC0308's YUYV), into PSRAM.
 //  - Opened only on demand and closed after kIdleCloseMs; it does not open below kMinFreeInternal
 //    (TLS needs the internal RAM too).
