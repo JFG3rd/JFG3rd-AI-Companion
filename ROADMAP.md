@@ -1,113 +1,55 @@
 # Roadmap
 
-**Where we are (2026-12-08, evening):** M1, M1.1 (first part), M1.2, M1.3 and M1.4 built and in daily use;
-M2 follows the nearest person (the ruler offsets still to do); M3 largely done; **M4 done**, and since
-2026-12-07 speech-to-text runs on **whisper.cpp** with the encoder's window cut to the sentence: **0.2–0.8 s a
-sentence** instead of ~3 s (step 7 below). **M5/M6 done in their first form** (Claude by voice with tools,
-memory, cards, costs, the archive and the workspace; speaking while Claude writes; feelings and nods from the
-answers; the follow-up window; interrupting by voice with echo cancellation on the body; speaking behaviour).
-M7: the GestureEngine (nod, shake, tilt, recoil, lean in, look away). **M9 started:** the body camera (*What
-is this?*, *Scan*, viewfinder, live view) and the head camera (*What do you see?*, live view, **eye contact**
-from faces found on the Pi, its field of view measured at 52° × 33°). Since 2026-12-07 also: smooth head moves
-and homing at start, the head on the strongest Wi-Fi access point (or a pinned one), a Logs page, *Follow
-people* and *Head still* switches on the panel, the body and by voice, and a speaker maximum (full volume
-without distortion). **Since 2026-12-08, M11 everyday functions:** the weather answered on the Pi with the
-official warnings, air and pollen; timers, alarms and reminders (medication too).
-**Next: the Pi swap (M12; the Hailo-8L for eye contact); the radar distances by voice (step 5); the M1.4
-browser checks; the wake-phrase counts (step 1).**
+**Where we are (2026-12-11):** the robot is in daily use. It notices and follows people (radar, then eye contact
+from the head camera), listens (whisper.cpp, 0.2–0.8 s a sentence), answers with Claude while it is still
+writing, can be interrupted by voice, sees with two cameras, and handles the everyday things itself: weather with
+official warnings, air and pollen, timers, alarms and medication reminders (**M11 slices 1–2**, pushed 2026-12-09).
+The last few days went into **the head's stability**: the watchdog restarts and the live-view crash are fixed, and
+core 0's load is cut (the network task from 34 % to ≤ 7 %; the screen task from 25–30 % to 9–12 %, flashed and not
+yet committed). The console's `help`/`Hilfe` and tooltips on every panel control came with them.
+**Next: the Pi swap with the Hailo-8L (M12), then the radar distances (M2).**
 
-**Up next, in order (planned 2026-12-01, evening; updated 2026-12-02):**
-1. **A few days of daily use of listening** (small fixes only):
-   - How often the trained "Hey Robot" misses your real voice (66 % of synthetic test voices) and how many
-     triggers Whisper rejects: count both and show them on the *Listening* card; if it misses often, retrain
-     with more weight on hearing the phrase (Whisper's check already filters the false triggers).
-   - Head taps nobody made: none since all three zones are needed; keep watching.
-   - The body's keycap flicker: try another power supply (5 V, ≥ 3 A); if it stays, look at the keycaps' 3V3.
-2. ~~**M4 slice C, the robot answers**~~ done 2026-12-01: echo and simple answers in the language it heard;
-   curious face while listening, thinking face while Whisper works; a Talk tap stops it talking and listens;
-   replies and timings on the panel. Still open: "stop" by voice while it speaks (needs echo cancellation).
-3. ~~**Voice commands**~~ done 2026-12-01: stop, privacy on, follow me / look at me, stop following, louder,
-   quieter, calibrate the radar, help; the calibration asks aloud and listens for start / save / again /
-   cancel, and says the result.
-   Also done 2026-12-01: **captions** under the body of what the robot says and what it heard, centred under
-   the body, plain or as a comic speech bubble (switch and style on the panel's *Body Display* card).
-   Daily use: check the caption size and the bubble's tail, and whether "you" captions are wanted.
-4. **M5 + M6 together, the robot talks with Claude** (user, 2026-12-02: built together, since speaking well
-   and answering well need each other; the radar calibration is perfected later). Decided: **Claude Opus 5.5**
-   (`CLAUDE_MODEL`, low effort so it starts quickly); a **follow-up window** (~6 s of listening after each
-   answer, no wake phrase needed); **echo cancellation on the Pi** for barge-in by voice. Slices:
-   - **A. Claude answers** (M6 core; done 2026-12-02, Pi tests 245, answers on the unit): `llm/claude.py`, an async streaming client (model from the config;
-     timeout, retry, cancel). **The API key is entered on the panel** (user, 2026-12-02: easy setup for other
-     users and workspaces): a *Claude* card with a key field (write-only: the page never gets the key back, it
-     shows only "set, ends in …4f2a"), *Test* (one tiny request: works / wrong key / no credit / no network),
-     *Remove*, and the model choice. The key is stored on the Pi in `state/secrets.json` (file mode 600,
-     gitignored, never logged); `ANTHROPIC_API_KEY` in the environment still works and wins. The panel
-     already asks for its password (HTTP Basic, random per run unless `web.password` is set); M1.4 adds
-     proper logins; the system prompt from
-     `config/personality.yaml` (short spoken sentences, no markdown, the language it heard, the time of day);
-     the conversation kept for the session and forgotten after ~10 min of quiet; prompt caching on the fixed
-     part. A new reply mode `claude` next to off/echo/simple; if there is no key or no network it says why
-     (en/de). The panel's *Listening* card shows the answer and the time to the
-     first sentence. Privacy: what it hears now leaves the Pi for the first time, only in `claude` mode, shown
-     on the card; privacy on stops it as before.
-   - **Memory and tools** (user, 2026-12-02, after the first answers: asked for the weather, it did not know
-     where it was; chosen: notes by voice, weather service and web search, the Pi draws cards, a workspace page
-     sharing the robot's conversation):
-     - **T1. Profile and notes** (done 2026-12-02, Pi tests 254, works on the unit): a *Profile* card on the panel (name, languages, home and hospital city, the
-       city picked by the network it is on, "things to know"); "remember …" / "forget …" by voice adds or
-       removes notes, listed and editable on the panel; all of it goes into what Claude is told (kept on the
-       Pi in `state/`, never in the repo).
-     - **T2. Tools** (done 2026-12-02, Pi tests 262; weather 6.9 s and web search 8.1 s on the unit: slice B matters): Claude looks up the weather (Open-Meteo, free, no key) for the current city and searches
-       the web (Anthropic's web search, ~$10 per 1000 searches); the spoken answer stays short.
-     - **Costs** (user, 2026-12-02; done 2026-12-02, Pi tests 273, works on the unit; status bar layouts too): the robot
-       counts what it spends at list prices; the credit entered on the panel (Anthropic gives no balance to an
-       ordinary key); budgets per day and month, warned at 80 %, Haiku at the limit (or simple answers); the amount
-       on the body's status bar ("Claude $18.40"), always or only when low (amber near, red over).
-       Open question (user, 2026-12-02): Haiku as the everyday model and Opus on request ("think carefully"),
-       or Haiku calling in Opus by itself; decide after a day or two with Haiku.
-     - **T3. Weather card** (done 2026-12-02, Pi tests 289, works on the unit; with the clock card; closed by a tap or "thanks"): the Pi draws the card (icon, temperature, the next hours and days) at the size of
-       the body's card area, beside the figure in landscape and below it in portrait; the body fetches it by
-       URL (the reserved `image` card; firmware and OTA). Later the same way for other cards.
-     - **T4. Archive** (done 2026-12-03, Pi tests 302, works on the unit): every question and answer kept on the Pi in a searchable database (SQLite full-text),
-       switchable, deleted after N days.
-     - **T5. Workspace** (built 2026-12-03, Pi tests 317; pictures, PDF and Word files answered on the Pi with
-       Haiku for under $0.001; archived with their attachments; check by hand on the unit): a `/workspace` page (same password): search and copy the archive, a chat, paste text
-       and pictures into the same conversation the robot speaks in. Use from outside home or hospital
-       needs M1.4 (logins, HTTPS) first.
-   - **B. Speak while it streams** (M5/M7 basics; built 2026-12-03, Pi tests 295; first sentence 2.4–3.0 s with Opus, 1.4–1.8 s with Haiku; with it a small talk switch, off by default; check by voice on the unit): sentences are cut from the stream and each goes to Piper as
-     soon as it is complete, so the first sentence plays while Claude still writes the rest; captions per
-     sentence; a tap stops the stream, the speech and the mouth together and listens. Target: first sound
-     ≤ 2 s after you stop talking (Whisper ~1.7–3 s today is the bigger part; faster STT stays on the list).
-   - **C. Emotion without delay** (done 2026-12-04, Pi tests 323; on the unit: `[sleepy 0.5]` shown as the
-     first sentence started; new head gestures nod and shake) (M6 metadata): Claude starts a sentence with a short tag (`[happy]`,
-     `[curious]`, `[thinking]`, a gesture such as `[nod]`); a stream parser strips it before Piper and sends
-     `emotion`/`gesture` to the head and the body as that sentence starts.
-   - **D. Follow-up window** (done 2026-12-04; 6 s by default, set on the *Listening* card): after it finishes speaking it listens ~6 s (LEDs green, the face attentive);
-     silence returns to waiting. Voice commands still work in the window.
-   - **E. Speaking behaviour** (M5; done 2026-12-04, `speech` start/phrase/stop): small head movements at sentence boundaries, looking at the person (radar)
-     while speaking, blinks paced to the phrases, no constant bobbing. Lip-sync stays level 1 (loudness);
-     level 2 (visemes) only if Piper's phoneme timing turns out cheap.
-   - **F. Barge-in by voice** (M5; done 2026-12-04, works on the unit): echo cancellation **on the body** (speexdsp), with the
-     codec's own DAC loopback as a sample-aligned reference (not the Pi's play times), so "stop" or talking over it interrupts. Option for later
-     (user): a USB microphone on the Pi as an alternative input, so the mic need not be streamed from the body.
-   Order A → T1 → T2 → T3 → B → T4 → T5 → C → D → F → E (B moved up, since tools make answers a little
-   slower); each slice ends with a check on the unit. Done 2026-12-02: A, T1, T2, costs, T3 (with the clock
-   card). Decided 2026-12-03: both, as modes (Haiku with "think harder", the default; auto, where Haiku hands
-   hard questions to Opus itself; fixed). Open: weather questions answered by the robot itself within
-   the 30 minutes it keeps a forecast (no Claude cost), if wanted.
-5. **Finish M2 on the unit, by voice** (after M5/M6): the ruler offsets for the radar (the walk at 70 cm saw
-   the line at ~1.1 m, so the old offsets are off), then the checks (sitting still, reflections, two people).
-   *Started 2026-12-04:* **"Where am I?"** says the distance from the head, the side and the radar's own
-   distance for each person (`radar where`). The log of the 70 cm walk shows the radar itself read 1.04–1.16 m
-   there (as at the 1 m line), and the guessed offsets (11 cm right, 24 cm in front) added to it: first a
-   distance check at measured spots, then the ruler values, a new walk, and the checks.
-6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
-7. ~~**Faster speech-to-text**~~ done 2026-12-07: whisper.cpp (built on the Pi for its processor, 8-bit
-   models) with the encoder's window cut to the sentence plus 2 s: base 0.2–0.8 s a sentence on the Pi 5
-   (faster-whisper ~3 s, because Whisper always worked through 30 s), the same accuracy on the user's recorded
-   sentences, the wake check ~0.3 s (was ~1.5 s); small usable at 0.7–2.5 s. Also done since: M1.4 login
-   security (built 2026-12-05, browser checks open), the cameras (M9: pictures, live views, eye contact).
-   **Later:** the Pi swap (M12) with the Hailo-8L; the 3D-printed case with an upright slot for the radar.
+## Status at a glance
+
+| Milestone | Status | Open |
+|---|---|---|
+| **M1** Hardware foundation | ✅ done | Bring-up step 11 (several people), step 15 (battery current) |
+| **M1.1** Head device console | 🟡 first part | AP fallback for Wi-Fi setup, log and OTA pages, LittleFS assets |
+| **M1.2** Body display | ✅ done | More outfits; choosing looks by voice; keycap LED flicker |
+| **M1.3** Control panel | ✅ done | Arm control, latency dashboard |
+| **M1.4** Login security | ✅ in use | Browser checks (Pi off, log out everywhere, CA on iPhone, head fps during a page load) |
+| **M2** Radar attention | 🟡 following works | Ruler offsets and distance check; on-unit checks (two people, ghosts, still sitter) |
+| **M3** Face and local life | ✅ largely done | SDL simulator window, faster drawing |
+| **M4** Speech foundation | ✅ done | Wake-phrase hit/miss counts; a latency summary on the panel |
+| **M5** Speaking embodiment | ✅ first form | Visemes (lip-sync level 2), if cheap |
+| **M6** Claude brain | ✅ first form | — |
+| **M7** Streaming and gestures | ✅ first form | Latency-trace driven tuning |
+| **M8** Personality and memory | 🟡 first layer | Memory layers, Claude saving notes itself, decaying mood |
+| **M9** Cameras and eye contact | 🟡 in progress | Eye contact on the Hailo-8L; faces in the body camera; fusion with the radar |
+| **M10** Speaker identification | ⚪ planned | — |
+| **M11** Tools and everyday functions | 🟡 slices 1–2 of 5 | Morning briefing and lists; news and transport; internet radio; smart home |
+| **M12** Polish and reliability | 🟡 in progress | **The Pi swap**; degraded modes; one diagnostics view |
+
+## Up next, in order
+
+1. **Commit the screen-task change** (the face pushed in DMA bands): built and flashed; watch the head for a day.
+2. **The Pi swap (M12):** the companion moves to the Pi 5 with the Hailo HAT+, Scrypted to the Pironman Pi
+   (steps under M12). Then eye contact on the Hailo-8L (M9).
+3. **The radar distances by voice (M2):** a distance check at measured spots with *"Where am I?"*, then the ruler
+   values, a new walk, and the on-unit checks.
+4. **The remaining M1.4 browser checks.**
+5. **Wake-phrase counts (M4):** how often "Hey Robot" misses your real voice and how many triggers Whisper
+   rejects, on the *Listening* card; retrain if it misses often.
+6. **M11 slices 3–5:** the morning briefing and shopping/to-do lists; news headlines and public-transport
+   departures; internet radio.
+7. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
+
+Daily-use watch items: head taps nobody made (none since all three zones are needed); the body's keycap
+flicker (try a 5 V ≥ 3 A supply, then the keycaps' 3V3); caption size and the bubble's tail.
+
+The detailed history of what was built and measured is in [CHANGELOG.md](CHANGELOG.md).
+
+## Milestones
 
 Incremental milestones, mirroring the [complete project plan](docs/plan/StackChan_AI_Companion_COMPLETE_Project_Plan.md). Each one ends with working, tested software and a
 hardware check. Items are not started until the previous milestone is stable
@@ -140,6 +82,7 @@ on real hardware.
 - [x] Face looks (shape, hair, nose, colours, brows, lashes, lips), body looks (figure, outfit, colours) and combined Looks, emotion and gesture buttons, body orientation (2026-09-30)
 - [x] Radar calibration in the panel: Start, ruler values (offsets, height), the raw radar view with your path and the fitted line (2026-11-30)
 - [x] A side menu with pages (Home overview, Talk, Workspace, Robot, Radar, Settings, Console), links per page, ☰ on phones; colours Auto / Light / Dark, also on the head's and the body's pages (2026-12-03)
+- [x] The console's `help` / `Hilfe` lists every command (`help WORD` filters); a tooltip on every panel control, naming its console command (2026-12-10)
 - [ ] Arm control on its own (needs the `gesture` message), neutral-pitch fine-tuning
 - [ ] Later parts of the Pi website: transcripts, settings, logs and latency dashboards (see ARCHITECTURE.md)
 
@@ -226,7 +169,7 @@ Built 2026-10-03 (head 116 native tests, 128 now). Following verified on the uni
 - [x] Diagnostics: `state.attention` (state, track, position, velocity, direction, tracks, ghost spots); the control panel shows it and rings the chosen person on the radar plot
 - [x] Host tests: walking and stationary person, dropouts, disappearance/reappearance, steady ghost, crossing people, nearer person, equal distance, jitter, radar silence
 - [x] Walk calibration on the unit at 70 cm (2026-12-01): turned 7.3° to the robot's left, the two walks within 3.5° and 1–2 cm from straight. The first save had left and right reversed (a pause in the middle of the line was taken as the start of the first walk; fixed: the start must be clearly to one side); corrected by hand to sign −1, aim +7.3°
-- [ ] The ruler offsets: the radar saw the 70 cm line at ~1.1 m, so it sits further back than the old offsets (11 cm right, 24 cm in front) say
+- [ ] The ruler offsets: the radar saw the 70 cm line at ~1.1 m, so it sits further back than the old offsets (11 cm right, 24 cm in front) say. *Started 2026-12-04:* **"Where am I?"** says the distance from the head, the side and the radar's own distance for each person (`radar where`); the log of the 70 cm walk shows the radar itself read 1.04–1.16 m there. Next: a distance check at measured spots, then the ruler values, a new walk, and the checks below
 - [ ] **Voice commands for the radar calibration** (user, 2026-12-01; needs M4 slice B): see Milestone 4
 - [ ] On the unit: follow a walking person, hold still for a still person, ignore the ghost, release and reacquire, two people (also HARDWARE step 11); tune `GAZE_HEAD_RATE_DEG_S`, the dead zone and the face height
 - [ ] Later: speaking activity and camera identity in the selection; a conversational lock (stay with the person being talked to)
@@ -271,13 +214,13 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [x] B. The body listens (done 2026-12-01; user: tap-to-talk and always-listening both, switchable; base vs small measured; English/German detected per sentence):
   - [x] Stage 1: the body streams its mic (`mic_pcm`, 20 ms) only while the Pi asks and privacy is off; `listen record` saves a WAV with the levels. Verified: 0 of 400 frames lost; speech 35 dB above the room; mic gain raised to 30 dB (peaks −6..−12 dBFS at 60–70 cm)
   - [x] Stage 2: an energy endpointer (learns the room, 0.8 s pause ends a sentence) and faster-whisper (int8, 4 threads), English or German per sentence; `listen`, `listen model`. Measured on six read sentences: **base** 10 % wrong words, ~3.2 s per sentence; **small** 7 %, ~9.5 s. Default **base**. Whisper always processes a 30 s window, so the time hardly depends on the sentence length
-  - [x] Stage 3 (2026-12-01): the Talk key and an on-screen Talk button; the three modes (panel, `listen mode`); privacy stops all; the body's status bar shows the mode and listening/thinking (new `listen_state` message), the Talk button changes colour; "I heard" on the body and in the panel; transcripts out of the log by default (`listen log on|off`) after a phone call was transcribed by a false wake. Verified: Talk → "Hello robot" in 2.9 s; the wake phrase heard. Then (user, 2026-12-01): a tap on top of the head talks too (its touch sensor), and the head's LEDs turn green while it listens. Wake trigger tightened to 0.7 twice in a row. Later the same day (user): the panel's *Listening* card shows the wake phrase in use and changes it (hey jarvis, hey mycroft, alexa, hey rhasspy installed; `listen phrase`), and a head-tap sensitivity slider 1–16 (new `top_touch` message, saved on the head, default 13). The head sent taps nobody made (two recorded the room), so a head tap must now reach all three zones of the sensor and last ≥ 80 ms, and Talk does nothing while privacy is on; verified on the unit. Body keycaps: Talk blue, Privacy green (red while on), LEDs rewritten every 3 s after start-up writes were lost; a fast LED flicker remains (suspected the body's new power supply). Then your own phrase typed on the card, spotted by Whisper tiny at once (stage 1). Stage 2 the same day: *Train a model* builds a wake-phrase model for a typed phrase on the Pi (~25 min the first time), checked by Whisper on each trigger; "hey robot" trained and in use. Daily-use checks are step 1 of *Up next*
+  - [x] Stage 3 (2026-12-01): the Talk key and an on-screen Talk button; the three modes (panel, `listen mode`); privacy stops all; the body's status bar shows the mode and listening/thinking (new `listen_state` message), the Talk button changes colour; "I heard" on the body and in the panel; transcripts out of the log by default (`listen log on|off`) after a phone call was transcribed by a false wake. Verified: Talk → "Hello robot" in 2.9 s; the wake phrase heard. Then (user, 2026-12-01): a tap on top of the head talks too (its touch sensor), and the head's LEDs turn green while it listens. Wake trigger tightened to 0.7 twice in a row. Later the same day (user): the panel's *Listening* card shows the wake phrase in use and changes it (hey jarvis, hey mycroft, alexa, hey rhasspy installed; `listen phrase`), and a head-tap sensitivity slider 1–16 (new `top_touch` message, saved on the head, default 13). The head sent taps nobody made (two recorded the room), so a head tap must now reach all three zones of the sensor and last ≥ 80 ms, and Talk does nothing while privacy is on; verified on the unit. Body keycaps: Talk blue, Privacy green (red while on), LEDs rewritten every 3 s after start-up writes were lost; a fast LED flicker remains (suspected the body's new power supply). Then your own phrase typed on the card, spotted by Whisper tiny at once (stage 1). Stage 2 the same day: *Train a model* builds a wake-phrase model for a typed phrase on the Pi (~25 min the first time), checked by Whisper on each trigger; "hey robot" trained and in use. Daily-use checks are in *Up next*
   - [ ] (planned shape, kept for reference) the Talk key; three modes in the panel: **tap to talk** (default), **wake phrase "Hey Robot"** (user, 2026-12-01: openWakeWord on the Pi's CPU, a custom phrase trained without recordings; then it answers and listens to one sentence), **always listening**; privacy stops all three; listening/thinking shown on the face and the body; the text on the body and in the panel
   - [x] **Faster speech-to-text (2026-12-07):** whisper.cpp (pywhispercpp built on the Pi: 2.3× faster than the ready-made wheel) with 8-bit models and the encoder's window cut to the sentence plus 2 s (with 1 s, short words came out in other languages and sentences repeated). The language is decided first (English or German only), timestamps stay on (without them short sentences repeated three or four times), sound labels such as `[BLANK_AUDIO]` are dropped. On the Pi 5, base: **0.2–0.8 s** a sentence (faster-whisper: ~3 s for any length), the same or better on the user's seven recorded sentences; tiny 0.13–0.5 s (the wake check); small 0.7–2.5 s. faster-whisper stays as the fallback (`listen engine`); the model choice is now kept. `tools/get_whisper_cpp.sh`. Next step, if wanted: a streaming recogniser, or the Hailo after the Pi swap
 - [x] **Voice commands and replies for the radar calibration** (user, 2026-12-01; built the same day, with general commands: stop, privacy on, follow me, louder/quieter, help): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here"). Every guided session (radar calibration, recording test sentences for speech-to-text) gives a clear spoken start cue ("start now") and listens for the answer, so nothing needs the screen (user, 2026-12-01)
 - [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
 - [x] C. The robot answers (2026-12-01): replies off / echo / simple answers (en/de); the head's face curious while listening and thinking while transcribing (from `listen_state`; the body's status bar already shows both); a Talk tap while it speaks stops it and listens; the panel shows replies and timings. Still open: stop by voice while it speaks (needs echo cancellation: the mic hears the speaker)
-- [ ] D. Panel (transcripts, latency) and docs. Partly done with C: the *Listening* card shows each sentence with its reply and timings; still open: a latency summary and the wake hit/reject counts (step 1 of *Up next*)
+- [ ] D. Panel (transcripts, latency) and docs. Partly done with C: the *Listening* card shows each sentence with its reply and timings; still open: a latency summary and the wake hit/reject counts (*Up next*, item 5)
 
 ## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment
 
@@ -285,7 +228,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - LipSync level 1 (amplitude envelope) done in M4; level 2 (visemes/phonemes, if the TTS provides timing)
 - Coordinate mouth, blinks, gaze, small head movement and expression during speech
 - Barge-in foundation: stop TTS and mouth, switch to listening, reset the pipeline cleanly
-- Planned with M6 (2026-12-02): slices B, E and F of *Up next* step 4; an optional USB microphone on the Pi (later)
+- Planned with M6 (2026-12-02): slices B, E and F (details in CHANGELOG); an optional USB microphone on the Pi (later)
 - [x] B. Speak while it streams (2026-12-03): sentences spoken as Claude writes them
 - [x] E. speaking behaviour (2026-12-04); F. barge-in by voice, echo cancellation on the body (2026-12-04). Later, if wanted: a USB speakerphone on the Pi
 
@@ -294,13 +237,13 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - Anthropic API streaming client; model from configuration (`CLAUDE_MODEL`); retry, timeout, cancellation
 - Personality from `config/personality.yaml`; conversation context and token management
 - Emotion/gesture metadata that never delays speech (see ARCHITECTURE.md)
-- Planned with M5 (2026-12-02): slices A, C and D of *Up next* step 4; Claude Opus 5.5, a follow-up window
+- Planned with M5 (2026-12-02): slices A, C and D (details in CHANGELOG); Claude Opus 5.5, a follow-up window
 - [x] A. Claude answers (2026-12-02): async streaming client, the API key on the panel (write-only, `state/secrets.json`), Opus 5.5 / Sonnet 5.5 / Haiku 5.5, the conversation forgotten after 10 quiet minutes, spoken errors en/de, server-side refusal fallback
 - [x] T1. Profile, places (by network) and notes by voice, told to Claude at the start of each conversation; spoken notes tidied by Haiku
 - [x] T2. Tools: the weather (Open-Meteo, kept 30 minutes, set on the panel) and Anthropic's web search (3 per answer), with cited sources on the panel
 - [x] Costs: list prices per answer, the credit entered on the panel, daily and monthly budgets, Haiku at the limit; the amount on the body's status bar
 - [x] T3. Cards the Pi draws and the body fetches (`image` card): the weather card and the clock card
-- [x] C. Emotion tags; D. the follow-up window; T4 archive; T5 workspace (see *Up next*)
+- [x] C. Emotion tags; D. the follow-up window; T4 the archive; T5 the workspace (2026-12-03; details in CHANGELOG)
 - [x] CLI grows `emotion <name|params>` and `gesture <name>` (done early: `emotion NAME [I]`, `gesture tantrum|thinking [I]`)
 
 ## Milestone 7: Streaming, Latency Optimization and Emotional Synchronization
@@ -387,7 +330,7 @@ only on an explicit request and stay on the Pi, with retention limits and delete
   - [x] 1. Weather (2026-12-08): kept an hour (5–360 min); "what's the weather / tomorrow / the air" answered
     on the Pi; the DWD's official warnings (moderate and above by default): a red card, the status bar, said
     once; air quality and pollen
-  - [x] 2. Timers, alarms, reminders and medication (2026-12-08): by voice in English and German (a parser for
+  - [x] 2. Timers, alarms, reminders and medication (2026-12-08, pushed 2026-12-09): by voice in English and German (a parser for
     times and durations on the Pi), Claude's tools, the panel's Reminders card, the console; a chime, the words
     and a card, again every 5 minutes (3 times) until "done", a tap or "snooze"; a timer counts down on the
     status bar
@@ -399,7 +342,7 @@ only on an explicit request and stay on the Pi, with retention limits and delete
 ## Milestone 12: Polish, Reliability and Deployment
 
 - [x] Pulled forward (2026-09-30): the companion as a systemd user service on the Pi (`tools/pi_setup.sh --service`), restart on failure, back after a reboot; devices find the Pi by its mDNS name
-- [ ] **Swap the two Pis (user, 2026-12-01; planned for 2026-12-05):** the companion moves to the Pi 5 with the Hailo HAT+ (it runs Scrypted today, which doesn't use the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. Found 2026-12-04: the Hailo Pi starts from its SD card's boot partition with its system on a 1 TB NVMe on the HAT (a PCIe switch with the Hailo and the NVMe slot, `dtoverlay=pciex1-compat-pi5,no-mip,mmio-hi`), Scrypted in Docker with a fixed address on the Pi itself; the robot Pi runs wholly from its SD card (its 256 GB 2242 NVMe holds an old, unused install). Both run Raspberry Pi OS trixie, so the media move as they are:
+- [ ] **Swap the two Pis (user, 2026-12-01; next, *Up next* item 2):** the companion moves to the Pi 5 with the Hailo HAT+ (it runs Scrypted today, which doesn't use the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. Found 2026-12-04: the Hailo Pi starts from its SD card's boot partition with its system on a 1 TB NVMe on the HAT (a PCIe switch with the Hailo and the NVMe slot, `dtoverlay=pciex1-compat-pi5,no-mip,mmio-hi`), Scrypted in Docker with a fixed address on the Pi itself; the robot Pi runs wholly from its SD card (its 256 GB 2242 NVMe holds an old, unused install). Both run Raspberry Pi OS trixie, so the media move as they are:
   1. Backups: the companion's `state/`, `config/`, `companion.env` and service files to the Mac (done 2026-12-04, `~/Backups/JFGPIRobot1-2026-12-05`); a fresh Scrypted backup from its dashboard.
   2. The FRITZ!Box: delete both Pis' entries (it knows boards by MAC; it once answered for an old name, see HARDWARE.md), so the companion's new board doesn't get Scrypted's address or name.
   3. On the companion: `sudo tools/pi_swap.sh prepare` (the HAT's PCIe line in, the Pironman overlays out, `pironman5` off; the original kept as `config.txt.pironman`), then power off. Power off the Hailo Pi.
@@ -408,6 +351,8 @@ only on an explicit request and stay on the Pi, with retention limits and delete
   6. Scrypted: on its fixed address, cameras and recordings work, the backup SSD mounted; then the Pironman software (`pironman5`: fans, display, power button).
   7. Back if needed: `sudo tools/pi_swap.sh undo` on the companion's card, the media back in their boards.
   Later: the companion onto an NVMe on the HAT (the 256 GB drive if the slot takes 2242); the Hailo serves the cameras (M9: eye contact moves to the Hailo-8L, `vision.backend: hailo`) and perhaps speech-to-text.
+- [x] **The head's stability** (2026-12-09/10): the watchdog restarts during eye contact (core 0 overloaded) fixed by moving the camera and the live-view senders to core 1; the live-view self-delete panic fixed (persistent senders); the network task cut from ~34 % to ≤ 7 % of core 0 (cached pin check, 10 ms event wait); after a watchdog reset the head names the starved tasks, and `/api/status` `cpu` gives each core's idle share
+- [ ] The screen task: the face pushed by DMA in four bands while the task sleeps, 25–30 % → 9–12 % of core 0 (2026-12-10, flashed, not yet committed)
 - [x] Pi reinstalled from scratch 2026-11-29 with the scripts (a `pi_setup.sh --service` bug fixed on the way); body and head updates over Wi-Fi both work
 - [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup

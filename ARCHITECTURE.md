@@ -292,7 +292,7 @@ The final choice will be made in M6 after measuring TTFT with each approach.
 There are two web interfaces with different jobs (the body display has a smaller console of its own,
 `http://stackchan-body-xxxx.local/`: status, Wi-Fi setup portal, Pi address, rotation, brightness, firmware
 update, log). Every
-page and port is listed in [UsersManual.md](UsersManual.md#web-pages-and-network-ports). Neither depends on the internet: no cloud, no CDNs,
+page and port is listed in [SETUP.md](SETUP.md#web-pages-and-network-ports). Neither depends on the internet: no cloud, no CDNs,
 and no external fonts or scripts. Both are reachable only on the local network and require a password.
 
 ### Trust, logins and HTTPS (M1.4, 2026-12-05)
