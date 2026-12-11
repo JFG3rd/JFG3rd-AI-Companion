@@ -70,6 +70,9 @@ public:
     }
     // Time the last pushed frame took (draw + push), in microseconds.
     uint32_t lastFrameUs() const { return _last_frame_us; }
+    // ... of which sending it to the display (the CPU waits for the SPI transfer), and the pixels sent.
+    uint32_t lastPushUs() const { return _last_push_us; }
+    uint32_t lastPushPixels() const { return _last_push_px; }
 
 private:
     void drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure, bool inner_right);
@@ -78,6 +81,7 @@ private:
     void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
     void drawMarks();  // the symbols, straight on the display
+    void pushFace();   // the face area to the display
     // Face-area coordinates scaled by the face size around the bottom centre
     // of the screen (screen x 160, y 240 = area x 116, y 236): the head sits on
     // the body's neck, so a smaller face stays on the bottom edge.
@@ -94,6 +98,7 @@ private:
     M5Canvas _canvas;
     M5Canvas _base;          // full screen, PSRAM: background + face shape + hair
     bool _base_ok = false;
+    bool _canvas_dma = false;  // the face canvas is in internal RAM: pushed by DMA
     FaceStyle _style;
     // _style in RGB565 for drawing.
     uint16_t _c_face = 0, _c_eyes = 0xFFFF, _c_pupils = 0, _c_features = 0xFFFF;
@@ -109,4 +114,6 @@ private:
     int32_t _key[16] = {};
     bool _have_key   = false;
     uint32_t _last_frame_us = 0;
+    uint32_t _last_push_us  = 0;
+    uint32_t _last_push_px  = 0;
 };

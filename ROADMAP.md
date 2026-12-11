@@ -5,8 +5,7 @@ from the head camera), listens (whisper.cpp, 0.2–0.8 s a sentence), answers wi
 writing, can be interrupted by voice, sees with two cameras, and handles the everyday things itself: weather with
 official warnings, air and pollen, timers, alarms and medication reminders (**M11 slices 1–2**, pushed 2026-12-09).
 The last few days went into **the head's stability**: the watchdog restarts and the live-view crash are fixed, and
-core 0's load is cut (the network task from 34 % to ≤ 7 %; the screen task from 25–30 % to 9–12 %, flashed and not
-yet committed). The console's `help`/`Hilfe` and tooltips on every panel control came with them.
+core 0's load is cut (the network task from 34 % to ≤ 7 %; the screen task from 25–30 % to 9–12 %). The console's `help`/`Hilfe` and tooltips on every panel control came with them.
 **Next: the Pi swap with the Hailo-8L (M12), then the radar distances (M2).**
 
 ## Status at a glance
@@ -32,17 +31,16 @@ yet committed). The console's `help`/`Hilfe` and tooltips on every panel control
 
 ## Up next, in order
 
-1. **Commit the screen-task change** (the face pushed in DMA bands): built and flashed; watch the head for a day.
-2. **The Pi swap (M12):** the companion moves to the Pi 5 with the Hailo HAT+, Scrypted to the Pironman Pi
+1. **The Pi swap (M12):** the companion moves to the Pi 5 with the Hailo HAT+, Scrypted to the Pironman Pi
    (steps under M12). Then eye contact on the Hailo-8L (M9).
-3. **The radar distances by voice (M2):** a distance check at measured spots with *"Where am I?"*, then the ruler
+2. **The radar distances by voice (M2):** a distance check at measured spots with *"Where am I?"*, then the ruler
    values, a new walk, and the on-unit checks.
-4. **The remaining M1.4 browser checks.**
-5. **Wake-phrase counts (M4):** how often "Hey Robot" misses your real voice and how many triggers Whisper
+3. **The remaining M1.4 browser checks.**
+4. **Wake-phrase counts (M4):** how often "Hey Robot" misses your real voice and how many triggers Whisper
    rejects, on the *Listening* card; retrain if it misses often.
-6. **M11 slices 3–5:** the morning briefing and shopping/to-do lists; news headlines and public-transport
+5. **M11 slices 3–5:** the morning briefing and shopping/to-do lists; news headlines and public-transport
    departures; internet radio.
-7. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
+6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
 
 Daily-use watch items: head taps nobody made (none since all three zones are needed); the body's keycap
 flicker (try a 5 V ≥ 3 A supply, then the keycaps' 3V3); caption size and the bubble's tail.
@@ -220,7 +218,7 @@ Decided 2026-10-03 (user): the body board's mic, speech-to-text on the Pi 5, loc
 - [x] **Voice commands and replies for the radar calibration** (user, 2026-12-01; built the same day, with general commands: stop, privacy on, follow me, louder/quieter, help): reaching the body's screen from the line on the floor is awkward. Say "start", "ready", "save", "again", "cancel" (and the German words) instead of tapping; the robot already speaks the prompts and should also say the result (left/right, the turn, how well the walks agree) and confirm a save. Built on slice B; the first use of voice commands, a pattern for the rest (e.g. "follow me", "look here"). Every guided session (radar calibration, recording test sentences for speech-to-text) gives a clear spoken start cue ("start now") and listens for the answer, so nothing needs the screen (user, 2026-12-01)
 - [x] Lip-sync level 1 (brought forward from M5, user 2026-10-03): `mouth` levels from the speech's loudness, timed to the body's playback
 - [x] C. The robot answers (2026-12-01): replies off / echo / simple answers (en/de); the head's face curious while listening and thinking while transcribing (from `listen_state`; the body's status bar already shows both); a Talk tap while it speaks stops it and listens; the panel shows replies and timings. Still open: stop by voice while it speaks (needs echo cancellation: the mic hears the speaker)
-- [ ] D. Panel (transcripts, latency) and docs. Partly done with C: the *Listening* card shows each sentence with its reply and timings; still open: a latency summary and the wake hit/reject counts (*Up next*, item 5)
+- [ ] D. Panel (transcripts, latency) and docs. Partly done with C: the *Listening* card shows each sentence with its reply and timings; still open: a latency summary and the wake hit/reject counts (*Up next*, item 4)
 
 ## Milestone 5: Audio Output, Lip-Sync and Speaking Embodiment
 
@@ -342,7 +340,7 @@ only on an explicit request and stay on the Pi, with retention limits and delete
 ## Milestone 12: Polish, Reliability and Deployment
 
 - [x] Pulled forward (2026-09-30): the companion as a systemd user service on the Pi (`tools/pi_setup.sh --service`), restart on failure, back after a reboot; devices find the Pi by its mDNS name
-- [ ] **Swap the two Pis (user, 2026-12-01; next, *Up next* item 2):** the companion moves to the Pi 5 with the Hailo HAT+ (it runs Scrypted today, which doesn't use the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. Found 2026-12-04: the Hailo Pi starts from its SD card's boot partition with its system on a 1 TB NVMe on the HAT (a PCIe switch with the Hailo and the NVMe slot, `dtoverlay=pciex1-compat-pi5,no-mip,mmio-hi`), Scrypted in Docker with a fixed address on the Pi itself; the robot Pi runs wholly from its SD card (its 256 GB 2242 NVMe holds an old, unused install). Both run Raspberry Pi OS trixie, so the media move as they are:
+- [ ] **Swap the two Pis (user, 2026-12-01; next, *Up next* item 1):** the companion moves to the Pi 5 with the Hailo HAT+ (it runs Scrypted today, which doesn't use the Hailo), and Scrypted moves to the robot's Pi in the Pironman 5 case. Found 2026-12-04: the Hailo Pi starts from its SD card's boot partition with its system on a 1 TB NVMe on the HAT (a PCIe switch with the Hailo and the NVMe slot, `dtoverlay=pciex1-compat-pi5,no-mip,mmio-hi`), Scrypted in Docker with a fixed address on the Pi itself; the robot Pi runs wholly from its SD card (its 256 GB 2242 NVMe holds an old, unused install). Both run Raspberry Pi OS trixie, so the media move as they are:
   1. Backups: the companion's `state/`, `config/`, `companion.env` and service files to the Mac (done 2026-12-04, `~/Backups/JFGPIRobot1-2026-12-05`); a fresh Scrypted backup from its dashboard.
   2. The FRITZ!Box: delete both Pis' entries (it knows boards by MAC; it once answered for an old name, see HARDWARE.md), so the companion's new board doesn't get Scrypted's address or name.
   3. On the companion: `sudo tools/pi_swap.sh prepare` (the HAT's PCIe line in, the Pironman overlays out, `pironman5` off; the original kept as `config.txt.pironman`), then power off. Power off the Hailo Pi.
@@ -352,7 +350,7 @@ only on an explicit request and stay on the Pi, with retention limits and delete
   7. Back if needed: `sudo tools/pi_swap.sh undo` on the companion's card, the media back in their boards.
   Later: the companion onto an NVMe on the HAT (the 256 GB drive if the slot takes 2242); the Hailo serves the cameras (M9: eye contact moves to the Hailo-8L, `vision.backend: hailo`) and perhaps speech-to-text.
 - [x] **The head's stability** (2026-12-09/10): the watchdog restarts during eye contact (core 0 overloaded) fixed by moving the camera and the live-view senders to core 1; the live-view self-delete panic fixed (persistent senders); the network task cut from ~34 % to ≤ 7 % of core 0 (cached pin check, 10 ms event wait); after a watchdog reset the head names the starved tasks, and `/api/status` `cpu` gives each core's idle share
-- [ ] The screen task: the face pushed by DMA in four bands while the task sleeps, 25–30 % → 9–12 % of core 0 (2026-12-10, flashed, not yet committed)
+- [x] The screen task: the face pushed by DMA in four bands while the task sleeps, 25–30 % → 9–12 % of core 0 (2026-12-10)
 - [x] Pi reinstalled from scratch 2026-11-29 with the scripts (a `pi_setup.sh --service` bug fixed on the way); body and head updates over Wi-Fi both work
 - [ ] systemd services, automatic restart, watchdogs, Wi-Fi/WebSocket/API/STT/TTS/radar failure handling, degraded modes
 - Automated Pi setup, firmware build/upload/OTA, configuration backup

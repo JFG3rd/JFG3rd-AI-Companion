@@ -1018,9 +1018,13 @@ void App::logRadar(uint32_t now)
 {
     (void)now;
     const uint32_t frames = _screen.takeFrames(), slowest = _screen.takeSlowestUs();
+    uint32_t ff = 0, fus = 0, pus = 0, ppx = 0;
+    _screen.takeFaceTotals(ff, fus, pus, ppx);
     if (frames > 0) {
-        ESP_LOGI(TAG, "screen: %lu frames drawn, slowest %lu us; main loop slowest pass %lu us (drawing runs in its own task)", (unsigned long)frames,
-                 (unsigned long)slowest, (unsigned long)_loop_us_max);
+        ESP_LOGI(TAG, "screen: %lu frames drawn, slowest %lu us; face frames %lu, average %lu us (push %lu us, %lu px); "
+                 "main loop slowest pass %lu us (drawing runs in its own task)", (unsigned long)frames,
+                 (unsigned long)slowest, (unsigned long)ff, (unsigned long)(ff ? fus / ff : 0),
+                 (unsigned long)(ff ? pus / ff : 0), (unsigned long)(ff ? ppx / ff : 0), (unsigned long)_loop_us_max);
     }
     _loop_us_max = 0;
     const RadarSnapshot& s = _radar.snapshot();

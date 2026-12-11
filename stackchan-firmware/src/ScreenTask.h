@@ -34,6 +34,14 @@ public:
     // Frames drawn and the slowest one since the last call (then reset).
     uint32_t takeFrames() { return _frames.exchange(0); }
     uint32_t takeSlowestUs() { return _slowest_us.exchange(0); }
+    // Face frames since the last call: their total time, the part spent pushing, the pixels pushed.
+    void takeFaceTotals(uint32_t& frames, uint32_t& total_us, uint32_t& push_us, uint32_t& pixels)
+    {
+        frames   = _face_frames.exchange(0);
+        total_us = _face_us.exchange(0);
+        push_us  = _push_us.exchange(0);
+        pixels   = _push_px.exchange(0);
+    }
 
 private:
     static void entry(void* arg);
@@ -58,4 +66,5 @@ private:
     bool _style_pending      = false;
     std::atomic<uint32_t> _frames{0};
     std::atomic<uint32_t> _slowest_us{0};
+    std::atomic<uint32_t> _face_frames{0}, _face_us{0}, _push_us{0}, _push_px{0};
 };

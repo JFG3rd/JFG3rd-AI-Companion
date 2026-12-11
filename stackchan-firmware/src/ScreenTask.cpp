@@ -96,6 +96,12 @@ void ScreenTask::run()
         } else {
             _face->setMarks(req.marks);
             drawn = _face->render(req.params, req.closure, last_status);
+            if (drawn) {
+                ++_face_frames;
+                _face_us += _face->lastFrameUs();
+                _push_us += _face->lastPushUs();
+                _push_px += _face->lastPushPixels();
+            }
         }
         last_status = req.status;
         if (drawn) {

@@ -2,6 +2,10 @@
 
 #include <esp_log.h>
 #include <esp_timer.h>
+#if defined(ESP_PLATFORM)
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -46,6 +50,29 @@ int q(float v, float step) { return static_cast<int>(std::lround(v / step)); }
 
 }  // namespace
 
+// The face area to the display (2026-12-10). pushSprite sent the 107 KB in 32 KB SPI transfers and spun
+// on the CPU until each was out: ~22 ms of core 0 per frame, the screen task's largest cost. Now: bands
+// under 32 KB, each one sent by DMA while the task sleeps; the CPU only starts them.
+void FaceEngine::pushFace()
+{
+#if defined(ESP_PLATFORM)
+    if (_canvas_dma) {
+        constexpr int kBand = 58;  // rows: 58 x 232 px x 2 bytes = 26.9 KB, one transfer (~5.4 ms at 40 MHz)
+        const auto* px = static_cast<const lgfx::swap565_t*>(_canvas.getBuffer());
+        _display->startWrite();
+        for (int y = 0; y < kAreaH; y += kBand) {
+            const int h = std::min(kBand, kAreaH - y);
+            _display->pushImageDMA(kAreaX, kAreaY + y, kAreaW, h, px + y * kAreaW);
+            vTaskDelay(pdMS_TO_TICKS(4));
+            while (_display->dmaBusy()) vTaskDelay(1);
+        }
+        _display->endWrite();
+        return;
+    }
+#endif
+    _canvas.pushSprite(_display, kAreaX, kAreaY);  // a PSRAM canvas, or off the device
+}
+
 bool FaceEngine::begin(lgfx::LovyanGFX& display)
 {
     _display = &display;
@@ -53,6 +80,7 @@ bool FaceEngine::begin(lgfx::LovyanGFX& display)
     _canvas.setColorDepth(16);
     _canvas.setPsram(false);
     _ok = _canvas.createSprite(kAreaW, kAreaH) != nullptr;
+    _canvas_dma = _ok;  // internal RAM: the display's DMA reads it
     if (!_ok) {
         ESP_LOGW(TAG, "no internal RAM for the face sprite; using PSRAM (slower)");
         _canvas.setPsram(true);
@@ -156,7 +184,10 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
         drawBrow(static_cast<int>(FX(kEyeLeftX)), p.left, true);
         drawBrow(static_cast<int>(FX(kEyeRightX)), p.right, false);
     }
-    _canvas.pushSprite(_display, kAreaX, kAreaY);
+    const int64_t tp = esp_timer_get_time();
+    pushFace();
+    _last_push_us = static_cast<uint32_t>(esp_timer_get_time() - tp);
+    _last_push_px = kAreaW * kAreaH;
     if (force && _marks) {
         drawMarks();  // outside the face area: stays until the next full repaint
     }
