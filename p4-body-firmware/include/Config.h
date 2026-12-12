@@ -55,6 +55,10 @@ constexpr float ANGRY_TANTRUM_INTENSITY = 0.85f;  // "angry" at or above this al
 // head; the Pi then wakes the head as well, 2026-12-05).
 constexpr uint32_t WAKE_SURPRISE_MS        = 1500;
 constexpr float WAKE_SURPRISE_INTENSITY    = 0.8f;
+// The upper body dips a few pixels (happy, excited, a surprise's hop; the neck stretches, the head stays put).
+// Each dip step redraws the torso: off if the render time measured on the unit is too high (2026-12-11).
+// The modern robot never dips (its egg sits on a stand).
+constexpr bool BODY_BOUNCE                 = true;
 
 // ------------------------------------------------------------------ OTA, log
 // A firmware from an upload must reach Wi-Fi this soon after boot, or the

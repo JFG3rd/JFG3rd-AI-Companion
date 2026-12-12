@@ -200,3 +200,36 @@ def test_body_shift_validates():
         body_style_fields(shift=41)
     cmd = parse_command("body shift 30")
     assert cmd and cmd.args == ("shift", 30.0)
+
+
+def test_body_shape_validates():
+    """The proportion sliders (2026-12-12): each field in its own range, in body_style and body_state."""
+    from companion.cli import CommandError, parse_command
+    from companion.stackchan.protocol import BODY_SHAPE, body_style_fields
+
+    enc = Encoder()
+    for name, (lo, hi) in BODY_SHAPE.items():
+        for pct in (lo, 100, hi):
+            validate(json.loads(enc.encode(MsgType.BODY_STYLE, **body_style_fields(**{name: pct}))))
+        for bad in (lo - 1, hi + 1):
+            with pytest.raises(ValueError):
+                body_style_fields(**{name: bad})
+            with pytest.raises(CommandError):
+                parse_command(f"body {name} {bad}")
+        cmd = parse_command(f"body {name} {hi}")
+        assert cmd and cmd.args == (name, float(hi))
+    validate(
+        json.loads(
+            enc.encode(
+                MsgType.BODY_STATE,
+                screen="body",
+                emotion="neutral",
+                privacy=False,
+                fps=30,
+                free_heap=1,
+                free_psram=1,
+                uptime_ms=1,
+                **dict.fromkeys(BODY_SHAPE, 100),
+            )
+        )
+    )

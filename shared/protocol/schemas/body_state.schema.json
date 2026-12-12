@@ -146,6 +146,36 @@
       "maximum": 40,
       "description": "where the body sits in landscape: mm left of the arm-fit place (body_style shift)"
     },
+    "torso_length": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 120,
+      "description": "the torso's length in % (body_style torso_length)"
+    },
+    "torso_width": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 120,
+      "description": "the torso's width in % (body_style torso_width)"
+    },
+    "leg_length": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 120,
+      "description": "the legs' length in % (body_style leg_length)"
+    },
+    "leg_width": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 130,
+      "description": "the legs' width in % (body_style leg_width)"
+    },
+    "hip_width": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 130,
+      "description": "the hips' width in % (body_style hip_width)"
+    },
     "volume_max": {
       "type": "integer",
       "minimum": 20,

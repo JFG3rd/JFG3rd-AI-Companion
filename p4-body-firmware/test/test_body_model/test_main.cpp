@@ -54,6 +54,7 @@ static void test_first_update_only_starts_the_clock()
 static void test_arms_ease_rather_than_jump()
 {
     BodyModel m;
+    m.setLively(false);  // the springs alone
     uint32_t now = 1000;
     m.update(now);
     m.setMood(Mood::Surprised, 1.0f);
@@ -134,12 +135,12 @@ static void test_stall_is_capped()
     BodyModel m;
     uint32_t now = 1000;
     m.update(now);
+    m.setLively(false);
     m.setMood(Mood::Excited, 1.0f);
-    m.update(now + 5000);  // a 5 s stall moves the arms by one capped step only
-    const float step = moodTarget(Mood::Neutral).arm_left_deg +
-                       (moodTarget(Mood::Excited).arm_left_deg - moodTarget(Mood::Neutral).arm_left_deg) *
-                           (1.0f - std::exp(-kMaxStepS / kArmEaseTauS));
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, step, m.pose().arm_left_deg);
+    m.update(now + 5000);  // a 5 s stall moves the arms by one capped step only (0.1 s of spring)
+    const float from = moodTarget(Mood::Neutral).arm_left_deg, to = moodTarget(Mood::Excited).arm_left_deg;
+    TEST_ASSERT_TRUE(m.pose().arm_left_deg > from + 1.0f);
+    TEST_ASSERT_TRUE(m.pose().arm_left_deg < from + 0.5f * (to - from));
 }
 
 static void test_clock_wrap_is_safe()
@@ -162,6 +163,7 @@ static void test_beat_pulse_shape()
 static void test_huff_jerks_arms_up_then_settles()
 {
     BodyModel m;
+    m.setLively(false);
     uint32_t now = 0;
     m.update(now);
     m.setMood(Mood::Angry, 0.9f);
@@ -204,6 +206,250 @@ static void test_sleepy_body_holds_still()
         breath = std::max(breath, m.pose().breath);
     }
     TEST_ASSERT_TRUE(breath > 0.3f);
+}
+
+
+// ---------------------------------------------------------------- natural movement (2026-12-11)
+
+static float maxAbs(float a, float b) { return std::fabs(a) > std::fabs(b) ? std::fabs(a) : std::fabs(b); }
+
+static void test_surprise_overshoots_then_settles()
+{
+    BodyModel m;
+    m.setLively(false);
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Surprised, 1.0f);
+    const float target = moodTarget(Mood::Surprised).arm_left_deg;
+    float peak = 0.0f;
+    for (int i = 0; i < 90; ++i) {
+        now += 16;
+        m.update(now);
+        peak = std::max(peak, m.pose().arm_left_deg);
+    }
+    TEST_ASSERT_TRUE(peak > target + 1.0f);  // an underdamped snap
+    run(m, now, 2000);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, target, m.pose().arm_left_deg);
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, moodTarget(Mood::Surprised).elbow_left_deg, m.pose().elbow_left_deg);
+}
+
+static void test_idle_motion_is_never_frozen_and_stays_small()
+{
+    BodyModel m;
+    m.seed(7);
+    uint32_t now = 0;
+    m.update(now);
+    run(m, now, 3000);
+    const float base = moodTarget(Mood::Neutral).arm_left_deg;
+    float lo = 1e9f, hi = -1e9f, dy = 0.0f;
+    for (int i = 0; i < 1250; ++i) {  // 20 s
+        now += 16;
+        m.update(now);
+        lo = std::min(lo, m.pose().arm_left_deg);
+        hi = std::max(hi, m.pose().arm_left_deg);
+        dy = std::max(dy, m.pose().body_dy_px);
+    }
+    TEST_ASSERT_TRUE(hi - lo > 1.0f);                       // it moves
+    TEST_ASSERT_TRUE(lo > base - 12.0f && hi < base + 16.0f);  // but gently
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, dy);                     // neutral never dips
+}
+
+static void test_every_mood_moves_within_limits()
+{
+    for (int mood = 0; mood < kMoodCount; ++mood) {
+        BodyModel m;
+        m.seed(11 + mood);
+        uint32_t now = 0;
+        m.update(now);
+        m.setMood(static_cast<Mood>(mood), 1.0f);
+        for (int i = 0; i < 1900; ++i) {  // 30 s
+            now += 16;
+            m.update(now);
+            const Pose& p = m.pose();
+            TEST_ASSERT_TRUE(p.arm_left_deg >= -30.0f && p.arm_left_deg <= 175.0f);
+            TEST_ASSERT_TRUE(p.elbow_right_deg >= -160.0f && p.elbow_right_deg <= 210.0f);
+            TEST_ASSERT_TRUE(p.body_dy_px >= 0.0f && p.body_dy_px <= kMaxDipPx);
+            TEST_ASSERT_TRUE(p.breath >= 0.0f && p.breath <= 1.0f);
+        }
+    }
+}
+
+static void test_sleepy_is_fully_still()
+{
+    BodyModel m;
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Sleepy, 1.0f);
+    run(m, now, 12000);
+    const Pose a = m.pose();
+    float moved = 0.0f, dy = 0.0f;
+    for (int i = 0; i < 625; ++i) {  // 10 s
+        now += 16;
+        m.update(now);
+        const Pose& p = m.pose();
+        moved = std::max(moved, maxAbs(p.arm_left_deg - a.arm_left_deg, p.arm_right_deg - a.arm_right_deg));
+        moved = std::max(moved, maxAbs(p.elbow_left_deg - a.elbow_left_deg, p.elbow_right_deg - a.elbow_right_deg));
+        dy    = std::max(dy, p.body_dy_px);
+        m.speechPhrase();  // no talking hands while asleep
+    }
+    TEST_ASSERT_TRUE(moved < 0.2f);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, dy);
+    TEST_ASSERT_EQUAL(0, static_cast<int>(m.accents()));
+}
+
+static void test_accents_fire_within_their_interval()
+{
+    BodyModel m;
+    m.seed(3);
+    uint32_t now = 0;
+    m.update(now);
+    run(m, now, 60000);  // neutral: a weight shift every 8-15 s
+    TEST_ASSERT_TRUE(m.accents() >= 3 && m.accents() <= 8);
+    TEST_ASSERT_EQUAL(static_cast<int>(Accent::WeightShift), static_cast<int>(m.lastAccent()));
+
+    BodyModel h;  // happy waves, and every third time a "yay"
+    h.seed(5);
+    now = 0;
+    h.update(now);
+    h.setMood(Mood::Happy, 1.0f);
+    float peak = 0.0f;
+    for (int i = 0; i < 4000; ++i) {  // 64 s
+        now += 16;
+        h.update(now);
+        peak = std::max(peak, std::max(h.pose().arm_left_deg, h.pose().arm_right_deg));
+    }
+    TEST_ASSERT_TRUE(h.accents() >= 3);
+    TEST_ASSERT_TRUE(peak > 95.0f);  // a hand went up
+}
+
+static void test_angry_stomps_only_when_really_angry()
+{
+    BodyModel m;
+    m.seed(9);
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Angry, 0.5f);
+    run(m, now, 30000);
+    TEST_ASSERT_EQUAL(0, static_cast<int>(m.accents()));
+    m.setMood(Mood::Angry, 0.9f);
+    run(m, now, 30000);
+    TEST_ASSERT_TRUE(m.accents() >= 3);
+}
+
+static void test_waking_up_stretches()
+{
+    BodyModel m;
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Sleepy, 1.0f);
+    run(m, now, 10000);
+    TEST_ASSERT_FALSE(m.stretching());
+    m.setMood(Mood::Surprised, 0.8f);  // a poke wakes it
+    TEST_ASSERT_TRUE(m.stretching());
+    run(m, now, 800);
+    TEST_ASSERT_TRUE(m.pose().arm_left_deg > 120.0f && m.pose().arm_right_deg > 120.0f);
+    run(m, now, 2000);
+    TEST_ASSERT_FALSE(m.stretching());
+    // A mood change while awake does not stretch.
+    m.setMood(Mood::Happy, 0.8f);
+    TEST_ASSERT_FALSE(m.stretching());
+}
+
+static void test_gestures_play_and_return_to_the_pose()
+{
+    for (Gesture g : {Gesture::Nod, Gesture::Shake, Gesture::Tilt, Gesture::Recoil, Gesture::LeanIn}) {
+        BodyModel m;
+        m.setLively(false);
+        uint32_t now = 0;
+        m.update(now);
+        run(m, now, 2000);
+        const Pose rest = m.pose();
+        m.gesture(g, 1.0f);
+        float dev = 0.0f;
+        for (int i = 0; i < 200; ++i) {  // 3.2 s: every gesture is over
+            now += 16;
+            m.update(now);
+            const Pose& p = m.pose();
+            dev = std::max(dev, maxAbs(p.elbow_left_deg - rest.elbow_left_deg, p.elbow_right_deg - rest.elbow_right_deg));
+        }
+        TEST_ASSERT_TRUE(dev > 5.0f);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, rest.elbow_left_deg, m.pose().elbow_left_deg);
+        TEST_ASSERT_FLOAT_WITHIN(0.5f, rest.arm_right_deg, m.pose().arm_right_deg);
+    }
+}
+
+static void test_talking_hands_now_and_then()
+{
+    BodyModel m;
+    m.setLively(false);
+    m.seed(21);
+    uint32_t now = 0;
+    m.update(now);
+    run(m, now, 2000);
+    const Pose rest = m.pose();
+    int beats = 0;
+    for (int phrase = 0; phrase < 20; ++phrase) {
+        m.speechPhrase();
+        float dev = 0.0f;
+        for (int i = 0; i < 60; ++i) {  // ~1 s per phrase
+            now += 16;
+            m.update(now);
+            dev = std::max(dev, maxAbs(m.pose().elbow_left_deg - rest.elbow_left_deg,
+                                       m.pose().elbow_right_deg - rest.elbow_right_deg));
+        }
+        if (dev > 3.0f) ++beats;
+    }
+    TEST_ASSERT_TRUE(beats >= 6 && beats <= 18);  // ~60 % of phrases
+    TEST_ASSERT_FLOAT_WITHIN(0.5f, rest.elbow_left_deg, m.pose().elbow_left_deg);
+}
+
+static void test_huff_wins_over_a_gesture()
+{
+    BodyModel m;
+    uint32_t now = 0;
+    m.update(now);
+    m.setMood(Mood::Angry, 0.9f);
+    run(m, now, 2000);
+    m.gesture(Gesture::LeanIn, 1.0f);
+    m.huff(now, 1.0f);
+    run(m, now, 300);
+    TEST_ASSERT_TRUE(m.pose().arm_left_deg > 100.0f && m.pose().arm_right_deg > 100.0f);
+    TEST_ASSERT_TRUE(m.pose().elbow_left_deg < 40.0f);  // not the lean-in's folded forearms
+}
+
+static void test_arm_joints_geometry()
+{
+    const Point s{500, 200};
+    for (float deg : {0.0f, 35.0f, 90.0f, 115.0f}) {  // a straight arm ends where armEnd says
+        const ArmJoints j = armJoints(s, deg, 0.0f, 100, true);
+        const Point e     = armEnd(s, deg, 100, true);
+        TEST_ASSERT_INT_WITHIN(1, e.x, j.hand.x);
+        TEST_ASSERT_INT_WITHIN(1, e.y, j.hand.y);
+    }
+    ArmJoints j = armJoints(s, 0.0f, 90.0f, 100, true);  // hanging, the forearm out to the left
+    TEST_ASSERT_EQUAL(500, j.elbow.x);
+    TEST_ASSERT_EQUAL(252, j.elbow.y);
+    TEST_ASSERT_EQUAL(452, j.hand.x);
+    TEST_ASSERT_EQUAL(252, j.hand.y);
+    j = armJoints(s, 0.0f, -90.0f, 100, false);  // the right arm's forearm in toward the body (left)
+    TEST_ASSERT_EQUAL(452, j.hand.x);
+    j = armJoints(s, 30.0f, 150.0f, 100, false);  // surprised: the forearm straight up
+    TEST_ASSERT_INT_WITHIN(1, j.elbow.x, j.hand.x);
+    TEST_ASSERT_TRUE(j.hand.y < j.elbow.y);
+}
+
+static void test_hit_test_follows_a_bent_arm()
+{
+    const BodyLayout l = makeLayout(1024, 600);
+    const MoodTarget t = moodTarget(Mood::Curious);  // the right hand raised
+    const ArmJoints j  = armJoints(l.shoulder_right, t.arm_right_deg, t.elbow_right_deg, l.arm_length, false);
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::ArmRight),
+                      static_cast<int>(hitTest(l, j.hand.x, j.hand.y, nullptr, t.arm_left_deg, t.arm_right_deg,
+                                               t.elbow_left_deg, t.elbow_right_deg)));
+    const Point straight = armEnd(l.shoulder_right, t.arm_right_deg, l.arm_length, false);
+    TEST_ASSERT_EQUAL(static_cast<int>(Region::None),
+                      static_cast<int>(hitTest(l, straight.x, straight.y, nullptr, t.arm_left_deg, t.arm_right_deg,
+                                               t.elbow_left_deg, t.elbow_right_deg)));
 }
 
 static void test_mood_order_matches_protocol()
@@ -252,10 +498,12 @@ static void check_layout_sane(int32_t w, int32_t h)
         const Point hand = armEnd(l.shoulder_right, deg, l.arm_length, false);
         TEST_ASSERT_FALSE(l.card.contains(hand.x + l.arm_width / 2, hand.y));
     }
-    // Hanging arms are beside the torso, not hidden behind it, and attached.
-    TEST_ASSERT_TRUE(l.shoulder_left.x < l.torso.x);
-    TEST_ASSERT_TRUE(l.shoulder_right.x > l.torso.right());
-    TEST_ASSERT_TRUE(l.shoulder_left.x + l.arm_width / 2 > l.torso.x);
+    // The shoulders sit just inside the torso's edge (attached, not pinned on beside it),
+    // and a hanging arm still shows beside the torso, not hidden behind it.
+    TEST_ASSERT_TRUE(l.shoulder_left.x >= l.torso.x && l.shoulder_left.x < l.torso.x + l.arm_width / 4);
+    TEST_ASSERT_TRUE(l.shoulder_right.x <= l.torso.right() && l.shoulder_right.x > l.torso.right() - l.arm_width / 4);
+    TEST_ASSERT_TRUE(l.shoulder_left.x - l.arm_width / 2 < l.torso.x);
+    TEST_ASSERT_TRUE(l.shoulder_right.x + l.arm_width / 2 > l.torso.right());
     // Shirt over pants, legs and shoes below, all above the status bar and
     // clear of the card.
     TEST_ASSERT_EQUAL(l.torso.y, l.shirt.y);
@@ -303,7 +551,50 @@ static void test_body_is_thinner_and_as_left_as_arms_allow()
     TEST_ASSERT_TRUE(l.torso.w < 307);
     TEST_ASSERT_TRUE(l.leg_left.bottom() - l.torso.y >= 430);  // shirt + pants + legs
     const Point out = armEnd(l.shoulder_left, 90.0f, l.arm_length, true);
-    TEST_ASSERT_INT_WITHIN(4, 16 - kLandscapeShiftLeft, out.x - l.arm_width / 2);  // was at the margin
+    // 2026-12-12: the shoulders moved in from beside the torso to just inside its edge; the
+    // torso (under the head) stayed, so the arm's end moved in by the same amount.
+    // The torso then got thinner around the same neck (kTorsoSlim), the shoulders with it.
+    const int32_t slimmed  = (static_cast<int32_t>(static_cast<float>(l.torso.w) / kTorsoSlim) - l.torso.w) / 2;
+    const int32_t moved_in = (l.arm_width / 2 - 2) + l.arm_width / 8 + slimmed;
+    TEST_ASSERT_INT_WITHIN(4, 16 - kLandscapeShiftLeft + moved_in, out.x - l.arm_width / 2);
+}
+
+static void test_body_shape_sliders()
+{
+    // The panel's proportions (2026-12-12): every corner of the ranges stays on the screen, above
+    // the status bar, clear of the card, the legs apart; the neck (under the real head) never moves.
+    const BodyLayout std_l = makeLayout(1024, 600);
+    for (float tl : {0.8f, 1.0f, 1.2f})
+        for (float tw : {0.8f, 1.2f})
+            for (float ll : {0.8f, 1.2f})
+                for (float lw : {0.7f, 1.3f}) {
+                    const BodyLayout l = makeLayout(1024, 600, 1.0f, kLandscapeShiftLeft, BodyShape{tl, tw, ll, lw});
+                    TEST_ASSERT_EQUAL(std_l.neck.x + std_l.neck.w / 2, l.neck.x + l.neck.w / 2);
+                    TEST_ASSERT_TRUE(l.torso.x >= 0);
+                    TEST_ASSERT_FALSE(overlaps(l.card, l.torso));
+                    TEST_ASSERT_TRUE(l.leg_left.right() < l.leg_right.x);
+                    TEST_ASSERT_TRUE(l.shoe_left.bottom() <= l.status.y);
+                    TEST_ASSERT_TRUE(l.leg_left.h > 40);
+                }
+    // Each slider does what it says.
+    const BodyLayout tall  = makeLayout(1024, 600, 1.0f, kLandscapeShiftLeft, BodyShape{1.2f, 1.0f, 0.8f, 1.0f});
+    TEST_ASSERT_TRUE(tall.torso.h > std_l.torso.h + 20 && tall.leg_left.h < std_l.leg_left.h);
+    const BodyLayout wide  = makeLayout(1024, 600, 1.0f, kLandscapeShiftLeft, BodyShape{1.0f, 1.2f, 1.0f, 1.3f});
+    TEST_ASSERT_TRUE(wide.torso.w > std_l.torso.w + 20 && wide.leg_left.w > std_l.leg_left.w);
+    TEST_ASSERT_EQUAL(std_l.arm_width, wide.arm_width);  // the arms keep their width
+    const BodyLayout shortl = makeLayout(1024, 600, 1.0f, kLandscapeShiftLeft, BodyShape{1.0f, 1.0f, 0.8f, 1.0f});
+    TEST_ASSERT_TRUE(shortl.shoe_left.y < std_l.shoe_left.y - 20);  // shorter legs: the feet come up
+    // The lengths add: longer legs reach further down (behind a caption, which is drawn over them) ...
+    const BodyLayout longl = makeLayout(1024, 600, 0.95f, kLandscapeShiftLeft, BodyShape{1.0f, 1.0f, 1.1f, 1.0f});
+    const BodyLayout std95 = makeLayout(1024, 600, 0.95f);
+    TEST_ASSERT_TRUE(longl.shoe_left.y > std95.shoe_left.y + 10);
+    // ... both long: the torso keeps its length, the legs stop at the status bar.
+    const BodyLayout both  = makeLayout(1024, 600, 1.0f, kLandscapeShiftLeft, BodyShape{1.2f, 1.0f, 1.2f, 1.0f});
+    TEST_ASSERT_EQUAL(tall.torso.h, both.torso.h);
+    TEST_ASSERT_TRUE(both.shoe_left.bottom() <= both.status.y && both.shoe_left.bottom() >= both.status.y - 4);
+    // Portrait: the feet stay above the card below the figure.
+    const BodyLayout port  = makeLayout(600, 1024, 1.0f, kLandscapeShiftLeft, BodyShape{1.2f, 1.0f, 1.2f, 1.0f});
+    TEST_ASSERT_TRUE(port.shoe_left.bottom() < port.card.y);
 }
 
 static void test_card_fit_estimate()
@@ -693,11 +984,24 @@ int main(int, char**)
     RUN_TEST(test_beat_pulse_shape);
     RUN_TEST(test_huff_jerks_arms_up_then_settles);
     RUN_TEST(test_sleepy_body_holds_still);
+    RUN_TEST(test_surprise_overshoots_then_settles);
+    RUN_TEST(test_idle_motion_is_never_frozen_and_stays_small);
+    RUN_TEST(test_every_mood_moves_within_limits);
+    RUN_TEST(test_sleepy_is_fully_still);
+    RUN_TEST(test_accents_fire_within_their_interval);
+    RUN_TEST(test_angry_stomps_only_when_really_angry);
+    RUN_TEST(test_waking_up_stretches);
+    RUN_TEST(test_gestures_play_and_return_to_the_pose);
+    RUN_TEST(test_talking_hands_now_and_then);
+    RUN_TEST(test_huff_wins_over_a_gesture);
+    RUN_TEST(test_arm_joints_geometry);
+    RUN_TEST(test_hit_test_follows_a_bent_arm);
     RUN_TEST(test_mood_order_matches_protocol);
     RUN_TEST(test_layout_landscape);
     RUN_TEST(test_layout_portrait);
     RUN_TEST(test_landscape_body_left_card_right_portrait_card_below);
     RUN_TEST(test_body_is_thinner_and_as_left_as_arms_allow);
+    RUN_TEST(test_body_shape_sliders);
     RUN_TEST(test_card_fit_estimate);
     RUN_TEST(test_arm_end_geometry);
     RUN_TEST(test_hit_test);

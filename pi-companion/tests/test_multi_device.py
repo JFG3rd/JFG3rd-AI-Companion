@@ -317,14 +317,15 @@ async def test_gesture_broadcast_reaches_the_body(server, fake, fake_body):
 
 
 async def test_head_only_gestures_skip_the_body(server, fake, fake_body):
-    # M7 (2026-12-07): a body built before these names would ack them invalid_fields.
+    # M7 (2026-12-07): look_away is the head's alone. Since 2026-12-11 the body plays its part of tilt,
+    # recoil and lean_in too (natural body movement).
     runner = CommandRunner(server)
-    for name in ("tilt", "recoil", "lean_in", "look_away"):
-        assert parse_command(f"gesture {name}").args == (name,)
+    assert parse_command("gesture look_away").args == ("look_away",)
+    assert await runner.run(parse_command("gesture look_away 0.6")) == "gesture look_away 0.6 sent to: head"
+    for name in ("tilt", "recoil", "lean_in", "nod"):
         text = await runner.run(parse_command(f"gesture {name} 0.6"))
-        assert text == f"gesture {name} 0.6 sent to: head"
-    await runner.run(parse_command("gesture nod"))
-    await until(lambda: fake_body.fake.gestures == ["nod"])
+        assert text.startswith(f"gesture {name} 0.6 sent to:") and "body" in text
+    await until(lambda: fake_body.fake.gestures == ["tilt", "recoil", "lean_in", "nod"])
 
 
 async def test_hold_still_reaches_the_head_and_the_body(server, fake, fake_body, tmp_path):

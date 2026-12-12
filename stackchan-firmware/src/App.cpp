@@ -59,7 +59,7 @@ static_assert(static_cast<int>(gestures::Gesture::Tantrum) == static_cast<int>(p
 static_assert(static_cast<int>(gestures::Gesture::LookAway) == static_cast<int>(proto::Gesture::LookAway), "gesture order");
 static_assert(static_cast<int>(FaceShape::Helmet) == static_cast<int>(proto::FaceShape::Helmet), "face shapes");
 static_assert(static_cast<int>(HairStyle::Spiky) == static_cast<int>(proto::HairStyle::Spiky), "hair styles");
-static_assert(static_cast<int>(NoseShape::Round) == static_cast<int>(proto::NoseShape::Round), "nose shapes");
+static_assert(static_cast<int>(NoseShape::Natural) == static_cast<int>(proto::NoseShape::Natural), "nose shapes");
 
 MotionConfig motionConfig()
 {

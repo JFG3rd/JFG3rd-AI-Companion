@@ -881,6 +881,14 @@ void test_body_state_worst_case_fits_one_frame()
     s.ip          = "255.255.255.255";
     s.touches     = UINT32_MAX;
     s.link        = {UINT32_MAX, INT32_MAX, UINT32_MAX, UINT32_MAX};
+    s.figure      = 4;
+    s.scale_pct   = 110;
+    s.volume      = 100;
+    s.volume_max  = 100;
+    s.status_bar  = 0;
+    s.shift_mm    = 40;
+    s.has_shape   = true;
+    s.reset_reason = "brownout";
     TEST_ASSERT_TRUE(encodeBodyState(buf, sizeof(buf), s, UINT32_MAX, UINT32_MAX) > 0);
 }
 
@@ -1006,6 +1014,31 @@ void test_parse_body_style_and_face_extras()
     TEST_ASSERT_EQUAL_UINT8(105, u.scale_pct);
     const char* huge = R"({"v":1,"type":"body_style","scale":150})";
     TEST_ASSERT_FALSE(parseBodyStyle(huge, std::strlen(huge), u));
+    // The proportions (2026-12-12): each in its own range, anything outside refuses the message.
+    BodyStyleUpdate sh;
+    const char* shaped = R"({"v":1,"type":"body_style","torso_length":110,"hip_width":125})";
+    TEST_ASSERT_TRUE(parseBodyStyle(shaped, std::strlen(shaped), sh));
+    TEST_ASSERT_TRUE(sh.has_shape[kTorsoLength] && sh.has_shape[kHipWidth]);
+    TEST_ASSERT_FALSE(sh.has_shape[kTorsoWidth] || sh.has_shape[kLegLength] || sh.has_shape[kLegWidth]);
+    TEST_ASSERT_EQUAL_UINT8(110, sh.shape[kTorsoLength]);
+    TEST_ASSERT_EQUAL_UINT8(125, sh.shape[kHipWidth]);
+    const char* legs = R"({"v":1,"type":"body_style","leg_width":131})";
+    TEST_ASSERT_FALSE(parseBodyStyle(legs, std::strlen(legs), u));
+    const char* stub = R"({"v":1,"type":"body_style","torso_width":79})";
+    TEST_ASSERT_FALSE(parseBodyStyle(stub, std::strlen(stub), u));
+    const char* text = R"({"v":1,"type":"body_style","leg_length":"long"})";
+    TEST_ASSERT_FALSE(parseBodyStyle(text, std::strlen(text), u));
+    // body_state reports them back (the panel's sliders), only when set.
+    char sbuf[kMaxMessage];
+    BodyStateReport r;
+    TEST_ASSERT_TRUE(encodeBodyState(sbuf, sizeof(sbuf), r, 1, 0) > 0);
+    TEST_ASSERT_TRUE(reparse(sbuf)["hip_width"].isNull());
+    r.has_shape            = true;
+    r.shape[kLegLength]    = 115;
+    TEST_ASSERT_TRUE(encodeBodyState(sbuf, sizeof(sbuf), r, 2, 0) > 0);
+    JsonDocument sd = reparse(sbuf);
+    TEST_ASSERT_EQUAL(115, sd["leg_length"].as<int>());
+    TEST_ASSERT_EQUAL(100, sd["torso_width"].as<int>());
     const char* nolash = R"({"v":1,"type":"face_style","lashes":"yes"})";
     TEST_ASSERT_FALSE(parseFaceStyle(nolash, std::strlen(nolash), fs));
 }

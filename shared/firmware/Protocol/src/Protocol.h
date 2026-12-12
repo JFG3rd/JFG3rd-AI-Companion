@@ -167,7 +167,7 @@ CardResult parseDisplayCard(const char* json, size_t len, DisplayCard& out);
 // are appended-only: their order is shared with FaceEngine.
 enum class FaceShape : uint8_t { Full, Oval, Round, Square, Helmet };
 enum class HairStyle : uint8_t { None, Short, Bangs, Long, Bun, Spiky };
-enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round };
+enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round, Natural };
 
 struct FaceStyleUpdate {
     bool has_face       = false;  uint32_t face       = 0;  // the face (skin); the whole screen with shape "full"
@@ -206,9 +206,21 @@ struct BodyStyleUpdate {
     // Landscape: how far left of the arm-fit place the body sits, 0..40 mm (under the real head; the
     // body's own setting, not part of a look: a reset leaves it).
     bool has_shift  = false;  uint8_t shift_mm = 26;
+    // The figure's proportions in % of the standard shape (2026-12-12): also the body's own
+    // settings (the panel's sliders), kept through look resets. Order as kBodyShapeFields.
+    bool has_shape[5] = {};   uint8_t shape[5] = {100, 100, 100, 100, 100};
     bool reset      = false;
 };
 constexpr int kBodyShiftMaxMm = 40;
+// body_style's proportion fields: their names, ranges (%) and index in BodyStyleUpdate::shape.
+struct BodyShapeField {
+    const char* name;
+    uint8_t min_pct, max_pct;
+};
+enum BodyShapeIndex : uint8_t { kTorsoLength, kTorsoWidth, kLegLength, kLegWidth, kHipWidth, kBodyShapeCount };
+constexpr BodyShapeField kBodyShapeFields[kBodyShapeCount] = {
+    {"torso_length", 80, 120}, {"torso_width", 80, 120}, {"leg_length", 80, 120},
+    {"leg_width", 70, 130},    {"hip_width", 80, 130}};
 bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out);
 
 // radar_cal: where the radar sits relative to the head, so targets can be
@@ -521,6 +533,8 @@ struct BodyStateReport {
     bool muted             = false;    // the body's speaker mute
     int8_t status_bar      = -1;       // StatusLayout of the status bar, -1 leaves it out
     int8_t shift_mm        = -1;       // the body's landscape position (body_style shift), -1 leaves it out
+    bool has_shape         = false;    // the figure's proportions (body_style torso_length ...), in %
+    uint8_t shape[5]       = {100, 100, 100, 100, 100};
     LinkDiagReport link;
 };
 

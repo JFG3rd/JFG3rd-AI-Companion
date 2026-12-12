@@ -25,7 +25,7 @@ float distSq(Point p, Point a, Point b)
 
 }  // namespace
 
-BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale, int32_t shift_px)
+BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale, int32_t shift_px, const BodyShape& shape)
 {
     figure_scale = figure_scale < 0.5f ? 0.5f : (figure_scale > 1.2f ? 1.2f : figure_scale);
     BodyLayout l;
@@ -58,11 +58,27 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale, int32_t
     const int32_t neck_cx = l.portrait ? width / 2 : std::max(neck_min, arm_fit - std::max<int32_t>(0, shift_px));
     // Taller than 100 % would push the shoes under the status bar: above 100 % only the width grows.
     const int32_t fig_h  = scale(area_h, figure_scale < 1.0f ? figure_scale : 1.0f);
-    const int32_t tw     = scale(tw1, figure_scale);
+    const int32_t tw0    = scale(tw1, figure_scale);  // the arms and the neck keep this width
+    // The torso a little thinner than the arms and the neck are sized for (user, 2026-12-12).
+    auto clampf = [](float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); };
+    const int32_t tw     = scale(tw0, kTorsoSlim * clampf(shape.torso_width, 0.8f, 1.2f));
     const int32_t neck_h = std::max<int32_t>(16, scale(fig_h, 0.06f));
-    const int32_t th     = scale(fig_h, 0.58f);  // shirt + hips; the legs go below
-    l.arm_width          = std::max<int32_t>(14, scale(tw, 0.16f));
-    const int32_t out    = l.arm_width / 2 - 2;  // shoulder centre outside the torso edge
+    const int32_t shoe_h = std::max<int32_t>(14, scale(fig_h, 0.035f));
+    // The torso (shirt + hips) and the legs below it: their lengths add (user, 2026-12-12), the feet
+    // may go down behind a caption (it is drawn over them); only the status bar stops them: there
+    // the legs give way, the torso keeps its length.
+    const float th0  = static_cast<float>(fig_h) * 0.58f;
+    const float leg0 = static_cast<float>(fig_h) * 0.92f - static_cast<float>(shoe_h) - th0 + 8.0f;  // 8: under the hips
+    const float th_f = th0 * clampf(shape.torso_length, 0.8f, 1.2f);
+    float leg_f      = leg0 * clampf(shape.leg_length, 0.8f, 1.2f);
+    const float floor_y = static_cast<float>(area_h - 2);  // the feet's lowest bottom edge
+    const float feet    = static_cast<float>(neck_h) + th_f - 8.0f + leg_f + static_cast<float>(shoe_h);
+    if (feet > floor_y) leg_f = std::max(leg0 * 0.5f, leg_f - (feet - floor_y));
+    const int32_t th = static_cast<int32_t>(th_f + 0.5f);
+    l.arm_width          = std::max<int32_t>(14, scale(tw0, 0.16f));
+    // The shoulder joint sits just inside the torso's edge (2026-12-12: outside it the
+    // arms looked cut off and pinned back on); a hanging arm still shows beside the body.
+    const int32_t out    = -(l.arm_width / 8);
     l.arm_length         = scale(fig_h, 0.36f);
 
     const int32_t torso_x = neck_cx - tw / 2;
@@ -71,7 +87,7 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale, int32_t
         l.arm_length = std::min(l.arm_length, torso_x - out - l.arm_width / 2 - margin);
     }
     l.torso = {torso_x, neck_h, tw, th};
-    l.neck  = {torso_x + tw / 3, 0, tw / 3, neck_h + 4};  // overlaps the torso's rounded top
+    l.neck  = {neck_cx - tw0 / 6, 0, tw0 / 3, neck_h + 4};  // overlaps the torso's rounded top
 
     // Shirt on top, pants from the hips down: two legs and sneakers below.
     const int32_t shirt_h = scale(th, 0.62f);
@@ -79,18 +95,18 @@ BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale, int32_t
     l.hips                = {torso_x, neck_h + shirt_h, tw, th - shirt_h};
     const int32_t belt_h  = std::max<int32_t>(8, scale(th, 0.04f));
     l.belt                = {torso_x, l.hips.y - belt_h / 2, tw, belt_h};
-    const int32_t shoe_h  = std::max<int32_t>(14, scale(fig_h, 0.035f));
-    const int32_t leg_w   = scale(tw, 0.36f);
     const int32_t leg_in  = scale(tw, 0.08f);
+    // 0.32 of the torso (0.36 until 2026-12-12, user: thinner legs), never so wide that the legs touch.
+    const int32_t leg_w   = std::min(scale(tw, 0.32f * clampf(shape.leg_width, 0.7f, 1.3f)), tw / 2 - leg_in - 2);
     const int32_t leg_top = l.torso.bottom() - 8;  // tucked under the hips
-    const int32_t leg_bot = neck_h + scale(fig_h, 0.92f) - shoe_h;
+    const int32_t leg_bot = leg_top + static_cast<int32_t>(leg_f + 0.5f);
     l.leg_left            = {torso_x + leg_in, leg_top, leg_w, leg_bot - leg_top};
     l.leg_right           = {l.torso.right() - leg_in - leg_w, leg_top, leg_w, leg_bot - leg_top};
     const int32_t shoe_w  = scale(leg_w, 1.4f);
     l.shoe_left           = {l.leg_left.right() - shoe_w, leg_bot, shoe_w, shoe_h};   // toes point outward
     l.shoe_right          = {l.leg_right.x, leg_bot, shoe_w, shoe_h};
 
-    // Shoulders sit on the torso's outer edge, so a hanging arm shows beside
+    // Shoulders sit at the torso's outer edge, so a hanging arm shows beside
     // the body instead of disappearing behind it.
     const int32_t sy = l.torso.y + scale(shirt_h, 0.17f);
     l.shoulder_left  = {l.torso.x - out, sy};
@@ -178,8 +194,19 @@ Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left)
     return {left ? shoulder.x - ix : shoulder.x + ix, shoulder.y + iy};
 }
 
+ArmJoints armJoints(Point shoulder, float shoulder_deg, float elbow_deg, int32_t length, bool left)
+{
+    const float up = static_cast<float>(length) * kUpperArmShare, fore = static_cast<float>(length) - up;
+    const float a1 = shoulder_deg * kPi / 180.0f, a2 = (shoulder_deg + elbow_deg) * kPi / 180.0f;
+    const float sx = left ? -1.0f : 1.0f;
+    const float ex = up * std::sin(a1), ey = up * std::cos(a1);
+    const float hx = ex + fore * std::sin(a2), hy = ey + fore * std::cos(a2);
+    return {{shoulder.x + static_cast<int32_t>(std::lround(sx * ex)), shoulder.y + static_cast<int32_t>(std::lround(ey))},
+            {shoulder.x + static_cast<int32_t>(std::lround(sx * hx)), shoulder.y + static_cast<int32_t>(std::lround(hy))}};
+}
+
 Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, float arm_left_deg,
-               float arm_right_deg)
+               float arm_right_deg, float elbow_left_deg, float elbow_right_deg)
 {
     if (card && card->contains(x, y)) {
         return Region::Card;
@@ -198,10 +225,12 @@ Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, floa
     // Fingers are wide and arms move: accept one arm width around the drawn line.
     const float r2 = static_cast<float>(l.arm_width) * static_cast<float>(l.arm_width);
     const Point p{x, y};
-    if (distSq(p, l.shoulder_left, armEnd(l.shoulder_left, arm_left_deg, l.arm_length, true)) <= r2) {
+    const ArmJoints jl = armJoints(l.shoulder_left, arm_left_deg, elbow_left_deg, l.arm_length, true);
+    if (distSq(p, l.shoulder_left, jl.elbow) <= r2 || distSq(p, jl.elbow, jl.hand) <= r2) {
         return Region::ArmLeft;
     }
-    if (distSq(p, l.shoulder_right, armEnd(l.shoulder_right, arm_right_deg, l.arm_length, false)) <= r2) {
+    const ArmJoints jr = armJoints(l.shoulder_right, arm_right_deg, elbow_right_deg, l.arm_length, false);
+    if (distSq(p, l.shoulder_right, jr.elbow) <= r2 || distSq(p, jr.elbow, jr.hand) <= r2) {
         return Region::ArmRight;
     }
     return Region::None;

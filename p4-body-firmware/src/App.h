@@ -180,6 +180,8 @@ private:
     int8_t _still      = -1;           // the head holds still, as the Pi said (listen_state), -1 unknown
     uint32_t _still_set_at = 0;        // the same for the menu's Head still button
     uint8_t _shift_mm = body::kDefaultShiftMm;  // landscape: the body this far left (NVS "shift"; the panel)
+    // The figure's proportions in % (proto::kBodyShapeFields order; NVS "shape"; the panel's sliders).
+    uint8_t _shape[proto::kBodyShapeCount] = {100, 100, 100, 100, 100};
     uint8_t _status_layout = 0;        // proto::StatusLayout (NVS "status_view"; the menu or the Pi)
     char _tz[proto::kTzLen] = "";      // the local time zone from the Pi (NVS "tz"), for the clock
     lv_display_t* _disp = nullptr;

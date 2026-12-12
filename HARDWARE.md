@@ -436,6 +436,31 @@ SIG1 straight to VCC and P4 GPIOs are not 5 V tolerant. Each key needs its own p
 | Key 1 "Talk" | GPIO22 | GPIO21 | click = talk / pay attention (`button talk click`); **hold 2 s = restart** (works even if the UI hangs) |
 | Key 2 "Privacy" | GPIO20 | GPIO6 | click toggles privacy (`button` + `privacy` to the Pi); long press is reported as `button privacy long_press` |
 
+**Wiring, wire by wire.** Each keycap comes with a Grove cable (red, black, yellow, white). On our unit the
+two Grove cables go to a small stripboard, and a 6-wire jumper cable runs from there to J1. The colours in
+brackets are that jumper cable's wires.
+
+```text
+Both keycaps:
+  VCC  (Grove cable: RED)    -> (purple) J1 3V3   (pin 1 or 17)
+  GND  (Grove cable: BLACK)  -> (blue)   J1 GND   (any)
+
+Key 1 "Talk" (click = talk / pay attention, hold 2 s = restart the body):
+  SIG1 (Grove cable: YELLOW) -> (yellow) J1 GPIO22   (switch,       J1 pin 12)
+  SIG2 (Grove cable: WHITE)  -> (green)  J1 GPIO21   (RGB LED data, J1 pin 11)
+
+Key 2 "Privacy" (click = privacy on/off, long press reported to the Pi):
+  SIG1 (Grove cable: YELLOW) -> (orange) J1 GPIO20   (switch,       J1 pin 13)
+  SIG2 (Grove cable: WHITE)  -> (white)  J1 GPIO6    (RGB LED data, J1 pin 15)
+```
+
+The red and black wires of both keys share the stripboard's 3V3 and GND strips. The numbers on the
+connector label in the first photo are the 6-pin jumper's positions and the GPIO (or 3.3V/GND) each one goes to.
+
+![Keycap stripboard, front: the two Grove sockets and the 6-pin jumper to J1](docs/wiring/keycaps-p4-connector-front.jpg)
+
+![Keycap stripboard, back: the soldered strips](docs/wiring/keycaps-p4-stripboard-back.jpg)
+
 LED colours are a local reflex, never waiting on the Pi: Pi connected = the Talk key **blue** and the
 Privacy key **green**, **amber** = joining Wi-Fi or connecting to the Pi, **purple** = setup access point, **dim white** = no network at all. Key 2 is
 **red** while privacy is on, whatever the link does. Brightness is capped at 64/255.

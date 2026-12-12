@@ -41,6 +41,9 @@ core 0's load is cut (the network task from 34 % to ≤ 7 %; the screen task fro
 5. **M11 slices 3–5:** the morning briefing and shopping/to-do lists; news headlines and public-transport
    departures; internet radio.
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
+7. **A combined screenshot (user, 2026-12-12):** the head's and the body's screens captured at the same moment
+   and put side by side in one picture, downloadable from the Companion Control panel. Needed to judge looks
+   remotely (the body has no screenshot route since the SpectraLab one was removed).
 
 Daily-use watch items: head taps nobody made (none since all three zones are needed); the body's keycap
 flicker (try a 5 V ≥ 3 A supply, then the keycaps' 3V3); caption size and the bubble's tail.
@@ -146,7 +149,8 @@ parallel with the Milestone 1 hardware bring-up. The P4 firmware is seeded from 
   `body_style` with figure (neutral, masculine, feminine), outfit (pants, skirt, dress) and colours, plus
   eyelashes and lips on the face and combined looks in the control panel; a robot figure (2026-10-03). Still open: more outfits
   (sleeves, collars, accessories) and choosing the look in the device console and by voice. The body is already drawn from a colour set and a few proportions (waist, hips as shares of the chest), so this becomes an "outfit + body type" setting: outfits (pants, skirt/dress, colours) and silhouettes (feminine, masculine, neutral via shoulder/waist/hip ratios), chosen in the device console, the control panel, or later by voice
-- Later: weather/image/diagram cards, body gestures, P4 camera (shares I2C pads with touch), P4 mic as an audio route. The P4 speaker as the voice output is planned in Milestone 4
+- [x] **Natural body movement (2026-12-11, user):** elbows, springs, idle drift, a rhythm and accents per mood, the head's gestures, talking hands, a wake-up stretch, the upper body's dip; tuning on the unit open
+- Later: weather/image/diagram cards, P4 camera (shares I2C pads with touch), P4 mic as an audio route. The P4 speaker as the voice output is planned in Milestone 4
 
 ## Milestone 2: Spatial attention and radar tracking
 

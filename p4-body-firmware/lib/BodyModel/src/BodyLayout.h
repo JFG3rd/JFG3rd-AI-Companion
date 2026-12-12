@@ -72,8 +72,16 @@ inline int32_t shiftPx(int32_t mm) { return static_cast<int32_t>(static_cast<flo
 // figure_scale (0.5..1.2) sizes the figure around its neck, which stays put
 // under the real head; the card and the status bar don't change. shift_px moves the body left in
 // landscape from where a horizontal left arm just fits (never so far that the torso leaves the screen).
+// shape: the figure's proportions (the panel's sliders, 1.0 = the standard shape). The torso's and
+// the legs' lengths add; only at the status bar (portrait: the card below) the legs give way.
+struct BodyShape {
+    float torso_length = 1.0f;  // 0.8..1.2
+    float torso_width  = 1.0f;  // 0.8..1.2
+    float leg_length   = 1.0f;  // 0.8..1.2
+    float leg_width    = 1.0f;  // 0.7..1.3
+};
 BodyLayout makeLayout(int32_t width, int32_t height, float figure_scale = 1.0f,
-                      int32_t shift_px = kLandscapeShiftLeft);
+                      int32_t shift_px = kLandscapeShiftLeft, const BodyShape& shape = {});
 
 // Whether a card with this much text fits `card` (in the 24 px card font), or
 // needs card_full. An estimate from average glyph size, deliberately
@@ -107,10 +115,22 @@ bool talkHit(const BodyLayout& l, int32_t x, int32_t y);  // the same slack
 // left = the screen-left arm, which swings toward smaller x.
 Point armEnd(Point shoulder, float angle_deg, int32_t length, bool left);
 
+// An arm with an elbow (2026-12-11): the upper arm is kUpperArmShare of
+// `length`, the forearm the rest; the elbow angle turns the forearm on from the
+// upper arm's direction (see BodyModel.h). A straight arm ends where armEnd() says.
+constexpr float kUpperArmShare = 0.52f;
+// The torso's width as a share of the width the arms and the neck are sized for.
+constexpr float kTorsoSlim = 0.90f;
+struct ArmJoints {
+    Point elbow;
+    Point hand;
+};
+ArmJoints armJoints(Point shoulder, float shoulder_deg, float elbow_deg, int32_t length, bool left);
+
 // Priority: card (the rect on screen, or nullptr) > heart > torso (shirt,
-// pants, legs, shoes) > arms > none. An arm is hit within one arm width of
-// where it is drawn right now.
+// pants, legs, shoes) > arms > none. An arm (both segments) is hit within one
+// arm width of where it is drawn right now.
 Region hitTest(const BodyLayout& l, int32_t x, int32_t y, const Rect* card, float arm_left_deg,
-               float arm_right_deg);
+               float arm_right_deg, float elbow_left_deg = 0.0f, float elbow_right_deg = 0.0f);
 
 }  // namespace body

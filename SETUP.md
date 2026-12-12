@@ -376,7 +376,8 @@ emotion happy 0.8      emotion on every device; angry >= 0.85 adds a tantrum
 gesture NAME [I]       tantrum, thinking, nod, shake, tilt, recoil, lean_in, look_away
 body show Hello!       text card on the body; body clear | status | rotate 0|90|180|270
 face …                 face shape|hair|nose|color|hair-color|lashes|lips|width|height|size|shell|accent|reset
-body …                 body figure|outfit|top|bottom|scale|shift|look reset
+body …                 body figure|outfit|top|bottom|scale|shift|look reset;
+                       body torso_length|torso_width|leg_length|leg_width|hip_width PCT (the proportions)
 body captions on|off   captions; body captions style plain|comic; body statusbar LAYOUT
 radar cal start 100    radar calibration (then radar cal go|retry|save|cancel); radar cal set x|y|height|sign|aim;
                        radar cal reset; radar where [en|de]

@@ -21,6 +21,7 @@ from typing import Any
 
 from companion.sim.fake_device import FakeDevice
 from companion.stackchan.protocol import (
+    BODY_SHAPE,
     CARD_KINDS,
     EMOTIONS,
     GESTURES,
@@ -56,6 +57,7 @@ class FakeBody(FakeDevice):
         self.gestures: list[str] = []  # gestures played, oldest first
         self.skin: str | None = None  # face_style "face": hands and neck
         self.look: dict[str, str] = {}  # body_style fields received
+        self.shape: dict[str, int] = dict.fromkeys(BODY_SHAPE, 100)  # the proportions, in %
         self.intensity = 0.5
         self.card: dict[str, Any] | None = None
         self._card_until: float | None = None
@@ -142,6 +144,7 @@ class FakeBody(FakeDevice):
                 self.look.update(
                     {k: msg[k] for k in ("figure", "outfit", "top", "bottom", "scale") if k in msg}
                 )
+                self.shape.update({k: int(msg[k]) for k in BODY_SHAPE if k in msg})  # kept through reset
                 await self._ack(msg, True)
             case MsgType.GESTURE:
                 if msg.get("name") not in GESTURES:
@@ -195,6 +198,7 @@ class FakeBody(FakeDevice):
             touches=self.touches,
             figure=self.look.get("figure", "neutral"),
             scale=self.look.get("scale", 95),
+            **self.shape,
             link={"ws_connects": 1, "rtt_ms": self.rtt_ms, "tx_dropped": 0, "rx_dropped": 0},
         )
 

@@ -97,7 +97,9 @@ GESTURES = (
     "lean_in",  # head: a slow dip toward the person, held (interest, sympathy)
     "look_away",  # head: looks aside a moment, then back (a thought forming; at the start of speech)
 )
-BODY_GESTURES = ("tantrum", "thinking", "nod", "shake")  # the names the body knows (it plays the tantrum)
+# The names the body knows: it plays the tantrum, and since 2026-12-11 its part of nod, shake, tilt,
+# recoil and lean_in (look_away is the head's alone).
+BODY_GESTURES = ("tantrum", "thinking", "nod", "shake", "tilt", "recoil", "lean_in")
 
 
 def gesture_roles(name: str) -> tuple[Role, ...] | None:
@@ -214,7 +216,7 @@ FACE_COLORS = ("face", "background", "eyes", "pupils", "features", "hair_color",
 FACE_CHOICES = {
     "shape": ("full", "oval", "round", "square", "helmet"),
     "hair": ("none", "short", "bangs", "long", "bun", "spiky"),
-    "nose": ("none", "button", "dot", "triangle", "round"),
+    "nose": ("none", "button", "dot", "triangle", "round", "natural"),
 }
 FACE_SWITCHES = ("brows", "lashes")
 BODY_CHOICES = {
@@ -260,6 +262,15 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
 
 
 BODY_SHIFT_MAX_MM = 40  # landscape: the body this far left of where a horizontal arm just fits (default 26)
+# The figure's proportions in % of the standard shape (the panel's sliders, 2026-12-12): the body's own
+# settings like shift, kept through a look reset. Name: (minimum, maximum).
+BODY_SHAPE: dict[str, tuple[int, int]] = {
+    "torso_length": (80, 120),
+    "torso_width": (80, 120),
+    "leg_length": (80, 120),
+    "leg_width": (70, 130),
+    "hip_width": (80, 130),
+}
 
 
 def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
@@ -284,6 +295,12 @@ def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not 0 <= mm <= BODY_SHIFT_MAX_MM:
                 raise ValueError(f"shift must be 0..{BODY_SHIFT_MAX_MM} (mm)")
             fields[key] = mm
+        elif key in BODY_SHAPE:
+            lo, hi = BODY_SHAPE[key]
+            pct = round(float(value))
+            if not lo <= pct <= hi:
+                raise ValueError(f"{key} must be {lo}..{hi} (%)")
+            fields[key] = pct
         else:
             raise ValueError(f"unknown body style field {key!r}")
     if reset:

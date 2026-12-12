@@ -447,7 +447,7 @@ bool parseHexColor(const char* s, uint32_t& out)
 namespace {
 constexpr const char* kFaceShapeNames[] = {"full", "oval", "round", "square", "helmet"};
 constexpr const char* kHairNames[]      = {"none", "short", "bangs", "long", "bun", "spiky"};
-constexpr const char* kNoseNames[]      = {"none", "button", "dot", "triangle", "round"};
+constexpr const char* kNoseNames[]      = {"none", "button", "dot", "triangle", "round", "natural"};
 
 template <size_t N>
 bool nameIndex(JsonVariantConst v, const char* const (&names)[N], uint8_t& out)
@@ -619,6 +619,15 @@ bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
         out.has_shift = true;
         out.shift_mm  = static_cast<uint8_t>(sh.as<int32_t>());
         any           = true;
+    }
+    for (int i = 0; i < kBodyShapeCount; ++i) {
+        const BodyShapeField& f = kBodyShapeFields[i];
+        JsonVariantConst v      = obj[f.name];
+        if (v.isNull()) continue;
+        if (!v.is<int32_t>() || v.as<int32_t>() < f.min_pct || v.as<int32_t>() > f.max_pct) return false;
+        out.has_shape[i] = true;
+        out.shape[i]     = static_cast<uint8_t>(v.as<int32_t>());
+        any              = true;
     }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {
@@ -1372,6 +1381,9 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
     }
     if (s.shift_mm >= 0) {
         doc["shift"] = s.shift_mm;
+    }
+    if (s.has_shape) {
+        for (int i = 0; i < kBodyShapeCount; ++i) doc[kBodyShapeFields[i].name] = s.shape[i];
     }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];

@@ -337,6 +337,15 @@ function showState(s) {
     shift.dataset.saved = String(shownShift);
     $("bodyShiftOut").textContent = shownShift;
   }
+  document.querySelectorAll("input[data-body-shape]").forEach((el) => {  // the proportions (2026-12-12)
+    const shown = b.detail ? b.detail[el.dataset.bodyShape] : null;
+    el.disabled = !s.connected.body || shown == null;
+    if (shown != null && document.activeElement !== el && el.dataset.saved !== String(shown)) {
+      el.value = shown;
+      el.dataset.saved = String(shown);
+      $(`${el.id}Out`).textContent = shown;
+    }
+  });
 
   $("radarStatus").textContent = h.radar ? `${h.radar} ${fmt(h.radar_hz)} Hz · ${h.targets} target(s)` : "";
   if (currentPage === "radar") drawRadar(h, s.radar_cal);  // only while it is seen
@@ -1709,7 +1718,7 @@ function setupHead() {
 const FACE_PRESETS = {
   classic: { shape: "full", hair: "none", nose: "button", color: "#000000", eyes: "#FFFFFF",
              pupils: "#14204A", features: "#FFFFFF" },
-  peach:   { shape: "oval", hair: "long", nose: "button", color: "#F2C9A0", background: "#1B2433",
+  peach:   { shape: "oval", hair: "long", nose: "natural", color: "#F2C9A0", background: "#1B2433",
              "hair-color": "#5A3825", eyes: "#FFFFFF", pupils: "#2B1A10", features: "#5A3A28" },
   kid:     { shape: "round", hair: "short", nose: "dot", color: "#C68E6A", background: "#20304A",
              "hair-color": "#1E1410", eyes: "#FFFFFF", pupils: "#1E1410", features: "#3A2418" },
@@ -1736,7 +1745,7 @@ const LOOKS = [
             lashes: "on", lips: "#D0506A" },
     body: { figure: "feminine", outfit: "dress", top: "#E05A8A" } },
   { reset: true, label: "Medium skin, black hair, scrubs", voice: { en: ["lessac", 0, 0, 100], de: ["ramona", 0, 0, 100] },
-    face: { shape: "oval", hair: "bangs", nose: "button", color: "#D9A67A", background: "#16263A",
+    face: { shape: "oval", hair: "bangs", nose: "natural", color: "#D9A67A", background: "#16263A",
             "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#4A2E22",
             lashes: "on", lips: "#B8485A" },
     body: { figure: "feminine", outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
@@ -1746,7 +1755,7 @@ const LOOKS = [
             lashes: "on", lips: "#A83E50" },
     body: { figure: "feminine", outfit: "skirt", top: "#FFFFFF", bottom: "#2F6BD8" } },
   { reset: true, label: "Deep skin, long black hair, yellow dress", voice: { en: ["ljspeech", 0, -3, 100], de: ["ramona", 0, -3, 100] },
-    face: { shape: "oval", hair: "long", nose: "button", color: "#7A4A30", background: "#1E1A2E",
+    face: { shape: "oval", hair: "long", nose: "natural", color: "#7A4A30", background: "#1E1A2E",
             "hair-color": "#140E0C", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#2A1810",
             lashes: "on", lips: "#8E2E42" },
     body: { figure: "feminine", outfit: "dress", top: "#F2B632" } },
@@ -1762,7 +1771,7 @@ const LOOKS = [
     body: { figure: "feminine", outfit: "dress", top: "#2E9E5E" } },
   // Men: the masculine figure, no lashes or lips, men's voices.
   { reset: true, label: "Light skin, short brown hair, blue shirt", voice: { en: ["ryan", 0, 0, 100], de: ["thorsten", 0, 0, 100] },
-    face: { shape: "square", hair: "short", nose: "button", color: "#F0C8A8", background: "#1B2433",
+    face: { shape: "square", hair: "short", nose: "natural", color: "#F0C8A8", background: "#1B2433",
             "hair-color": "#5A3825", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#5A3A28" },
     body: { figure: "masculine", outfit: "pants", top: "#2F6BD8", bottom: "#2B2F3A" } },
   { reset: true, label: "Medium skin, black spiky hair, scrubs", voice: { en: ["joe", 0, 0, 100], de: ["karlsson", 0, 0, 100] },
@@ -1853,6 +1862,10 @@ function setupFace() {
   $("bodyScale").onchange = (e) => send(`body scale ${e.target.value}`);
   $("bodyShift").oninput = (e) => ($("bodyShiftOut").textContent = e.target.value);
   $("bodyShift").onchange = (e) => send(`body shift ${e.target.value}`);
+  document.querySelectorAll("input[data-body-shape]").forEach((el) => {
+    el.oninput = (e) => ($(`${el.id}Out`).textContent = e.target.value);
+    el.onchange = (e) => send(`body ${el.dataset.bodyShape} ${e.target.value}`);
+  });
   document.querySelectorAll("button[data-preset]").forEach((b) => {
     b.onclick = () => {
       const preset = FACE_PRESETS[b.dataset.preset];

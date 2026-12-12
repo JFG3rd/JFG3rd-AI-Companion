@@ -34,7 +34,9 @@ struct BodyLook {
 class BodyView {
 public:
     // (Re)builds the figure on `screen`; call again after a look change.
-    void create(lv_obj_t* screen, const body::BodyLayout& layout, const BodyLook& look, uint32_t skin);
+    // hip_width: the panel's hip slider (0.8..1.3 of the figure's own hips).
+    void create(lv_obj_t* screen, const body::BodyLayout& layout, const BodyLook& look, uint32_t skin,
+                float hip_width = 1.0f);
     // Hide the whole figure (a full-screen card is shown).
     void setHidden(bool hidden);
     // Hands and neck in the face's skin colour (0xRRGGBB). A very dark colour
@@ -47,16 +49,21 @@ public:
 private:
     // A filled polygon with a bold outline, drawn by LVGL (rectangles cannot
     // taper, and the torso has a waist). Points are relative to the object.
-    struct Poly {
-        static constexpr int kMax = 24;
+    template <int N>
+    struct PolyN {
+        static constexpr int kMax = N;
         lv_obj_t* obj = nullptr;
         lv_point_precise_t pts[kMax + 1];  // +1: the outline closes on the first point
         int n = 0;
         uint32_t fill = 0, edge = 0;
         int32_t edge_w = 0;
+        uint32_t open = 0;  // outline edges left out: bit i = pts[i] to pts[i+1]
     };
+    using Poly     = PolyN<24>;
+    template <class P>
     static void drawPoly(lv_event_t* e);
-    lv_obj_t* makePoly(lv_obj_t* screen, Poly& p, uint32_t fill, uint32_t edge, int32_t edge_w);
+    template <class P>
+    lv_obj_t* makePoly(lv_obj_t* screen, P& p, uint32_t fill, uint32_t edge, int32_t edge_w);
     void setShirt(int32_t chest_w);
     float eggWidth(int32_t chest_w) const;  // the modern robot's egg
     float eggHeight() const;
@@ -64,14 +71,42 @@ private:
     lv_obj_t* part(lv_obj_t* screen, const body::Rect& r, uint32_t color, int32_t radius, uint32_t edge,
                    int32_t edge_w);
 
+    // An arm: the upper arm behind the shirt (whose outline leaves the shoulders
+    // open, so the sleeve grows out of the shoulder; 2026-12-12), the forearm and
+    // the hand in front of the body (a hand on the
+    // chin, fists on the hips, a forearm across the belly show over the torso).
+    // The hand is shaped and turns with the forearm: a mitten with a thumb, a
+    // two-finger gripper on the robot, a paddle end on the modern robot (lines, cheap to redraw).
     struct Arm {
-        lv_obj_t* line = nullptr;
-        lv_obj_t* hand = nullptr;
+        lv_obj_t* line = nullptr;  // the upper arm
+        lv_obj_t* fore = nullptr;  // the forearm
+        lv_obj_t* hand[3] = {};    // lines, back to front: the palm last (on top)
+        lv_point_precise_t hpts[3][2];
+        int32_t hand_w[3] = {};
+        int hand_n = 0;
         lv_point_precise_t pts[2];
-        int32_t last_x = INT32_MIN;
-        int32_t last_y = INT32_MIN;
+        lv_point_precise_t fpts[2];
+        body::Point last_s{INT32_MIN, INT32_MIN};
+        body::Point last_e{INT32_MIN, INT32_MIN};
+        body::Point last_h{INT32_MIN, INT32_MIN};
+        body::Point drawn_h{INT32_MIN / 2, INT32_MIN / 2};  // where the hand was last drawn
+        int32_t last_a = INT32_MIN;  // the forearm's angle as drawn, in 4 degree steps
     };
-    void updateArm(Arm& arm, body::Point shoulder, float angle_deg, bool left);
+    lv_obj_t* makeArmLine(lv_obj_t* screen, uint32_t color);
+    void makeHand(lv_obj_t* screen, Arm& arm);
+    void placeHand(Arm& arm, body::Point at, float fore_deg, bool left);
+    float handScale() const;
+    void setSegment(lv_obj_t* line, lv_point_precise_t* pts, body::Point a, body::Point b, int32_t width = 0);
+    void updateArm(Arm& arm, body::Point shoulder, float shoulder_deg, float elbow_deg, bool left);
+    // The upper body's parts, moved together when it dips (body_dy_px).
+    void markUpper(lv_obj_t* o)
+    {
+        if (o && _upper_count < static_cast<int>(sizeof(_upper) / sizeof(_upper[0]))) _upper[_upper_count++] = o;
+    }
+    lv_obj_t* _upper[24] = {};
+    int _upper_count = 0;
+    int32_t _dy = 0;           // the dip as drawn
+    int32_t _arm_w = 0;        // the arm lines' width
 
     body::BodyLayout _l;
     BodyLook _look;

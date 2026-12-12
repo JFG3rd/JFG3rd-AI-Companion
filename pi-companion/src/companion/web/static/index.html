@@ -322,7 +322,7 @@
         <option value="none">None</option><option value="short">Short</option><option value="bangs">Bangs</option>
         <option value="long">Long</option><option value="bun">Buns</option><option value="spiky">Spiky</option></select></label>
       <label>Nose <select title="The nose" data-face-choice="nose">
-        <option value="button">Button</option><option value="dot">Dot</option><option value="triangle">Triangle</option>
+        <option value="natural">Natural</option><option value="button">Button</option><option value="dot">Dot</option><option value="triangle">Triangle</option>
         <option value="round">Round</option><option value="none">None</option></select></label>
     </div>
     <div class="swatches">
@@ -393,6 +393,28 @@
       <label for="bodyShift">Body position <output id="bodyShiftOut">26</output> mm left
         <small>(landscape: moves the body under the real head; 0 = where a raised arm just fits, default 26)</small></label>
       <input title="Landscape: how far left the body is drawn, under the real head, 0 to 40 mm" type="range" id="bodyShift" min="0" max="40" step="1" value="26">
+    </div>
+    <p class="hint">The figure's proportions, in % of the standard shape (100). Saved on the body, kept when you
+      choose another look. Torso and legs add up; a caption shows over the legs, the status bar stops them.</p>
+    <div class="row">
+      <label for="shape_torso_length">Torso length <output id="shape_torso_lengthOut">100</output> %</label>
+      <input title="How long the torso is, in % of the standard shape, 80 to 120 %" type="range" id="shape_torso_length" data-body-shape="torso_length" min="80" max="120" step="1" value="100">
+    </div>
+    <div class="row">
+      <label for="shape_torso_width">Torso width <output id="shape_torso_widthOut">100</output> %</label>
+      <input title="How wide the torso is, in % of the standard shape, 80 to 120 %" type="range" id="shape_torso_width" data-body-shape="torso_width" min="80" max="120" step="1" value="100">
+    </div>
+    <div class="row">
+      <label for="shape_leg_length">Leg length <output id="shape_leg_lengthOut">100</output> %</label>
+      <input title="How long the legs are, in % of the standard shape, 80 to 120 %" type="range" id="shape_leg_length" data-body-shape="leg_length" min="80" max="120" step="1" value="100">
+    </div>
+    <div class="row">
+      <label for="shape_leg_width">Leg width <output id="shape_leg_widthOut">100</output> %</label>
+      <input title="How wide the legs are, in % of the standard shape, 70 to 130 %" type="range" id="shape_leg_width" data-body-shape="leg_width" min="70" max="130" step="1" value="100">
+    </div>
+    <div class="row">
+      <label for="shape_hip_width">Hip width <output id="shape_hip_widthOut">100</output> %</label>
+      <input title="How wide the hips are, in % of the figure's own hips, 80 to 130 %" type="range" id="shape_hip_width" data-body-shape="hip_width" min="80" max="130" step="1" value="100">
     </div>
     <div class="row orient">
       <label for="rotation">Orientation <small>(saved on the body; it restarts to apply)</small></label>

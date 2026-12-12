@@ -2,10 +2,12 @@
 
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 
 #include "BodyFonts.h"
 #include "Config.h"
@@ -222,6 +224,13 @@ void App::initSettings()
     if (settings_mgr_load_blob("shift", &shift, sizeof(shift)) && shift <= proto::kBodyShiftMaxMm) {
         _shift_mm = shift;
     }
+    uint8_t shape[proto::kBodyShapeCount];
+    if (settings_mgr_load_blob("shape", shape, sizeof(shape))) {
+        for (int i = 0; i < proto::kBodyShapeCount; ++i) {  // each checked: a bad value keeps the standard 100 %
+            const proto::BodyShapeField& f = proto::kBodyShapeFields[i];
+            if (shape[i] >= f.min_pct && shape[i] <= f.max_pct) _shape[i] = shape[i];
+        }
+    }
     if (_privacy) {
         ESP_LOGI(TAG, "privacy is ON (restored)");
     }
@@ -268,7 +277,9 @@ void App::buildUi()
 {
     const int32_t w = lv_display_get_horizontal_resolution(_disp);
     const int32_t h = lv_display_get_vertical_resolution(_disp);
-    _layout = body::makeLayout(w, h, static_cast<float>(_look.scale_pct) / 100.0f, body::shiftPx(_shift_mm));
+    const body::BodyShape shape{_shape[proto::kTorsoLength] / 100.0f, _shape[proto::kTorsoWidth] / 100.0f,
+                                _shape[proto::kLegLength] / 100.0f, _shape[proto::kLegWidth] / 100.0f};
+    _layout = body::makeLayout(w, h, static_cast<float>(_look.scale_pct) / 100.0f, body::shiftPx(_shift_mm), shape);
     _camera.setPreviewSize(_layout.card.w, _layout.card.h);  // the photo goes in the card beside the body
     ESP_LOGI(TAG, "layout %ldx%ld (%s)", static_cast<long>(w), static_cast<long>(h),
              _layout.portrait ? "portrait" : "landscape");
@@ -280,7 +291,7 @@ void App::buildUi()
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);  // swipes are gestures, not scrolls
 
-    _body_view.create(screen, _layout, _look, _skin);
+    _body_view.create(screen, _layout, _look, _skin, _shape[proto::kHipWidth] / 100.0f);
     _card_view.create(screen);
     // A radar card: the live plot on the left (top in portrait), the card beside it.
     const body::Rect& full = _layout.card_full;
@@ -724,6 +735,14 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 settings_mgr_save_blob("shift", &_shift_mm, sizeof(_shift_mm));
                 ESP_LOGI(TAG, "body %u mm left of the arm-fit place", static_cast<unsigned>(_shift_mm));
             }
+            bool shaped = false;
+            for (int i = 0; i < proto::kBodyShapeCount; ++i) {
+                if (!u.has_shape[i] || u.shape[i] == _shape[i]) continue;
+                _shape[i] = u.shape[i];
+                shaped    = true;
+                ESP_LOGI(TAG, "body %s %u %%", proto::kBodyShapeFields[i].name, static_cast<unsigned>(_shape[i]));
+            }
+            if (shaped) settings_mgr_save_blob("shape", _shape, sizeof(_shape));  // the body's own, kept through resets
             _look       = look;
             _look_dirty = true;
             settings_mgr_save_blob("look", &_look, sizeof(_look));
@@ -739,10 +758,24 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
                 break;
             }
             ESP_LOGI(TAG, "gesture %s %.2f", proto::toString(in.gesture), static_cast<double>(in.intensity));
-            if (in.gesture == proto::Gesture::Tantrum) {
-                _model.huff(now, in.intensity);
-            }  // thinking is the head's gesture; the body keeps its thinking pose
+            switch (in.gesture) {  // the body's part of each (2026-12-11)
+                case proto::Gesture::Tantrum: _model.huff(now, in.intensity); break;
+                case proto::Gesture::Nod:     _model.gesture(body::Gesture::Nod, in.intensity); break;
+                case proto::Gesture::Shake:   _model.gesture(body::Gesture::Shake, in.intensity); break;
+                case proto::Gesture::Tilt:    _model.gesture(body::Gesture::Tilt, in.intensity); break;
+                case proto::Gesture::Recoil:  _model.gesture(body::Gesture::Recoil, in.intensity); break;
+                case proto::Gesture::LeanIn:  _model.gesture(body::Gesture::LeanIn, in.intensity); break;
+                case proto::Gesture::Thinking:   // the body keeps its thinking pose
+                case proto::Gesture::LookAway:   // the head's alone
+                    break;
+            }
             sendAck(in, true, nullptr, now);
+            break;
+
+        case InType::Speech:  // the robot speaks: talking hands at the start of a phrase; no ack (as the head)
+            if (in.valid && in.speech != proto::SpeechState::Stop) {
+                _model.speechPhrase();
+            }
             break;
 
         case InType::DisplayShow: {
@@ -1008,7 +1041,8 @@ void App::pollInput(uint32_t now)
             }
             const body::Rect* card = _card.visible() ? &cardRect() : nullptr;
             const auto region      = static_cast<proto::TouchRegion>(
-                body::hitTest(_layout, ev.x, ev.y, card, pose.arm_left_deg, pose.arm_right_deg));
+                body::hitTest(_layout, ev.x, ev.y, card, pose.arm_left_deg, pose.arm_right_deg,
+                              pose.elbow_left_deg, pose.elbow_right_deg));
             ESP_LOGI(TAG, "touch gesture=%u region=%u at %d,%d", ev.a, static_cast<unsigned>(region), ev.x, ev.y);
             // The protocol allows at most 5 touch events per second.
             if (_session && _touch_rate.due(now)) {
@@ -1660,6 +1694,8 @@ void App::sendBodyState(uint32_t now)
     }
     r.status_bar = static_cast<int8_t>(_status_layout);
     r.shift_mm   = static_cast<int8_t>(_shift_mm);
+    r.has_shape  = true;
+    std::copy(std::begin(_shape), std::end(_shape), r.shape);
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 

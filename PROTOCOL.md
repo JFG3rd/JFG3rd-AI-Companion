@@ -285,15 +285,18 @@ is present: `ok:false, error:"busy"` when the head cannot play it now (self-test
   left), lingers ~4 s, then comes back; within the everyday limits. The body keeps its thinking pose.
   `emotion thinking` plays it too.
 - `name`: `nod`: three calm dips of the head ("yes", ~2 s; 12° at full intensity). `shake`: a calm turn
-  to each side, twice, fading ("no", ~2 s; 14°). Within the everyday limits; the body accepts both and plays
-  nothing (2026-12-04, for the emotion tags in Claude's answers).
-- `name` (2026-12-07, M7; the head only: the Pi sends these to the head alone, as a body built before them
-  acks them `invalid_fields`): `tilt`: a slow small turn to one side and up, held ("hm?"; the head has no roll
+  to each side, twice, fading ("no", ~2 s; 14°). Within the everyday limits. The body (since 2026-12-11) dips
+  both forearms twice with a `nod`, and turns its palms out and swings its forearms side to side with a `shake`.
+- `name` (2026-12-07, M7): `tilt`: a slow small turn to one side and up, held ("hm?"; the head has no roll
   axis; 12° / 7° at full intensity; sides alternate); `emotion curious` from 0.4 plays it too. `recoil`: a quick
   pull back and up (14°), held a moment, a calm return; `emotion surprised` from 0.4 plays it too (also a
   poke that wakes it). `lean_in`: a slow dip toward the person (10°), held ~2.4 s, slowly back. `look_away`:
   the eyes, then the head look aside and a little up (16°), then back to the person; the head also plays it
   (at 0.5) at the first phrase of about every second answer (`speech`). All within the everyday limits.
+  The body plays its part of `tilt` (a hand raised, "hm?"), `recoil` (the arms jerk up toward the chest, a
+  small dip) and `lean_in` (the forearms together in front, held); since 2026-12-11 the Pi sends these three
+  to the body too. `look_away` goes to the head alone (a body built before 2026-12-07 acks the newer names
+  `invalid_fields`).
 - A gesture that only fills time (the thinking turn, a speech beat, the look aside at the start of speech)
   gives way to any other gesture; otherwise a gesture arriving mid-gesture is refused (`busy`).
 - `intensity`: 0…1 (default 1.0 from the Pi): the size of the movements.
@@ -317,7 +320,9 @@ returns to the default look first. Anything malformed gets `invalid_fields` and 
 - `shape`: `full`, `oval`, `round`, `square`, `helmet` (a robot head between Eilik and the movie *Robots*:
   a rounded shell in `shell`, a stripe on top and ear bolts in `accent`, a visor in `face` in which the eyes
   and the mouth glow, kept inside it for every emotion; brows sit on the shell). `hair`: `none`, `short`, `bangs`, `long`, `bun` (two buns),
-  `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round` (`true`/`false` = button/none).
+  `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round`, `natural` (shaded in the face's own skin tones: a darker
+  underside and nostrils, a highlight on the tip, a soft shadow down the bridge; on a very dark face a crescent in
+  the features colour; 2026-12-12) (`true`/`false` = button/none).
 - `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
 - `width`, `height`: 60…100 each, the face's width and height in % (a robot's wide, flat face, a person's
   taller one); `size` sets both at once.
@@ -405,11 +410,14 @@ typed values (`radar cal set …`).
 ```
 
 ### `speech`
-Pi → head (since 2026-12-04, M5 slice E): the robot speaks. `state`: `start` (the first sentence starts playing),
+Pi → head and body (the head since 2026-12-04, M5 slice E; the body since 2026-12-11): the robot speaks. `state`: `start` (the first sentence starts playing),
 `phrase` (the next sentence starts), `stop` (the speech ended or was stopped). Timed by the Pi to the body's
 playback, like `mouth`; not acked. At a new phrase the head now and then makes a small beat (a slight dip or turn of
 a few degrees, at most every 2.5 s, back to where it was) and blinks; between them it blinks less; while it speaks
 its eyes look at the person the radar sees, also with following off. With no `stop` for 20 s it counts as quiet.
+On the body, `start` and `phrase` make a small hand gesture now and then (talking hands: about 60 % of phrases,
+one forearm or both lifting and back in ~0.6 s, scaled by the mood, none while sleepy); a body built before
+2026-12-11 ignores the message.
 
 ```json
 {"v":1,"type":"speech","seq":82,"t_ms":120100,"state":"phrase"}
@@ -443,6 +451,12 @@ body's NVS. `reset: true` returns to the default look first. Anything malformed 
 - `shift`: 0…40, landscape only: how many mm left of the place where a horizontal left arm just fits the body
   sits, so its neck is under the real head (default 26). The body's own setting, saved apart from the look
   (a `reset` keeps it) and reported as `body_state.shift`; the torso never leaves the screen.
+- `torso_length`, `torso_width`, `leg_length` (80…120), `leg_width` (70…130), `hip_width` (80…130): the figure's
+  proportions in % of the standard shape (default 100; 2026-12-12, the panel's sliders). The torso's and the legs'
+  lengths add (the feet may reach down behind a caption, which is drawn over them); only the status bar (portrait:
+  the card) stops them, where the legs give way and the torso keeps its length. The neck stays put; the arms
+  keep their width; `hip_width` multiplies the figure's own hips, never narrower than its waist. The body's own
+  settings like `shift` (a `reset` keeps them), saved on the body and reported in `body_state` under the same names.
 
 Console: `body figure|outfit NAME`, `body top|bottom #RRGGBB`, `body look reset`. The control panel has
 selectors and combined face + body looks.

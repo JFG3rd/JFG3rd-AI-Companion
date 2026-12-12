@@ -20,7 +20,7 @@ face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
                     (also: face background|eyes|pupils|features|hair-color|shell|accent #RRGGBB;
                     shell and accent: the robot helmet)
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
-face nose NAME      none button dot triangle round (on/off too)
+face nose NAME      natural none button dot triangle round (on/off too)
 face brows on|off   eyebrows (also: face lashes on|off, face lips #RRGGBB)
 face size PCT       the face's size on the head's screen, 60..100 % (default 95);
                     face width PCT / face height PCT set one direction
@@ -34,6 +34,8 @@ body figure NAME    neutral masculine feminine robot modern   body outfit NAME  
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
 body shift MM       landscape: the body this far left, under the real head, 0..40 mm (default 26)
+body torso_length|torso_width|leg_length|leg_width|hip_width PCT  the figure's proportions in % of the
+                    standard shape (default 100; torso and legs 80..120, leg_width 70..130, hip_width 80..130)
 body statusbar LAYOUT  what the body's status bar shows: full standard simple clock network minimal
                     (the voice mode beside Talk always; saved on the body, also in its menu)
 body rotate DEG     body orientation: 0 or 180 = landscape, 90 or 270 = portrait
@@ -165,6 +167,7 @@ from companion.stackchan import device_web, head_wifi
 from companion.stackchan.protocol import (
     BODY_CHOICES,
     BODY_GESTURES,
+    BODY_SHAPE,
     BODY_SHIFT_MAX_MM,
     EMOTIONS,
     FACE_CHOICES,
@@ -237,6 +240,7 @@ _BODY_SUBCOMMANDS = (
     "captions",
     "statusbar",
     "shift",
+    *BODY_SHAPE,
 )
 _ROTATIONS = (0, 90, 180, 270)
 # The echo test's sentence: long enough (~6 s) for the delay and the filter estimate, with lows and highs.
@@ -845,6 +849,12 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if not 0 <= mm <= BODY_SHIFT_MAX_MM:
             raise CommandError(f"body shift: 0..{BODY_SHIFT_MAX_MM} (mm left, landscape; default 26)")
         return Command("body", ("shift", mm))
+    if sub in BODY_SHAPE:
+        lo, hi = BODY_SHAPE[sub]
+        (pct,) = _numbers(f"body {sub}", raw_args[1:2]) if len(raw_args) == 2 else (-1.0,)
+        if not lo <= pct <= hi:
+            raise CommandError(f"body {sub}: {lo}..{hi} (% of the standard shape; default 100)")
+        return Command("body", (sub, pct))
     if sub == "look":
         if raw_args[1:] != ["reset"]:
             raise CommandError("body look: expected 'reset'")
@@ -1878,7 +1888,8 @@ class CommandRunner:
         return MouthTrack(self._send_mouth, self._send_speech) if self._server.session(Role.HEAD) else None
 
     async def _send_speech(self, state: str) -> None:
-        await self._server.send(MsgType.SPEECH, to=Role.HEAD, state=state)
+        # The head nods and blinks with the phrases; the body moves its hands (talking hands, 2026-12-11).
+        await self._server.broadcast(MsgType.SPEECH, roles=(Role.HEAD, Role.BODY), state=state)
 
     async def _send_mouth(self, level: float) -> None:
         await self._server.send(MsgType.MOUTH, to=Role.HEAD, open=level)
@@ -1946,6 +1957,10 @@ class CommandRunner:
                 fields = body_style_fields(shift=args[1])
                 reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
                 return _ack_text(reply, f"body {fields['shift']} mm left (landscape)")
+            case name if name in BODY_SHAPE:
+                fields = body_style_fields(**{str(name): args[1]})
+                reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
+                return _ack_text(reply, f"body {str(name).replace('_', ' ')} {fields[str(name)]} %")
             case "figure" | "outfit" | "top" | "bottom" | "scale":
                 fields = body_style_fields(**{str(args[0]): args[1]})
                 reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)

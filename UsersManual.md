@@ -249,16 +249,25 @@ stops moving altogether; only the eyes move. *"You can move again"* releases it.
 **Gestures.** It nods, shakes its head, tilts it ("hm?"), pulls back when startled, leans in, and glances away
 for a moment when it starts to speak, as people do. If you are angry enough with it, it throws a small tantrum.
 
+**The body moves with its feelings too.** Its arms sway gently and lift with each breath. Happy, it opens its
+arms, bounces a little and sometimes waves. Sad, its arms hang and it sighs. Surprised, its hands fly up by its
+face. Curious, it raises a hand. Thinking, it rests a hand on its chin. Excited, it pumps its arms and cheers.
+Angry, it puts its fists on its hips. When the head nods, shakes or leans in, the body joins in, and while the
+robot talks its hands move along now and then. Waking up, it stretches.
+
 **When it starts up,** the head gently moves to the centre and looks left, right and up to check its motors. That
 is normal.
 
 **Change its looks.** On the control page (*Robot*):
 - **Looks:** ready-made styles in one click, with different skin tones, hair and outfits, a classic metal robot,
   and a white modern robot.
-- **Face:** face shape, hairstyle, nose, colours, eyelashes and lips, plus the face's width and height so it fits
-  the body.
+- **Face:** face shape, hairstyle, nose (*Natural* is shaded in the face's own skin tones), colours, eyelashes and
+  lips, plus the face's width and height so it fits the body.
 - **Body display:** the figure (feminine, masculine, neutral, metal robot or white modern robot), outfit (pants,
   skirt, dress) and colours, plus the body's size and position under the head. Each figure remembers its own size.
+  Five sliders shape the figure: **torso length and width, leg length and width, and hip width** (100 % is the
+  standard shape). They stay when you choose another look. Longer legs reach further down; a caption is simply shown over
+  the legs and feet. Only the status bar stops them.
 
 **Tap the head's screen** to see its status (Wi-Fi, connection, radar) for 10 seconds.
 

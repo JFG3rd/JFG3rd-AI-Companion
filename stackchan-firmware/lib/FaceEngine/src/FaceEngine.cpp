@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstring>
 
 static const char* TAG = "FaceEngine";
@@ -333,8 +334,58 @@ void FaceEngine::drawNose()
         case NoseShape::Dot:      _canvas.fillSmoothCircle(x, y, std::max(2, S(4)), _c_features); break;
         case NoseShape::Triangle: _canvas.fillTriangle(x, y - SY(10), x - SX(9), y + SY(6), x + SX(9), y + SY(6), _c_features); break;
         case NoseShape::Round:    _canvas.fillSmoothCircle(x, y, S(9), _c_features); break;
+        case NoseShape::Natural:  drawNaturalNose(x, y, k); break;
         case NoseShape::None:
         default:                  break;
+    }
+}
+
+// A nose shaded in the face's own skin tones (2026-12-12, user: "more realistic"): the
+// underside and the nostrils darker, the tip in the skin over it with a highlight, a soft
+// shadow down one side of the bridge. On a very dark face, where shades can't be seen,
+// the underside takes the features colour: a soft crescent under the tip.
+void FaceEngine::drawNaturalNose(int x, int y, float k)
+{
+    const uint32_t skin = _style.face;
+    const uint32_t r = (skin >> 16) & 0xFF, g = (skin >> 8) & 0xFF, b = skin & 0xFF;
+    const bool dark  = (r * 299 + g * 587 + b * 114) / 1000 < 60;
+    auto shade = [r, g, b](float f) {
+        auto c = [f](uint32_t v) { return std::min<uint32_t>(255, static_cast<uint32_t>(static_cast<float>(v) * f)); };
+        return lgfx::color565(c(r), c(g), c(b));
+    };
+    const uint16_t under   = dark ? _c_features : shade(0.80f);
+    const uint16_t nostril = dark ? _c_face : shade(0.62f);
+    auto P = [x, y, k](float dx, float dy) {
+        return std::pair<float, float>{static_cast<float>(x) + dx * k, static_cast<float>(y) + dy * k};
+    };
+    if (!dark) {
+        // The bridge's shadow side: a soft curve from below the eyes down to the tip.
+        const uint16_t side = shade(0.90f);
+        float px = 0, py = 0;
+        for (int i = 0; i <= 5; ++i) {
+            const float a  = (-60.0f + 24.0f * static_cast<float>(i)) * 0.0174533f;
+            const auto pt  = P(1.0f + 3.0f * std::cos(a), -6.0f + 9.0f * std::sin(a));
+            if (i > 0) _canvas.drawWideLine(px, py, pt.first, pt.second, 0.9f * k, side);
+            px = pt.first;
+            py = pt.second;
+        }
+    }
+    // The underside: a wide soft shape (a capsule) below the tip.
+    const auto u0 = P(-4.0f, 2.2f), u1 = P(4.0f, 2.2f);
+    _canvas.drawWideLine(u0.first, u0.second, u1.first, u1.second, 3.7f * k, under);
+    // The tip over it, in the skin, and its highlight.
+    const auto tip = P(0.0f, -1.0f);
+    _canvas.fillSmoothCircle(static_cast<int32_t>(std::lround(tip.first)), static_cast<int32_t>(std::lround(tip.second)),
+                             std::max<int32_t>(2, static_cast<int32_t>(std::lround(4.7f * k))), _c_face);
+    if (!dark) {
+        const auto hi = P(-0.8f, -2.2f);
+        _canvas.fillSmoothCircle(static_cast<int32_t>(std::lround(hi.first)), static_cast<int32_t>(std::lround(hi.second)),
+                                 std::max<int32_t>(1, static_cast<int32_t>(std::lround(1.5f * k))), shade(1.10f));
+        // The nostrils: two small dark ovals either side, under the tip.
+        for (float side : {-1.0f, 1.0f}) {
+            const auto n0 = P(side * 4.1f, 3.4f), n1 = P(side * 2.6f, 3.6f);
+            _canvas.drawWideLine(n0.first, n0.second, n1.first, n1.second, 1.0f * k, nostril);
+        }
     }
 }
 

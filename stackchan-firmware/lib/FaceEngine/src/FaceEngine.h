@@ -21,7 +21,7 @@
 // (`face`) in which the eyes and the mouth glow; brows sit on the shell.
 enum class FaceShape : uint8_t { Full, Oval, Round, Square, Helmet };
 enum class HairStyle : uint8_t { None, Short, Bangs, Long, Bun, Spiky };
-enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round };
+enum class NoseShape : uint8_t { None, Button, Dot, Triangle, Round, Natural };
 
 struct FaceStyle {
     uint32_t face       = 0x000000;  // the face; the whole screen with FaceShape::Full
@@ -78,6 +78,7 @@ private:
     void drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure, bool inner_right);
     void drawBrow(int cx, const face::EyeParams& e, bool inner_right);
     void drawNose();
+    void drawNaturalNose(int x, int y, float k);  // NoseShape::Natural, in the skin's own tones
     void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
     void drawMarks();  // the symbols, straight on the display

@@ -57,6 +57,36 @@
       "minimum": 0,
       "maximum": 40,
       "description": "landscape: how far left (mm) of where a horizontal left arm just fits the body sits, so its neck is under the real head (default 26); the body's own setting, kept through reset"
+    },
+    "torso_length": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 120,
+      "description": "the torso's length in % of the standard figure, 80..120 (default 100; 2026-12-12). The torso's and the legs' lengths add (the feet may reach down behind a caption); only the status bar stops them, where the legs give way. The body's own setting, kept through reset"
+    },
+    "torso_width": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 120,
+      "description": "the torso's width in % of the standard figure, 80..120 (default 100; 2026-12-12). The torso's and the legs' lengths add (the feet may reach down behind a caption); only the status bar stops them, where the legs give way. The body's own setting, kept through reset"
+    },
+    "leg_length": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 120,
+      "description": "the legs' length in % of the standard figure, 80..120 (default 100; 2026-12-12). The torso's and the legs' lengths add (the feet may reach down behind a caption); only the status bar stops them, where the legs give way. The body's own setting, kept through reset"
+    },
+    "leg_width": {
+      "type": "integer",
+      "minimum": 70,
+      "maximum": 130,
+      "description": "the legs' width in % of the standard figure, 70..130 (default 100; 2026-12-12). The torso's and the legs' lengths add (the feet may reach down behind a caption); only the status bar stops them, where the legs give way. The body's own setting, kept through reset"
+    },
+    "hip_width": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 130,
+      "description": "the hips' width in % of the standard figure, 80..130 (default 100; 2026-12-12). The torso's and the legs' lengths add (the feet may reach down behind a caption); only the status bar stops them, where the legs give way. The body's own setting, kept through reset"
     }
   }
 }
