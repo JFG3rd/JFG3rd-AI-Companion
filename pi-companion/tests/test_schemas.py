@@ -233,3 +233,24 @@ def test_body_shape_validates():
             )
         )
     )
+
+
+def test_nose_size_validates():
+    """The nose-size slider (2026-12-12): 50..250 % in face_style, from the console in two spellings."""
+    from companion.cli import CommandError, parse_command
+    from companion.stackchan.protocol import NOSE_SIZE, face_style_fields
+
+    enc = Encoder()
+    lo, hi = NOSE_SIZE
+    for pct in (lo, 100, hi):
+        validate(json.loads(enc.encode(MsgType.FACE_STYLE, **face_style_fields(nose_size=pct))))
+    for bad in (lo - 1, hi + 1):
+        with pytest.raises(ValueError):
+            face_style_fields(nose_size=bad)
+        with pytest.raises(CommandError):
+            parse_command(f"face nose-size {bad}")
+    for line in ("face nose-size 180", "face nose 180"):
+        cmd = parse_command(line)
+        assert cmd and cmd.args == ("nose_size", 180)
+    cmd = parse_command("face nose natural")
+    assert cmd and cmd.args == ("nose", "natural")

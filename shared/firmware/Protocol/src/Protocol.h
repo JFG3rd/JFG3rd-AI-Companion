@@ -187,12 +187,14 @@ struct FaceStyleUpdate {
     bool has_height     = false;  uint8_t height_pct  = 95;
     bool has_shell      = false;  uint32_t shell      = 0;  // shape "helmet": the head's shell ...
     bool has_accent     = false;  uint32_t accent     = 0;  // ... its stripe and ear bolts
+    bool has_nose_size  = false;  uint16_t nose_size  = 100; // the nose's size, 50..250 %
     bool reset          = false;  // back to the defaults first, then apply the rest
 };
 // False (ack "invalid_fields") for anything malformed: a colour that is not
 // "#RRGGBB", an unknown shape/hair/nose name, a non-boolean brows, or no field
 // at all. Nothing is applied then. `nose` also accepts true (button) / false (none).
 bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out);
+constexpr int kNoseSizeMin = 50, kNoseSizeMax = 250;  // face_style nose_size, %
 // body_style: the body display's figure and clothes. Optional fields as above.
 enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot, Modern };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };

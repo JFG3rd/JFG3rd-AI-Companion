@@ -153,3 +153,73 @@ def test_status_bar_shows_on_battery():
     assert sent[0] == {"text": "", "level": "ok"}
     assert {"text": "On battery 3.9V", "level": "over"} in sent
     assert sent[-1] == {"text": "", "level": "ok"}
+
+
+def test_drain_while_plugged_in(monkeypatch):
+    """2026-12-13: USB stuck at 4.41 V, the battery ran from 100 % to empty and the head went off."""
+    hp = HeadPower(None)
+    told = []
+    hp.on_alert = lambda kind, _p: told.append(kind)
+    mono = [0.0]
+    monkeypatch.setattr(power_mod.time, "monotonic", lambda: mono[0])
+
+    def feed(seconds, battery_mv, pattern):
+        """One reading a second for `seconds`, base_ma taken in turn from `pattern`."""
+        for i in range(int(seconds)):
+            hp.on_state(state(usb_mv=4410, battery_mv=battery_mv, base_ma=pattern[i % len(pattern)]))
+            mono[0] += 1
+
+    feed(600, 4190, [-50])  # charging: nothing
+    # Draining with a short dip every 20 s (the first version restarted its clock at each one).
+    feed(100, 4100, [280] * 19 + [10])
+    assert told == []  # the 5-minute average is still below 100 mA
+    feed(100, 4000, [280] * 19 + [10])
+    assert told == ["drain"]  # within about 2.5 minutes of a drain like the one of 12-13
+    assert hp.status_text() == "Not charging"
+    feed(60, 3600, [280])  # not yet low
+    feed(5, 3540, [280])
+    feed(5, 3500, [280])  # said once
+    assert told == ["drain", "low"]
+    feed(120, 3700, [-300])  # a working charger again: the average must fall first
+    assert told == ["drain", "low"]
+    feed(300, 3800, [-300])
+    assert told == ["drain", "low", "charging"]
+    assert hp.status_text() is None
+
+
+def test_servo_load_is_no_drain(monkeypatch):
+    """Moves draw from the battery for a while; on a working supply the average stays low."""
+    hp = HeadPower(None)
+    told = []
+    hp.on_alert = lambda kind, _p: told.append(kind)
+    mono = [0.0]
+    monkeypatch.setattr(power_mod.time, "monotonic", lambda: mono[0])
+    for i in range(3600):  # an hour: 20 s of moves at 250 mA in every minute, charging between
+        hp.on_state(state(usb_mv=4600, battery_mv=4190, base_ma=250 if i % 60 < 20 else -60))
+        mono[0] += 1
+    assert told == []
+
+
+def test_window_restarts_after_the_head_was_gone(monkeypatch):
+    hp = HeadPower(None)
+    told = []
+    hp.on_alert = lambda kind, _p: told.append(kind)
+    mono = [0.0]
+    monkeypatch.setattr(power_mod.time, "monotonic", lambda: mono[0])
+    for _ in range(200):
+        hp.on_state(state(usb_mv=4410, battery_mv=3900, base_ma=250))
+        mono[0] += 1
+    hp.on_disconnect()
+    mono[0] += 600
+    for _ in range(200):  # 400 s of drain in all, but only 200 s since it came back
+        hp.on_state(state(usb_mv=4410, battery_mv=3900, base_ma=250))
+        mono[0] += 1
+    assert told == []
+
+
+def test_low_needs_a_low_charge_when_reported():
+    """Under the servos' load the voltage fell below the limit at 58-70 % (2026-12-13)."""
+    assert not power_mod._low({"battery_mv": 3430, "battery_pct": 70})
+    assert power_mod._low({"battery_mv": 3510, "battery_pct": 24})
+    assert power_mod._low({"battery_mv": 3500})  # no charge reported: the voltage alone
+    assert not power_mod._low({"battery_mv": 3700, "battery_pct": 5})

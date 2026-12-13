@@ -9,6 +9,7 @@ idf_component_register(
         button
         led_strip
         esp_system
+        esp_timer
         driver
         log
 )

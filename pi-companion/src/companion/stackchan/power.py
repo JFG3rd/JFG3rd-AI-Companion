@@ -9,6 +9,12 @@ The head lost power twice on a USB charger, for hours, with no crash: the reset 
   - tells you (user, 2026-12-06): USB gone for a minute -> `on_alert("lost")` (the robot says it runs on
     battery, the body's status bar shows "On battery"), the battery nearly empty -> "low", USB back after
     that -> "back". Each is said once per outage; the status bar stays while it lasts.
+  - the battery running down although USB is there (2026-12-13: the charger stuck at 4.41 V, the head ran
+    from 100 % to empty in three hours and went off; 12-09 the same): the base's battery giving 100 mA or
+    more on average over 5 minutes -> "drain" (said, the status bar shows "Not charging"), the battery
+    nearly empty -> "low" as on battery, charging again (the average under 30 mA) -> "charging". An
+    average: the first version wanted every reading at 100 mA, short dips restarted it and it spoke 1.5 h
+    late, at 22 %. With a working supply the base gives 100 mA in fewer than 1 reading in 3000.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -33,7 +40,12 @@ USB_LOW_MV = 4200
 USB_OK_MV = 4400
 USB_GONE_MV = 3000  # below this there is no USB input at all
 LOST_AFTER_S = 60.0  # USB gone this long: tell the user (a plug swap or a charger renegotiating is shorter)
-LOW_BATTERY_MV = 3550  # the battery nearly empty (a Li-ion cell; the head ran down from 4.19 V)
+LOW_BATTERY_MV = 3550  # the battery nearly empty (a Li-ion cell; the head ran down from 4.19 V) ...
+LOW_BATTERY_PCT = 30  # ... and its charge this low, if reported: under the servos' load the voltage alone
+# fell below LOW_BATTERY_MV at 58-70 % (2026-12-13)
+DRAIN_MA = 100  # the base's battery giving this much (base_ma > 0 = discharging) ...
+DRAIN_AFTER_S = 300.0  # ... on average over this long, with USB there: the supply does not carry the head
+CHARGING_MA = 30  # an average below this: the battery is no longer draining
 # What the robot says (once each per outage).
 ALERTS = {
     "lost": {
@@ -48,8 +60,26 @@ ALERTS = {
         "en": "My power is back. Thank you.",
         "de": "Mein Strom ist wieder da. Danke.",
     },
+    "drain": {
+        "en": "My battery is running down although I'm plugged in. Please check my charger, "
+        "or plug it into another socket.",
+        "de": "Mein Akku wird leer, obwohl ich angeschlossen bin. Bitte prüf mein Ladegerät "
+        "oder steck es woanders ein.",
+    },
+    "charging": {
+        "en": "I'm charging again. Thank you.",
+        "de": "Ich lade wieder. Danke.",
+    },
 }
 FIELDS = ("usb_mv", "battery_mv", "battery_pct", "charging", "base_mv", "base_ma")
+
+
+def _low(power: dict[str, Any]) -> bool:
+    """The battery nearly empty: its voltage low, and its charge too when the head reports it."""
+    mv, pct = power.get("battery_mv"), power.get("battery_pct")
+    if not isinstance(mv, int) or mv >= LOW_BATTERY_MV:
+        return False
+    return not isinstance(pct, int) or pct <= LOW_BATTERY_PCT
 
 
 def describe(power: dict[str, Any]) -> str:
@@ -81,9 +111,14 @@ class HeadPower:
         self._gone_since: float | None = None  # monotonic time USB went away
         self.on_battery = False  # "lost" was told and USB is not back yet (kept while the head is off)
         self._low_told = False
+        self._drain_since: float | None = None  # monotonic time of the first reading in the window
+        self._drain_ma: deque[tuple[float, int]] = deque()  # (monotonic, base_ma), the last DRAIN_AFTER_S
+        self.draining = False  # "drain" was told: the battery runs down with USB there
 
     def status_text(self) -> str | None:
         """The body's status bar while the head runs on battery (at most 15 bytes), else None."""
+        if self.draining and not self.on_battery:
+            return "Not charging"
         if not self.on_battery:
             return None
         mv = (self.last or {}).get("battery_mv")
@@ -110,6 +145,8 @@ class HeadPower:
         )
         self.last = self.last_at = None
         self._usb_state = "unknown"
+        self._drain_since = None  # a new window after the head is back
+        self._drain_ma.clear()
 
     def _watch_usb(self, power: dict[str, Any]) -> None:
         usb = power.get("usb_mv")
@@ -141,16 +178,41 @@ class HeadPower:
             if self.on_battery:
                 self.on_battery, self._low_told = False, False
                 self._alert("back", power)
+            self._watch_drain(power, mono)
+            if self.draining and not self._low_told and _low(power):
+                self._low_told = True
+                self._alert("low", power)
             return
+        self._drain_since = None
+        self._drain_ma.clear()
         if self._gone_since is None:
             self._gone_since = mono
         if not self.on_battery and mono - self._gone_since >= LOST_AFTER_S:
             self.on_battery = True
             self._alert("lost", power)
-        battery = power.get("battery_mv")
-        if self.on_battery and not self._low_told and isinstance(battery, int) and battery < LOW_BATTERY_MV:
+        if self.on_battery and not self._low_told and _low(power):
             self._low_told = True
             self._alert("low", power)
+
+    def _watch_drain(self, power: dict[str, Any], mono: float) -> None:
+        """USB is there: is the battery running down all the same?"""
+        ma = power.get("base_ma")
+        if not isinstance(ma, int):
+            return
+        if self._drain_since is None:
+            self._drain_since = mono
+        self._drain_ma.append((mono, ma))
+        while self._drain_ma and mono - self._drain_ma[0][0] > DRAIN_AFTER_S:
+            self._drain_ma.popleft()
+        if mono - self._drain_since < DRAIN_AFTER_S:
+            return  # not a full window yet
+        mean = sum(m for _, m in self._drain_ma) / len(self._drain_ma)
+        if not self.draining and mean >= DRAIN_MA:
+            self.draining = True
+            self._alert("drain", power)
+        elif self.draining and mean < CHARGING_MA:
+            self.draining, self._low_told = False, False
+            self._alert("charging", power)
 
     def _alert(self, kind: str, power: dict[str, Any]) -> None:
         log.warning("head power alert: %s (%s)", kind, describe(power))

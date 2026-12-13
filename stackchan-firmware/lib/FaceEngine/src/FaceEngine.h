@@ -41,6 +41,7 @@ struct FaceStyle {
     uint8_t height_pct  = 95;        // the face's height, 60..100 % (anchored at the bottom: the neck is below)
     uint32_t shell      = 0xF2F4F5;  // FaceShape::Helmet: the head's shell ...
     uint32_t accent     = 0x5FD3CC;  // ... and its stripe and ear bolts
+    uint16_t nose_pct   = 100;       // the nose's size, 50..250 % (appended: older saves end before it)
 };
 
 class FaceEngine {

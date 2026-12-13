@@ -324,7 +324,8 @@ void FaceEngine::drawBrow(int cx, const face::EyeParams& e, bool inner_right)
 // A small, soft nose between the eyes and the mouth.
 void FaceEngine::drawNose()
 {
-    const float kx = _kx * _fk, ky = _ky * _fk, k = std::min(kx, ky);
+    const float ns = static_cast<float>(std::clamp<int>(_style.nose_pct, 50, 250)) / 100.0f;
+    const float kx = _kx * _fk * ns, ky = _ky * _fk * ns, k = std::min(kx, ky);
     const int x = static_cast<int>(FX(kNoseX)), y = static_cast<int>(FY(kNoseY));
     auto SX     = [kx](float v) { return static_cast<int>(std::lround(v * kx)); };
     auto SY     = [ky](float v) { return static_cast<int>(std::lround(v * ky)); };
@@ -334,7 +335,7 @@ void FaceEngine::drawNose()
         case NoseShape::Dot:      _canvas.fillSmoothCircle(x, y, std::max(2, S(4)), _c_features); break;
         case NoseShape::Triangle: _canvas.fillTriangle(x, y - SY(10), x - SX(9), y + SY(6), x + SX(9), y + SY(6), _c_features); break;
         case NoseShape::Round:    _canvas.fillSmoothCircle(x, y, S(9), _c_features); break;
-        case NoseShape::Natural:  drawNaturalNose(x, y, k); break;
+        case NoseShape::Natural:  drawNaturalNose(x, y, 1.5f * k); break;  // its shades need room
         case NoseShape::None:
         default:                  break;
     }

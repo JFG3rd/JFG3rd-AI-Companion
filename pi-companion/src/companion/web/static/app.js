@@ -1854,7 +1854,7 @@ function setupFace() {
   $("faceBrows").onchange = (e) => send(`face brows ${e.target.checked ? "on" : "off"}`);
   $("faceLashes").onchange = (e) => send(`face lashes ${e.target.checked ? "on" : "off"}`);
   // Sizes: the number follows the slider, the device gets the value when it is let go.
-  for (const [id, what] of [["faceWidth", "width"], ["faceHeight", "height"]]) {
+  for (const [id, what] of [["faceWidth", "width"], ["faceHeight", "height"], ["faceNoseSize", "nose-size"]]) {
     $(id).oninput = (e) => ($(`${id}Out`).textContent = e.target.value);
     $(id).onchange = (e) => send(`face ${what} ${e.target.value}`);
   }

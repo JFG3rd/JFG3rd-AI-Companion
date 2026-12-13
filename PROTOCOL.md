@@ -323,6 +323,7 @@ returns to the default look first. Anything malformed gets `invalid_fields` and 
   `spiky`. `nose`: `none`, `button`, `dot`, `triangle`, `round`, `natural` (shaded in the face's own skin tones: a darker
   underside and nostrils, a highlight on the tip, a soft shadow down the bridge; on a very dark face a crescent in
   the features colour; 2026-12-12) (`true`/`false` = button/none).
+- `nose_size`: 50…250, the nose's size in % of the standard nose, for every shape (default 100; 2026-12-12).
 - `brows`, `lashes` (three strokes at each eye's outer corner): `true`/`false`.
 - `width`, `height`: 60…100 each, the face's width and height in % (a robot's wide, flat face, a person's
   taller one); `size` sets both at once.

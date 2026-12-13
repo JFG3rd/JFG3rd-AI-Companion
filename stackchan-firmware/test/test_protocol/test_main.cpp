@@ -935,6 +935,9 @@ void test_face_style_refuses_bad_input()
         R"({"v":1,"type":"face_style","shape":"triangle"})",  // no such shape
         R"({"v":1,"type":"face_style","hair":"mohawk"})",     // no such hair
         R"({"v":1,"type":"face_style","brows":"on"})",        // not a boolean
+        R"({"v":1,"type":"face_style","nose_size":49})",     // below 50 %
+        R"({"v":1,"type":"face_style","nose_size":251})",    // above 250 %
+        R"({"v":1,"type":"face_style","nose_size":"big"})",  // not a number
         R"({"v":1,"type":"face_style","face":"#000000","eyes":"#zz0000"})",  // one bad field spoils all
         R"({"v":1,"type":"display_show","face":"#000000"})",  // wrong type
     };
@@ -942,6 +945,12 @@ void test_face_style_refuses_bad_input()
         FaceStyleUpdate f;
         TEST_ASSERT_FALSE_MESSAGE(parseFaceStyle(j, std::strlen(j), f), j);
     }
+    const char* nose = R"({"v":1,"type":"face_style","nose_size":180})";
+    FaceStyleUpdate n;
+    TEST_ASSERT_TRUE(parseFaceStyle(nose, std::strlen(nose), n));
+    TEST_ASSERT_TRUE(n.has_nose_size);
+    TEST_ASSERT_EQUAL(180, n.nose_size);
+    TEST_ASSERT_FALSE(n.has_nose);
     uint32_t c = 0;
     TEST_ASSERT_TRUE(parseHexColor("#00ff7F", c));
     TEST_ASSERT_EQUAL_HEX32(0x00FF7F, c);

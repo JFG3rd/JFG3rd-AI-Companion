@@ -825,6 +825,7 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             if (u.has_height) st.height_pct = u.height_pct;
             if (u.has_shell) st.shell = u.shell;
             if (u.has_accent) st.accent = u.accent;
+            if (u.has_nose_size) st.nose_pct = u.nose_size;
             if (u.has_lips) {
                 st.lips     = u.lips;
                 st.lips_set = true;
@@ -832,8 +833,8 @@ void App::handleInbound(const proto::Inbound& in, uint32_t now)
             _face_style = st;
             _screen.setStyle(st);
             saveFaceStyle(st);
-            ESP_LOGI(TAG, "face style: shape %d hair %d nose %d brows %d; face #%06lx background #%06lx hair #%06lx",
-                     static_cast<int>(st.shape), static_cast<int>(st.hair), static_cast<int>(st.nose), st.brows,
+            ESP_LOGI(TAG, "face style: shape %d hair %d nose %d (%u %%) brows %d; face #%06lx background #%06lx hair #%06lx",
+                     static_cast<int>(st.shape), static_cast<int>(st.hair), static_cast<int>(st.nose), static_cast<unsigned>(st.nose_pct), st.brows,
                      (unsigned long)st.face, (unsigned long)st.background, (unsigned long)st.hair_color);
             sendAck(in, true, nullptr, now);
             break;
@@ -1066,10 +1067,12 @@ void App::loadFaceStyle()
     constexpr size_t kNoSize  = offsetof(FaceStyle, size_pct);
     constexpr size_t kOneSize = offsetof(FaceStyle, height_pct);
     constexpr size_t kNoShell = offsetof(FaceStyle, shell);  // before the helmet's colours (they keep defaults)
+    constexpr size_t kNoNose  = offsetof(FaceStyle, nose_pct);  // before the nose size (100 %)
     const size_t len          = prefs.getBytesLength("style");
-    if ((len == sizeof(st) || len == kNoSize || len == kOneSize || len == kNoShell) &&
+    if ((len == sizeof(st) || len == kNoSize || len == kOneSize || len == kNoShell || len == kNoNose) &&
         prefs.getBytes("style", &st, len) == len) {
         if (len == kOneSize) st.height_pct = st.size_pct;
+        if (st.nose_pct < 50 || st.nose_pct > 250) st.nose_pct = 100;
         _face.setStyle(st);  // before the screen task starts
         _face_style = st;
         ESP_LOGI(TAG, "face style restored (%u bytes)", static_cast<unsigned>(len));

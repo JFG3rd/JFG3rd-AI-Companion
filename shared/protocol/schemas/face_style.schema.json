@@ -73,6 +73,12 @@
         }
       ]
     },
+    "nose_size": {
+      "type": "integer",
+      "minimum": 50,
+      "maximum": 250,
+      "description": "the nose's size in % of the standard nose (every shape); default 100"
+    },
     "brows": {
       "type": "boolean"
     },

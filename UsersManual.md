@@ -261,7 +261,7 @@ is normal.
 **Change its looks.** On the control page (*Robot*):
 - **Looks:** ready-made styles in one click, with different skin tones, hair and outfits, a classic metal robot,
   and a white modern robot.
-- **Face:** face shape, hairstyle, nose (*Natural* is shaded in the face's own skin tones), colours, eyelashes and
+- **Face:** face shape, hairstyle, nose (*Natural* is shaded in the face's own skin tones) and its size (*Nose size*, 50–250 %), colours, eyelashes and
   lips, plus the face's width and height so it fits the body.
 - **Body display:** the figure (feminine, masculine, neutral, metal robot or white modern robot), outfit (pants,
   skirt, dress) and colours, plus the body's size and position under the head. Each figure remembers its own size.
@@ -301,7 +301,7 @@ is no network.
 
 **The status bar** can show more or less. Choose a layout on the control page or in the menu (*Status bar*):
 *Full*, *Standard*, *Simple*, *Clock*, *Network* (for Wi-Fi trouble) or *Minimal*. The listening mode, privacy and
-any timer are always shown. If the head loses power, **On battery** appears in red.
+any timer are always shown. If the head loses power, **On battery** appears in red. If its battery runs down although it is plugged in (a charger that gives too little), the robot says so and **Not charging** appears; try another socket or charger.
 
 ---
 

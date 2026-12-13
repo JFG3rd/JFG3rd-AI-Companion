@@ -553,6 +553,13 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
         *f.value = static_cast<uint8_t>(v.as<int32_t>());
         any      = true;
     }
+    JsonVariantConst ns = obj["nose_size"];
+    if (!ns.isNull()) {
+        if (!ns.is<int32_t>() || ns.as<int32_t>() < kNoseSizeMin || ns.as<int32_t>() > kNoseSizeMax) return false;
+        out.has_nose_size = true;
+        out.nose_size     = static_cast<uint16_t>(ns.as<int32_t>());
+        any               = true;
+    }
     JsonVariantConst r = obj["reset"];
     if (!r.isNull()) {
         if (!r.is<bool>()) return false;

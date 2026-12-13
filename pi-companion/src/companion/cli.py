@@ -21,6 +21,7 @@ face color #RRGGBB  the face (skin) colour; the body's hands and neck follow it
                     shell and accent: the robot helmet)
 face shape NAME     full oval round square     face hair NAME  none short bangs long bun spiky
 face nose NAME      natural none button dot triangle round (on/off too)
+face nose-size PCT  the nose's size, 50..250 % (default 100)
 face brows on|off   eyebrows (also: face lashes on|off, face lips #RRGGBB)
 face size PCT       the face's size on the head's screen, 60..100 % (default 95);
                     face width PCT / face height PCT set one direction
@@ -174,6 +175,7 @@ from companion.stackchan.protocol import (
     FACE_RISE_MAX_MM,
     FACE_RISE_PRESETS,
     GESTURES,
+    NOSE_SIZE,
     STATUS_LAYOUTS,
     MsgType,
     Role,
@@ -787,7 +789,7 @@ _FACE_COLOR_WORDS = {
 def _parse_face(raw_args: list[str]) -> Command:
     usage = (
         "face: color|background|eyes|pupils|features|hair-color #RRGGBB, shape|hair|nose NAME, "
-        "brows|lashes on|off, lips #RRGGBB, size|width|height PCT, or reset"
+        "brows|lashes on|off, lips #RRGGBB, size|width|height|nose-size PCT, or reset"
     )
     if raw_args == ["reset"]:
         return Command("face", ("reset",))
@@ -805,6 +807,11 @@ def _parse_face(raw_args: list[str]) -> Command:
         if not 60 <= pct <= 100:
             raise CommandError(f"face {what}: 60..100 (%)")
         return Command("face", (what, pct))
+    if what in ("nose-size", "nose_size") or (what == "nose" and value.isdigit()):
+        (pct,) = _numbers("face nose-size", [value])
+        if not NOSE_SIZE[0] <= pct <= NOSE_SIZE[1]:
+            raise CommandError(f"face nose-size: {NOSE_SIZE[0]}..{NOSE_SIZE[1]} (%)")
+        return Command("face", ("nose_size", pct))
     if what in ("brows", "lashes") and value.lower() in ("on", "off"):
         return Command("face", (what, value.lower() == "on"))
     if what == "nose" and value.lower() in ("on", "off"):

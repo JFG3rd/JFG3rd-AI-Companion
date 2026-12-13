@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "iot_button.h"
 #include "button_gpio.h"
 #include "led_strip.h"
@@ -49,6 +50,13 @@ typedef struct {
 } panel_key_t;
 
 static panel_key_t s_keys[PANEL_KEY_COUNT];
+/* Per key, touched only in the button timer task: when the last click was
+ * taken, and whether the press going on became a long press. */
+static int64_t s_last_click_us[PANEL_KEY_COUNT];
+static bool    s_long_now[PANEL_KEY_COUNT];
+
+/* A press closer than this to the last click is the switch bouncing. */
+#define PANEL_CLICK_GAP_US  (120 * 1000)
 static unsigned    s_ready;   /* keys that actually initialised */
 
 static void panel_led_write(unsigned key, uint8_t r, uint8_t g, uint8_t b)
@@ -70,13 +78,28 @@ static void panel_led_write(unsigned key, uint8_t r, uint8_t g, uint8_t b)
  * also stops key 0's long press from ever being detected, which would lose the
  * restart escape. The click handler only forwards to a callback that posts a
  * request; the long-press handler does not return at all. */
+static void on_press_down(void *arg, void *usr_data)
+{
+    unsigned key = (unsigned)(uintptr_t)usr_data;
+
+    (void)arg;
+    if (key < PANEL_KEY_COUNT) s_long_now[key] = false;
+}
+
+/* Every press shorter than the long press is one click, taken at release
+ * (2026-12-12). The component's SINGLE_CLICK waited 180 ms and was dropped when
+ * another press came in that time (it became a double click): quick taps and a
+ * bouncing release were lost, and the Privacy key seemed dead. */
 static void on_single_click(void *arg, void *usr_data)
 {
     unsigned key = (unsigned)(uintptr_t)usr_data;
 
     (void)arg;
-    if (key >= PANEL_KEY_COUNT) return;
-    ESP_LOGI(TAG, "panel key %u: single click", key);
+    if (key >= PANEL_KEY_COUNT || s_long_now[key]) return;
+    const int64_t now = esp_timer_get_time();
+    if (s_last_click_us[key] != 0 && now - s_last_click_us[key] < PANEL_CLICK_GAP_US) return;
+    s_last_click_us[key] = now;
+    ESP_LOGI(TAG, "panel key %u: click", key);
     if (s_keys[key].click_cb) {
         s_keys[key].click_cb(s_keys[key].click_ctx);
     }
@@ -100,6 +123,7 @@ static void on_long_press_cb(void *arg, void *usr_data)
 
     (void)arg;
     if (key >= PANEL_KEY_COUNT) return;
+    s_long_now[key] = true;  /* its release is not a click */
     ESP_LOGI(TAG, "panel key %u: long press", key);
     if (s_keys[key].long_cb) {
         s_keys[key].long_cb(s_keys[key].long_ctx);
@@ -166,7 +190,9 @@ static esp_err_t panel_key_init(unsigned key)
         return ESP_FAIL;
     }
 
-    iot_button_register_cb(s_keys[key].btn, BUTTON_SINGLE_CLICK,
+    iot_button_register_cb(s_keys[key].btn, BUTTON_PRESS_DOWN,
+                           on_press_down, (void *)(uintptr_t)key);
+    iot_button_register_cb(s_keys[key].btn, BUTTON_PRESS_UP,
                            on_single_click, (void *)(uintptr_t)key);
     if (key == PANEL_KEY_TALK) {
         /* Not overridable: this is the last-resort recovery. */

@@ -224,6 +224,7 @@ BODY_CHOICES = {
     "outfit": ("pants", "skirt", "dress"),
 }
 BODY_COLORS = ("top", "bottom")
+NOSE_SIZE = (50, 250)  # face_style nose_size, % of the standard nose (2026-12-12)
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -251,6 +252,11 @@ def face_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             pct = round(float(value))
             if not 60 <= pct <= 100:
                 raise ValueError(f"{key} must be 60..100 (%)")
+            fields[key] = pct
+        elif key == "nose_size":
+            pct = round(float(value))
+            if not NOSE_SIZE[0] <= pct <= NOSE_SIZE[1]:
+                raise ValueError(f"nose size must be {NOSE_SIZE[0]}..{NOSE_SIZE[1]} (%)")
             fields[key] = pct
         else:
             raise ValueError(f"unknown face style field {key!r}")
