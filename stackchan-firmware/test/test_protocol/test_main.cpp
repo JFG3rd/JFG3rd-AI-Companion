@@ -1048,6 +1048,26 @@ void test_parse_body_style_and_face_extras()
     JsonDocument sd = reparse(sbuf);
     TEST_ASSERT_EQUAL(115, sd["leg_length"].as<int>());
     TEST_ASSERT_EQUAL(100, sd["torso_width"].as<int>());
+    TEST_ASSERT_TRUE(sd["heart"].isNull());
+    // The shirt and the heart switch (2026-12-14).
+    BodyStyleUpdate sw;
+    const char* shirt = R"({"v":1,"type":"body_style","shirt":"tie","heart":false})";
+    TEST_ASSERT_TRUE(parseBodyStyle(shirt, std::strlen(shirt), sw));
+    TEST_ASSERT_TRUE(sw.has_shirt && sw.has_heart);
+    TEST_ASSERT_EQUAL(static_cast<int>(Shirt::Tie), static_cast<int>(sw.shirt));
+    TEST_ASSERT_FALSE(sw.heart);
+    const char* tee = R"({"v":1,"type":"body_style","shirt":"tshirt"})";
+    TEST_ASSERT_TRUE(parseBodyStyle(tee, std::strlen(tee), sw));
+    TEST_ASSERT_EQUAL(static_cast<int>(Shirt::TShirt), static_cast<int>(sw.shirt));
+    TEST_ASSERT_FALSE(sw.has_heart);
+    const char* vest = R"({"v":1,"type":"body_style","shirt":"vest"})";
+    TEST_ASSERT_FALSE(parseBodyStyle(vest, std::strlen(vest), u));
+    const char* beat = R"({"v":1,"type":"body_style","heart":"on"})";
+    TEST_ASSERT_FALSE(parseBodyStyle(beat, std::strlen(beat), u));
+    r.heart = 0;
+    TEST_ASSERT_TRUE(encodeBodyState(sbuf, sizeof(sbuf), r, 3, 0) > 0);
+    TEST_ASSERT_FALSE(reparse(sbuf)["heart"].as<bool>());
+    TEST_ASSERT_FALSE(reparse(sbuf)["heart"].isNull());
     const char* nolash = R"({"v":1,"type":"face_style","lashes":"yes"})";
     TEST_ASSERT_FALSE(parseFaceStyle(nolash, std::strlen(nolash), fs));
 }

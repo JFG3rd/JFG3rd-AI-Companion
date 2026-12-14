@@ -142,7 +142,7 @@ class FakeBody(FakeDevice):
             case MsgType.BODY_STYLE:
                 self.look = {} if msg.get("reset") else self.look
                 self.look.update(
-                    {k: msg[k] for k in ("figure", "outfit", "top", "bottom", "scale") if k in msg}
+                    {k: msg[k] for k in ("figure", "outfit", "shirt", "top", "bottom", "scale") if k in msg}
                 )
                 self.shape.update({k: int(msg[k]) for k in BODY_SHAPE if k in msg})  # kept through reset
                 await self._ack(msg, True)

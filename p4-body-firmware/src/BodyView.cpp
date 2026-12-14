@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <initializer_list>
 #include <iterator>
 
 namespace {
@@ -25,6 +26,50 @@ constexpr uint32_t kLights[3]   = {0x29B6F6, 0xFFCA28, 0x66BB6A};  // status lig
 uint32_t shade(uint32_t rgb, int pct)  // pct % of each channel: outlines
 {
     return (((rgb >> 16) & 0xFF) * pct / 100) << 16 | (((rgb >> 8) & 0xFF) * pct / 100) << 8 | (rgb & 0xFF) * pct / 100;
+}
+
+uint32_t lighten(uint32_t rgb, int pct)  // pct % of the way to white
+{
+    auto ch = [&](int sh) { const uint32_t c = (rgb >> sh) & 0xFF; return (c + (255 - c) * pct / 100) << sh; };
+    return ch(16) | ch(8) | ch(0);
+}
+
+uint32_t luma(uint32_t rgb)
+{
+    return (((rgb >> 16) & 0xFF) * 299 + ((rgb >> 8) & 0xFF) * 587 + (rgb & 0xFF) * 114) / 1000;
+}
+
+// Seams, buttons and ribbing on a shirt: darker on a light shirt, lighter on a dark one.
+uint32_t detailColor(uint32_t top)
+{
+    return luma(top) < 80 ? lighten(top, 45) : shade(top, 62);
+}
+
+// A tie that goes with the shirt (2026-12-14): the shirt's complementary hue, rich, darker than a light
+// shirt and brighter than a dark one; on a white, grey or black shirt a classic deep red (or gold on black).
+uint32_t tieColor(uint32_t top)
+{
+    const float r = ((top >> 16) & 0xFF) / 255.0f, g = ((top >> 8) & 0xFF) / 255.0f, b = (top & 0xFF) / 255.0f;
+    const float mx = std::max({r, g, b}), mn = std::min({r, g, b}), d = mx - mn;
+    if (mx <= 0.0f || d / mx < 0.2f) return mx < 0.3f ? 0xC9A227 : 0xA31E2E;
+    float h = 0.0f;  // degrees
+    if (mx == r) h = 60.0f * std::fmod((g - b) / d, 6.0f);
+    else if (mx == g) h = 60.0f * ((b - r) / d + 2.0f);
+    else h = 60.0f * ((r - g) / d + 4.0f);
+    h = std::fmod(h + 180.0f + 360.0f, 360.0f);
+    const float s = 0.75f, v = mx > 0.6f ? 0.55f : 0.85f;
+    const float c = v * s, x = c * (1.0f - std::fabs(std::fmod(h / 60.0f, 2.0f) - 1.0f)), m = v - c;
+    float rr = 0, gg = 0, bb = 0;
+    switch (static_cast<int>(h / 60.0f) % 6) {
+        case 0: rr = c; gg = x; break;
+        case 1: rr = x; gg = c; break;
+        case 2: gg = c; bb = x; break;
+        case 3: gg = x; bb = c; break;
+        case 4: rr = x; bb = c; break;
+        default: rr = c; bb = x; break;
+    }
+    auto ch = [&](float f) { return static_cast<uint32_t>(std::lround((f + m) * 255.0f)) & 0xFF; };
+    return ch(rr) << 16 | ch(gg) << 8 | ch(bb);
 }
 
 lv_obj_t* makeShape(lv_obj_t* parent, uint32_t color, int32_t radius)
@@ -78,6 +123,12 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     _modern  = look.figure == Figure::Modern;
     _heart_k = _modern ? 0.55f : 1.0f;
     _hips.obj = _collar.obj = _shade.obj = nullptr;
+    _wing[0].obj = _wing[1].obj = _knot.obj = _tie.obj = nullptr;
+    _neckline     = nullptr;
+    _detail_count = 0;
+    _hidden       = false;
+    _short_sleeves = !_robot && !_modern && look.outfit != Outfit::Dress &&
+                     (look.shirt == Shirt::ShortSleeve || look.shirt == Shirt::TShirt);
     _sh_left  = _l.shoulder_left;
     _sh_right = _l.shoulder_right;
     _arm_len  = _modern ? _l.arm_length * 3 / 4 : _l.arm_length;  // short paddles
@@ -141,6 +192,10 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     const uint32_t sleeve = _modern ? look.bottom : top;
     for (Arm* arm : {&_left, &_right}) {
         arm->line = makeArmLine(screen, sleeve);
+        if (_short_sleeves) {  // the bare upper arm (skin: setSkin), a wider sleeve over its top half
+            arm->sleeve = makeArmLine(screen, top);
+            lv_obj_set_style_line_width(arm->sleeve, _arm_w + 6, 0);
+        }
         if (_modern) {  // the paddles stay in one layer: the left behind the egg, the right in front
             arm->fore = makeArmLine(screen, sleeve);
             makeHand(screen, *arm);
@@ -200,6 +255,7 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     makePoly(screen, _shirt, top, _modern ? shade(top, 88) : shade(top, 55), _modern ? 2 : 4);
     markUpper(_shirt.obj);
     setShirt(_l.shirt.w);
+    if (!_robot && !_modern && look.outfit != Outfit::Dress) makeShirtDetails(screen);
 
     if (_modern) {
         // A collar band below the neck, following the top of the egg, and a drip.
@@ -269,6 +325,7 @@ void BodyView::create(lv_obj_t* screen, const body::BodyLayout& layout, const Bo
     lv_obj_set_style_shadow_spread(_heart, 2, 0);
     lv_obj_set_style_shadow_opa(_heart, LV_OPA_70, 0);
     markUpper(_heart);
+    lv_obj_set_hidden(_heart, !_heart_on);
 
     if (!_modern) {
         // The forearms and hands last: in front of the body.
@@ -453,6 +510,12 @@ void BodyView::setSkin(uint32_t rgb)
         lv_obj_set_style_bg_color(o, lv_color_hex(rgb), 0);
         lv_obj_set_style_border_color(o, lv_color_hex(edge), 0);
     }
+    for (Arm* arm : {&_left, &_right}) {  // short sleeves: the arms bare
+        if (!_short_sleeves) break;
+        for (lv_obj_t* o : {arm->line, arm->fore}) {
+            if (o) lv_obj_set_style_line_color(o, lv_color_hex(rgb), 0);
+        }
+    }
     for (Arm* arm : {&_left, &_right}) {  // the thumb and the palm in the skin colour, the palm's edge darker
         if (arm->hand_n < 3) continue;
         lv_obj_set_style_line_color(arm->hand[0], lv_color_hex(rgb), 0);
@@ -463,16 +526,118 @@ void BodyView::setSkin(uint32_t rgb)
 
 void BodyView::setHidden(bool hidden)
 {
-    for (lv_obj_t* o : {_neck, _shirt.obj, _hips.obj, _collar.obj, _heart}) {
+    for (lv_obj_t* o : {_neck, _shirt.obj, _hips.obj, _collar.obj}) {
         if (o) lv_obj_set_hidden(o, hidden);  // the modern robot has no hips, the others no collar
     }
+    _hidden = hidden;
+    if (_heart) lv_obj_set_hidden(_heart, hidden || !_heart_on);
+    for (int i = 0; i < _detail_count; ++i) lv_obj_set_hidden(_details[i], hidden);
     for (Arm* arm : {&_left, &_right}) {
-        for (lv_obj_t* o : {arm->line, arm->fore, arm->hand[0], arm->hand[1], arm->hand[2]}) {
+        for (lv_obj_t* o : {arm->line, arm->sleeve, arm->fore, arm->hand[0], arm->hand[1], arm->hand[2]}) {
             if (o) lv_obj_set_hidden(o, hidden);
         }
     }
     for (int i = 0; i < _part_count; ++i) {
         lv_obj_set_hidden(_parts[i], hidden);
+    }
+}
+
+void BodyView::setHeartShown(bool shown)
+{
+    _heart_on = shown;
+    if (_heart) lv_obj_set_hidden(_heart, _hidden || !shown);
+}
+
+// The shirt's details over the torso, by the look's shirt (2026-12-14). Sized by the neck, centred on it;
+// all move with the upper body when it dips. Static: drawn once, not on every breath.
+void BodyView::makeShirtDetails(lv_obj_t* screen)
+{
+    const Shirt shirt = _look.shirt;
+    if (shirt == Shirt::Plain) return;
+    const uint32_t top = _look.top, dc = detailColor(top);
+    const float nw = static_cast<float>(_l.neck.w);
+    const float cx = _l.neck.x + nw / 2.0f, y0 = static_cast<float>(_l.shirt.y);
+    auto keep = [&](lv_obj_t* o) {
+        markUpper(o);
+        if (_detail_count < static_cast<int>(sizeof(_details) / sizeof(_details[0]))) _details[_detail_count++] = o;
+    };
+    // A polygon from screen points: the object spans them, with room for the outline.
+    auto poly = [&](auto& p, std::initializer_list<lv_point_precise_t> pts, uint32_t fill, uint32_t edge) {
+        constexpr int32_t pad = 2;
+        float x0 = 1e9f, y0p = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (const auto& q : pts) {
+            x0 = std::min(x0, q.x); y0p = std::min(y0p, q.y);
+            x1 = std::max(x1, q.x); y1 = std::max(y1, q.y);
+        }
+        p.n = 0;
+        for (const auto& q : pts) p.pts[p.n++] = {q.x - x0 + pad, q.y - y0p + pad};
+        p.open = 0;
+        makePoly(screen, p, fill, edge, 2);
+        lv_obj_set_pos(p.obj, static_cast<int32_t>(x0) - pad, static_cast<int32_t>(y0p) - pad);
+        lv_obj_set_size(p.obj, static_cast<int32_t>(x1 - x0) + 2 * pad + 1, static_cast<int32_t>(y1 - y0p) + 2 * pad + 1);
+        keep(p.obj);
+    };
+    const float belt_y = static_cast<float>(_l.belt.y);
+
+    if (shirt == Shirt::LongSleeve || shirt == Shirt::ShortSleeve || shirt == Shirt::Tie) {
+        // A button placket down the middle (under the tie, hidden but for the bottom).
+        const float py0 = y0 + 0.55f * nw, py1 = belt_y - 2.0f;
+        if (shirt != Shirt::Tie) {
+            markUpper(part(screen, {static_cast<int32_t>(cx) - 1, static_cast<int32_t>(py0), 2,
+                                    static_cast<int32_t>(py1 - py0)}, dc, 0, 0, 0));
+            const int32_t bd = std::max<int32_t>(5, static_cast<int32_t>(nw / 7.0f));
+            constexpr int kButtons = 5;
+            const float by0 = y0 + 0.80f * nw, by1 = belt_y - bd - 6.0f;
+            for (int i = 0; i < kButtons && by1 > by0; ++i) {
+                const float by = by0 + (by1 - by0) * i / (kButtons - 1);
+                markUpper(part(screen, {static_cast<int32_t>(cx) - bd / 2, static_cast<int32_t>(by) - bd / 2, bd, bd},
+                               lighten(top, 30), LV_RADIUS_CIRCLE, dc, 1));
+            }
+        }
+        // The collar: two pointed wings from the neck's sides down towards the middle.
+        for (int i = 0; i < 2; ++i) {
+            const float sx = i == 0 ? -1.0f : 1.0f;
+            poly(_wing[i],
+                 {{cx + sx * 0.78f * nw, y0 - 2.0f}, {cx + sx * 0.02f * nw, y0 - 2.0f}, {cx + sx * 0.16f * nw, y0 + 0.62f * nw},
+                  {cx + sx * 0.64f * nw, y0 + 0.30f * nw}},
+                 top, shade(top, 55));
+        }
+        if (shirt == Shirt::Tie) {
+            const uint32_t tc = tieColor(top), te = shade(tc, 55);
+            const float yk = y0 + 0.30f * nw, len = std::max(nw, (belt_y - yk) * 0.80f);
+            poly(_tie,
+                 {{cx - 0.10f * nw, yk - 2.0f}, {cx + 0.10f * nw, yk - 2.0f}, {cx + 0.24f * nw, yk + 0.86f * len},
+                  {cx, yk + len}, {cx - 0.24f * nw, yk + 0.86f * len}},
+                 tc, te);
+            poly(_knot,
+                 {{cx - 0.17f * nw, y0 - 1.0f}, {cx + 0.17f * nw, y0 - 1.0f}, {cx + 0.10f * nw, yk + 1.0f},
+                  {cx - 0.10f * nw, yk + 1.0f}},
+                 tc, te);
+        }
+    } else if (shirt == Shirt::Turtleneck) {
+        // A rolled collar up the neck, with two folds.
+        const int32_t h = std::max<int32_t>(10, std::min<int32_t>(_l.neck.h * 6 / 10, _l.neck.w * 7 / 10));
+        const int32_t w = _l.neck.w + 12, x = static_cast<int32_t>(cx) - w / 2, y = _l.shirt.y - h + 6;
+        markUpper(part(screen, {x, y, w, h}, top, 8, shade(top, 55), 2));
+        for (int i = 1; i <= 2; ++i) {
+            markUpper(part(screen, {x + 5, y + h * i / 3 - 1, w - 10, 2}, dc, 1, 0, 0));
+        }
+    } else if (shirt == Shirt::TShirt) {
+        // A round ribbed neckline: the lower part of a circle just wider than the neck.
+        const int32_t d = _l.neck.w + 16;
+        lv_obj_t* a     = lv_arc_create(screen);
+        lv_obj_remove_style_all(a);
+        lv_obj_set_size(a, d, d);
+        lv_obj_set_pos(a, static_cast<int32_t>(cx) - d / 2, _l.shirt.y - d * 18 / 100 - d / 2);
+        lv_arc_set_bg_angles(a, 25, 155);
+        lv_obj_set_style_arc_width(a, 5, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(a, lv_color_hex(dc), LV_PART_MAIN);
+        lv_obj_set_style_arc_opa(a, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_arc_rounded(a, true, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(a, 0, LV_PART_INDICATOR);
+        lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+        _neckline = a;
+        keep(a);
     }
 }
 
@@ -509,7 +674,13 @@ void BodyView::updateArm(Arm& arm, body::Point shoulder, float shoulder_deg, flo
     auto same = [](body::Point a, body::Point b) { return a.x == b.x && a.y == b.y; };
     const bool upper = !same(shoulder, arm.last_s) || !same(j.elbow, arm.last_e);
     const bool fore  = !same(j.elbow, arm.last_e) || !same(j.hand, arm.last_h);
-    if (upper) setSegment(arm.line, arm.pts, shoulder, j.elbow);
+    if (upper) {
+        setSegment(arm.line, arm.pts, shoulder, j.elbow);
+        if (arm.sleeve) {  // the short sleeve over the upper arm's top half
+            const body::Point mid = {shoulder.x + (j.elbow.x - shoulder.x) * 11 / 20, shoulder.y + (j.elbow.y - shoulder.y) * 11 / 20};
+            setSegment(arm.sleeve, arm.spts, shoulder, mid, _arm_w + 6);
+        }
+    }
     if (fore) setSegment(arm.fore, arm.fpts, j.elbow, j.hand);
     // The hand turns with the forearm. Redrawn only after a 4 degree turn or a 2 px move:
     // drawn on every frame of the idle sway, the shaped hands took the frame from ~10 to

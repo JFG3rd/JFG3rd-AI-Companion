@@ -82,6 +82,11 @@ button { border: 1px solid var(--grid); background: var(--btn); color: var(--btn
          padding: 7px 12px; font: inherit; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
+button[data-screenshot] { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+button[data-screenshot] .ico { flex: none; }
+.shot { margin: 10px 0 0; }
+.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--grid); border-radius: 8px; }
+.shot figcaption { display: flex; gap: 10px; align-items: baseline; margin-top: 8px; }
 .interlock { display: flex; gap: 8px; align-items: baseline; padding: 8px; margin-bottom: 10px;
              border: 1px dashed var(--accent); border-radius: 8px; }
 .pad { position: relative; width: 100%; max-width: 280px; aspect-ratio: 1; border: 1px solid var(--grid);

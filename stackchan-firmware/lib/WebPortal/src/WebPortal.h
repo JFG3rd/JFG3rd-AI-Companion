@@ -44,6 +44,8 @@ struct PortalCallbacks {
     std::function<int(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms, char* extra,
                       size_t extra_cap)>
         live_frame;
+    // The screen (the combined screenshot): RGB565 big-endian into dst; 200 with w and h, or 409/503/504.
+    std::function<int(uint8_t* dst, size_t cap, int* w, int* h)> screen_grab;
 };
 
 class WebPortal {

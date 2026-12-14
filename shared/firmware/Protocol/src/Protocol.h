@@ -198,10 +198,15 @@ constexpr int kNoseSizeMin = 50, kNoseSizeMax = 250;  // face_style nose_size, %
 // body_style: the body display's figure and clothes. Optional fields as above.
 enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot, Modern };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };
+// The shirt with pants or a skirt (2026-12-14; a dress and the robots have none): plain (the classic look),
+// a buttoned long-sleeve or short-sleeve shirt, a shirt with a tie in a colour that goes with it, a
+// turtleneck sweater, a short-sleeve T-shirt.
+enum class Shirt : uint8_t { Plain, LongSleeve, ShortSleeve, Tie, Turtleneck, TShirt };
 
 struct BodyStyleUpdate {
     bool has_figure = false;  Figure figure = Figure::Neutral;
     bool has_outfit = false;  Outfit outfit = Outfit::Pants;
+    bool has_shirt  = false;  Shirt shirt   = Shirt::Plain;
     bool has_top    = false;  uint32_t top    = 0;  // shirt / top of the dress
     bool has_bottom = false;  uint32_t bottom = 0;  // pants / skirt (a dress uses `top`)
     bool has_scale  = false;  uint8_t scale_pct = 95; // the figure's size around its neck, 70..110 %
@@ -211,6 +216,8 @@ struct BodyStyleUpdate {
     // The figure's proportions in % of the standard shape (2026-12-12): also the body's own
     // settings (the panel's sliders), kept through look resets. Order as kBodyShapeFields.
     bool has_shape[5] = {};   uint8_t shape[5] = {100, 100, 100, 100, 100};
+    // The beating heart on the chest shown or not (2026-12-14): the body's own setting, kept through reset.
+    bool has_heart  = false;  bool heart = true;
     bool reset      = false;
 };
 constexpr int kBodyShiftMaxMm = 40;
@@ -537,6 +544,7 @@ struct BodyStateReport {
     int8_t shift_mm        = -1;       // the body's landscape position (body_style shift), -1 leaves it out
     bool has_shape         = false;    // the figure's proportions (body_style torso_length ...), in %
     uint8_t shape[5]       = {100, 100, 100, 100, 100};
+    int8_t heart           = -1;       // the heart shown (1) or hidden (0, body_style heart), -1 leaves it out
     LinkDiagReport link;
 };
 

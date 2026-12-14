@@ -33,6 +33,17 @@
         "dress"
       ]
     },
+    "shirt": {
+      "enum": [
+        "plain",
+        "longsleeve",
+        "shortsleeve",
+        "tie",
+        "turtleneck",
+        "tshirt"
+      ],
+      "description": "the shirt with pants or a skirt (2026-12-14; a dress and the robots have none): plain (the classic look, default), a buttoned long-sleeve or short-sleeve shirt, a shirt with a tie in a colour that goes with the top, a turtleneck sweater, a short-sleeve T-shirt"
+    },
     "top": {
       "type": "string",
       "pattern": "^#[0-9A-Fa-f]{6}$",
@@ -87,6 +98,10 @@
       "minimum": 80,
       "maximum": 130,
       "description": "the hips' width in % of the standard figure, 80..130 (default 100; 2026-12-12). The torso's and the legs' lengths add (the feet may reach down behind a caption); only the status bar stops them, where the legs give way. The body's own setting, kept through reset"
+    },
+    "heart": {
+      "type": "boolean",
+      "description": "the beating heart on the chest shown (default) or hidden (2026-12-14); the body's own setting, kept through reset"
     }
   }
 }

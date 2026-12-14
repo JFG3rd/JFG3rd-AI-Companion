@@ -31,6 +31,11 @@ public:
     // Applied before the next frame, which is then drawn in full.
     void setStyle(const FaceStyle& st);
 
+    // The screen as it is now (the combined screenshot, 2026-12-13), RGB565 big-endian into `dst`; from
+    // any task but this one, which makes it between frames. 200 with w and h set; 409: the status screen
+    // is up (no picture of it); 503: no frame yet; 504: the task did not get to it within `timeout_ms`.
+    int grab(uint8_t* dst, size_t cap, int& w, int& h, uint32_t timeout_ms);
+
     // Frames drawn and the slowest one since the last call (then reset).
     uint32_t takeFrames() { return _frames.exchange(0); }
     uint32_t takeSlowestUs() { return _slowest_us.exchange(0); }
@@ -64,6 +69,14 @@ private:
     bool _have_pending       = false;
     FaceStyle _style;
     bool _style_pending      = false;
+    // A screenshot asked for: taken under _mutex, so the asker can give up without the buffer going away
+    // while it is being written.
+    SemaphoreHandle_t _grab_one  = nullptr;  // one screenshot at a time
+    SemaphoreHandle_t _grab_done = nullptr;
+    uint8_t* _grab_dst  = nullptr;
+    size_t _grab_cap    = 0;
+    int _grab_result    = 0, _grab_w = 0, _grab_h = 0;
+    bool _showing_status = true;  // the task's own: the status screen is up
     std::atomic<uint32_t> _frames{0};
     std::atomic<uint32_t> _slowest_us{0};
     std::atomic<uint32_t> _face_frames{0}, _face_us{0}, _push_us{0}, _push_px{0};

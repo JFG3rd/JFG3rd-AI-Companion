@@ -572,6 +572,7 @@ bool parseFaceStyle(const char* json, size_t len, FaceStyleUpdate& out)
 namespace {
 constexpr const char* kFigureNames[] = {"neutral", "masculine", "feminine", "robot", "modern"};
 constexpr const char* kOutfitNames[] = {"pants", "skirt", "dress"};
+constexpr const char* kShirtNames[]  = {"plain", "longsleeve", "shortsleeve", "tie", "turtleneck", "tshirt"};
 }  // namespace
 
 bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
@@ -599,6 +600,19 @@ bool parseBodyStyle(const char* json, size_t len, BodyStyleUpdate& out)
         out.has_outfit = true;
         out.outfit     = static_cast<Outfit>(idx);
         any            = true;
+    }
+    if (!obj["shirt"].isNull()) {
+        if (!nameIndex(obj["shirt"], kShirtNames, idx)) return false;
+        out.has_shirt = true;
+        out.shirt     = static_cast<Shirt>(idx);
+        any           = true;
+    }
+    JsonVariantConst ht = obj["heart"];
+    if (!ht.isNull()) {
+        if (!ht.is<bool>()) return false;
+        out.has_heart = true;
+        out.heart     = ht.as<bool>();
+        any           = true;
     }
     struct ColorField {
         const char* key;
@@ -1391,6 +1405,9 @@ size_t encodeBodyState(char* buf, size_t cap, const BodyStateReport& s, uint32_t
     }
     if (s.has_shape) {
         for (int i = 0; i < kBodyShapeCount; ++i) doc[kBodyShapeFields[i].name] = s.shape[i];
+    }
+    if (s.heart >= 0) {
+        doc["heart"] = s.heart != 0;
     }
     if (s.net != BodyNet::None) {
         doc["net"] = kNetNames[static_cast<size_t>(s.net)];

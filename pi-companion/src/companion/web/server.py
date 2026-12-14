@@ -221,6 +221,8 @@ class WebPanel:
             return _response(HTTPStatus.UNAUTHORIZED, b"log in first", "text/plain")
         if m := re.fullmatch(r"/archive-file/(\d+)/(\d+)", path):
             return self._archive_file(int(m.group(1)), int(m.group(2)))
+        if path == "/screenshot.png":
+            return await self._screenshot()
         return self._static("index.html" if path in PAGES else path.lstrip("/"))
 
     @staticmethod
@@ -241,6 +243,17 @@ class WebPanel:
         safe = re.sub(r"[^\w.\- ]", "_", name) or "file"
         extra = {"Content-Disposition": f'{how}; filename="{safe}"', "X-Content-Type-Options": "nosniff"}
         return _response(HTTPStatus.OK, data, kind, extra)
+
+    async def _screenshot(self) -> Response:
+        """Both screens, the head above the body's neck, as a download (behind the panel's password)."""
+        from companion.screenshot import capture
+
+        png, when = await capture(
+            getattr(self._runner, "head_camera", None), getattr(self._runner, "camera", None)
+        )
+        name = when.strftime("robot-screens-%Y%m%d-%H%M%S.png")
+        extra = {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+        return _response(HTTPStatus.OK, png, "image/png", extra)
 
     # ------------------------------------------------------------------ WebSocket
 
@@ -334,8 +347,16 @@ class WebPanel:
             return
         shown = redact_secret(line)  # the API key never reaches the log or the page's console
         if cmd.name == "help":  # the list without quit, which cannot run here
-            await _send(conn, {"type": "result", "id": req_id, "ok": True, "cmd": shown,
-                               "text": help_text(*cmd.args, panel=True)})
+            await _send(
+                conn,
+                {
+                    "type": "result",
+                    "id": req_id,
+                    "ok": True,
+                    "cmd": shown,
+                    "text": help_text(*cmd.args, panel=True),
+                },
+            )
             return
         log.info("panel: %s", shown)
         text = await self._runner.run(cmd)

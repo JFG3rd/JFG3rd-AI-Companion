@@ -190,17 +190,36 @@ bool FaceEngine::render(const face::FaceParams& p, float closure, bool force)
     _last_push_us = static_cast<uint32_t>(esp_timer_get_time() - tp);
     _last_push_px = kAreaW * kAreaH;
     if (force && _marks) {
-        drawMarks();  // outside the face area: stays until the next full repaint
+        drawMarks(*_display);  // outside the face area: stays until the next full repaint
     }
     _last_frame_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
     return true;
 }
 
+bool FaceEngine::snapshot(uint8_t* dst, size_t cap, int& w, int& h)
+{
+    if (!_ok || !_have_key || _display == nullptr) return false;
+    w = _display->width();
+    h = _display->height();
+    if (dst == nullptr || cap < static_cast<size_t>(w) * h * 2) return false;
+    M5Canvas shot;
+    shot.setColorDepth(16);
+    shot.setBuffer(dst, w, h, 16);  // the caller's buffer (not freed by the sprite): nothing allocated here
+    const bool plain = !_base_ok || (_style.shape == FaceShape::Full && _style.hair == HairStyle::None && !scaled());
+    if (plain) {
+        shot.fillScreen(_c_face);
+    } else {
+        _base.pushSprite(&shot, 0, 0);
+    }
+    _canvas.pushSprite(&shot, kAreaX, kAreaY);
+    if (_marks) drawMarks(shot);
+    return true;
+}
+
 // The marks in the strip right of the face area (which ends at x 276; marks from x 281, 30 px each),
 // so the face frames never draw over them.
-void FaceEngine::drawMarks()
+void FaceEngine::drawMarks(lgfx::LovyanGFX& d)
 {
-    lgfx::LovyanGFX& d = *_display;
     const uint16_t ink = 0xFFFF, red = 0xF800, back = 0x2104;  // white on dark grey: readable on every face
     constexpr int x = 284;
     int y = 6;

@@ -74,6 +74,10 @@ public:
     // ... of which sending it to the display (the CPU waits for the SPI transfer), and the pixels sent.
     uint32_t lastPushUs() const { return _last_push_us; }
     uint32_t lastPushPixels() const { return _last_push_px; }
+    // The whole screen as the last frame left it (2026-12-13, the combined screenshot): the base layer
+    // or the plain face colour, the face area, the marks; RGB565 big-endian into `dst` (w x h x 2 bytes).
+    // False if `dst` is too small or no frame was drawn yet. Only from the task that renders.
+    bool snapshot(uint8_t* dst, size_t cap, int& w, int& h);
 
 private:
     void drawEye(int cx, int cy, const face::EyeParams& e, float gx, float gy, float closure, bool inner_right);
@@ -82,7 +86,7 @@ private:
     void drawNaturalNose(int x, int y, float k);  // NoseShape::Natural, in the skin's own tones
     void drawBase();  // background, face shape and hair: only when the style changes
     void drawMouth(const face::FaceParams& p);
-    void drawMarks();  // the symbols, straight on the display
+    void drawMarks(lgfx::LovyanGFX& d);  // the symbols: on the display, or into a snapshot
     void pushFace();   // the face area to the display
     // Face-area coordinates scaled by the face size around the bottom centre
     // of the screen (screen x 160, y 240 = area x 116, y 236): the head sits on

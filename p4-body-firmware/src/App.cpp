@@ -15,6 +15,7 @@
 #include "log_ring.h"
 #include "bsp/esp32_p4_function_ev_board.h"
 #include "display_init.h"
+#include "esp_lcd_mipi_dsi.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -42,6 +43,7 @@ const char* const kCaps[] = {"display_1024x600", "touch_gt911", "keycaps_2", "ge
 static_assert(static_cast<int>(body::Mood::Angry) == static_cast<int>(proto::Emotion::Angry), "mood order");
 static_assert(static_cast<int>(Figure::Modern) == static_cast<int>(proto::Figure::Modern), "figures");
 static_assert(static_cast<int>(Outfit::Dress) == static_cast<int>(proto::Outfit::Dress), "outfits");
+static_assert(static_cast<int>(Shirt::TShirt) == static_cast<int>(proto::Shirt::TShirt), "shirts");
 static_assert(body::kMaxPromptButtons == static_cast<int>(proto::kCardMaxActions), "prompt buttons");
 static_assert(static_cast<int>(body::Region::None) == static_cast<int>(proto::TouchRegion::None), "region order");
 
@@ -206,7 +208,13 @@ void App::initSettings()
     // Saved before the figure scale existed: the same layout without scale_pct (it keeps 95 %).
     if (settings_mgr_load_blob("look", &look, sizeof(look)) ||
         settings_mgr_load_blob("look", &look, offsetof(BodyLook, scale_pct))) {
+        // Saved before the shirt existed, the shirt's byte was padding: anything unknown is the plain one.
+        if (static_cast<uint8_t>(look.shirt) > static_cast<uint8_t>(Shirt::TShirt)) look.shirt = Shirt::Plain;
         _look = look;
+    }
+    uint8_t heart = 1;
+    if (settings_mgr_load_blob("heart", &heart, sizeof(heart))) {
+        _heart_on = heart != 0;
     }
     uint32_t bg = 0;
     if (settings_mgr_load_blob("bg", &bg, sizeof(bg))) {
@@ -291,6 +299,7 @@ void App::buildUi()
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);  // swipes are gestures, not scrolls
 
+    _body_view.setHeartShown(_heart_on);  // before create: the heart is made hidden or not
     _body_view.create(screen, _layout, _look, _skin, _shape[proto::kHipWidth] / 100.0f);
     _card_view.create(screen);
     // A radar card: the live plot on the left (top in portrait), the card beside it.
@@ -381,7 +390,7 @@ void App::initNetwork()
     }
     const web_callbacks_t cb = {webStatus,     webGetSettings, webSettingsChanged, OTA_PASSWORD, webOtaProgress,
                                 webCameraTake, webCameraDone,  webLiveBegin,       webLiveEnd,   webLiveFrame,
-                                webCameraSize, webForgetPi};
+                                webCameraSize, webForgetPi,    webScreenGrab};
     web_server_auth_init(OTA_PASSWORD);
     {
         size_t cert_len = 0, key_len = 0;
@@ -726,6 +735,15 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             BodyLook look = u.reset ? BodyLook{} : _look;
             if (u.has_figure) look.figure = static_cast<Figure>(u.figure);
             if (u.has_outfit) look.outfit = static_cast<Outfit>(u.outfit);
+            if (u.has_shirt) look.shirt = static_cast<Shirt>(u.shirt);
+            if (u.has_heart && u.heart != _heart_on) {
+                // The heart on the chest shown or not: the body's own setting, kept through look resets.
+                _heart_on        = u.heart;
+                const uint8_t on = _heart_on ? 1 : 0;
+                settings_mgr_save_blob("heart", &on, sizeof(on));
+                // Applied with the rebuild below (_look_dirty).
+                ESP_LOGI(TAG, "heart %s", _heart_on ? "shown" : "hidden");
+            }
             if (u.has_top) look.top = u.top;
             if (u.has_bottom) look.bottom = u.bottom;
             if (u.has_scale) look.scale_pct = u.scale_pct;
@@ -746,8 +764,8 @@ void App::handleInbound(const proto::Inbound& in, size_t len, uint32_t now)
             _look       = look;
             _look_dirty = true;
             settings_mgr_save_blob("look", &_look, sizeof(_look));
-            ESP_LOGI(TAG, "look: figure %d outfit %d top #%06lx bottom #%06lx", static_cast<int>(look.figure),
-                     static_cast<int>(look.outfit), static_cast<unsigned long>(look.top),
+            ESP_LOGI(TAG, "look: figure %d outfit %d shirt %d top #%06lx bottom #%06lx", static_cast<int>(look.figure),
+                     static_cast<int>(look.outfit), static_cast<int>(look.shirt), static_cast<unsigned long>(look.top),
                      static_cast<unsigned long>(look.bottom));
             sendAck(in, true, nullptr, now);
             break;
@@ -1696,6 +1714,7 @@ void App::sendBodyState(uint32_t now)
     r.shift_mm   = static_cast<int8_t>(_shift_mm);
     r.has_shape  = true;
     std::copy(std::begin(_shape), std::end(_shape), r.shape);
+    r.heart = _heart_on ? 1 : 0;
     transmit(proto::encodeBodyState(_tx, sizeof(_tx), r, ++_seq, now));
 }
 
@@ -1916,6 +1935,30 @@ int App::webCameraTake(int aim_s, const uint8_t** jpeg, size_t* len)
 }
 
 void App::webCameraDone() { instance()._camera.done(); }
+
+// httpd task: the panel's frame buffer (the DPI panel keeps one, in PSRAM, in its own orientation),
+// copied while LVGL is locked so no flush is half written into it.
+int App::webScreenGrab(uint8_t* dst, size_t cap, int* w, int* h, int* rot, int* head_x)
+{
+    App& app = instance();
+    constexpr int kW = 1024, kH = 600;  // the panel's own size; portrait is LVGL's software rotation
+    esp_lcd_panel_handle_t panel = display_hw_get_panel();
+    void* fb                     = nullptr;
+    if (!app._display_ok || !panel || cap < static_cast<size_t>(kW) * kH * 2 ||
+        esp_lcd_dpi_panel_get_frame_buffer(panel, 1, &fb) != ESP_OK || !fb) {
+        return 503;
+    }
+    if (!lvgl_port_lock(1000)) return 504;
+    std::memcpy(dst, fb, static_cast<size_t>(kW) * kH * 2);
+    lvgl_port_unlock();
+    *w   = kW;
+    *h   = kH;
+    *rot = (app._rotation / 90) & 3;
+    // The neck's middle, in the upright picture: the real head sits above it (the Pi places the head's
+    // screen there in the combined screenshot).
+    *head_x = std::max<int>(1, app._layout.neck.x + app._layout.neck.w / 2);
+    return 200;
+}
 void App::webForgetPi() { instance()._forget_pi.store(true); }
 
 int App::webLiveBegin()

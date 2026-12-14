@@ -52,6 +52,12 @@ typedef struct {
     int (*camera_size)(int w, int h);
     /* POST /api/pair/forget: forget the Pi (its CA, this body's certificate) and pair again. May be NULL. */
     void (*forget_pi)(void);
+    /* GET /api/screen.raw (2026-12-13, the Pi's combined screenshot; camera key): the display as it is,
+     * RGB565 little-endian into dst (cap bytes); *rot: quarter turns clockwise to show it upright. 200, or
+     * 503 (no display), 504 (the display was busy). May be NULL. */
+    /* The screen's pixels (RGB565 LE), its size, the quarter turns to show it upright, and the x in the upright
+     * picture where the head sits above its top edge (the neck's middle; 0 = none). */
+    int (*screen_grab)(uint8_t *dst, size_t cap, int *w, int *h, int *rot, int *head_x);
 } web_callbacks_t;
 
 enum { WEB_OTA_RECEIVING = 0, WEB_OTA_DONE = 1, WEB_OTA_FAILED = 2 };

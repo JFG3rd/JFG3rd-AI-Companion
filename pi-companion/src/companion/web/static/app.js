@@ -337,6 +337,12 @@ function showState(s) {
     shift.dataset.saved = String(shownShift);
     $("bodyShiftOut").textContent = shownShift;
   }
+  const heart = $("bodyHeart"), shownHeart = b.detail ? b.detail.heart : null;  // the heartbeat (2026-12-14)
+  heart.disabled = !s.connected.body || typeof shownHeart !== "boolean";
+  if (typeof shownHeart === "boolean" && heart.dataset.saved !== String(shownHeart)) {
+    heart.checked = shownHeart;
+    heart.dataset.saved = String(shownHeart);
+  }
   document.querySelectorAll("input[data-body-shape]").forEach((el) => {  // the proportions (2026-12-12)
     const shown = b.detail ? b.detail[el.dataset.bodyShape] : null;
     el.disabled = !s.connected.body || shown == null;
@@ -1730,70 +1736,114 @@ const FACE_PRESETS = {
 
 // Face + body together. Named by the look, never by a nationality.
 const LOOKS = [
-  { label: "Classic robot", voice: { en: ["john", 0, -10, 95], de: ["thorsten", 0, -10, 95] }, reset: true, face: {},
+  { group: "Robots", label: "Classic robot", voice: { en: ["john", 0, -10, 95], de: ["thorsten", 0, -10, 95] }, reset: true, face: {},
     body: { figure: "robot", top: "#B0BEC5", bottom: "#546E7A" } },
-  { label: "White robot (modern)", voice: { en: ["kristin", 0, 12, 105], de: ["kerstin", 0, 10, 105] }, reset: true,
+  { group: "Robots", label: "White robot (modern)", voice: { en: ["kristin", 0, 12, 105], de: ["kerstin", 0, 10, 105] }, reset: true,
     // Between Eilik and "Robots": a white helmet with a teal stripe and ear bolts, a black visor in
     // which the cyan eyes and mouth glow, navy brows on the shell.
     face: { shape: "helmet", nose: "none", color: "#05080B", background: "#000000", eyes: "#4FE3F0",
             pupils: "#4FE3F0", features: "#22346B", lips: "#4FE3F0", shell: "#F2F4F5", accent: "#5FD3CC",
             brows: "on" },
     body: { figure: "modern", top: "#F4F6F7", bottom: "#6FD6CF" } },
-  { reset: true, label: "Light skin, blonde, pink dress", voice: { en: ["amy", 0, 0, 100], de: ["kerstin", 0, 0, 100] },
+  { group: "Women", reset: true, label: "Light skin, blonde, pink dress", voice: { en: ["amy", 0, 0, 100], de: ["kerstin", 0, 0, 100] },
     face: { shape: "oval", hair: "long", nose: "dot", color: "#F5D5BE", background: "#1B2433",
             "hair-color": "#E0B860", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#6A4A3A",
             lashes: "on", lips: "#D0506A" },
     body: { figure: "feminine", outfit: "dress", top: "#E05A8A" } },
-  { reset: true, label: "Medium skin, black hair, scrubs", voice: { en: ["lessac", 0, 0, 100], de: ["ramona", 0, 0, 100] },
+  { group: "Women", reset: true, label: "Medium skin, black hair, scrubs", voice: { en: ["lessac", 0, 0, 100], de: ["ramona", 0, 0, 100] },
     face: { shape: "oval", hair: "bangs", nose: "natural", color: "#D9A67A", background: "#16263A",
             "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#4A2E22",
             lashes: "on", lips: "#B8485A" },
-    body: { figure: "feminine", outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
-  { reset: true, label: "Tan skin, brown buns, skirt", voice: { en: ["kristin", 0, 0, 100], de: ["kerstin", 0, 5, 100] },
+    body: { figure: "feminine", outfit: "pants", shirt: "tshirt", top: "#1FA59A", bottom: "#1FA59A" } },
+  { group: "Women", reset: true, label: "Tan skin, brown buns, white blouse, skirt", voice: { en: ["kristin", 0, 0, 100], de: ["kerstin", 0, 5, 100] },
     face: { shape: "round", hair: "bun", nose: "dot", color: "#B97A55", background: "#2A1C2E",
             "hair-color": "#3A2418", eyes: "#FFFFFF", pupils: "#2A1810", features: "#3E2418",
             lashes: "on", lips: "#A83E50" },
-    body: { figure: "feminine", outfit: "skirt", top: "#FFFFFF", bottom: "#2F6BD8" } },
-  { reset: true, label: "Deep skin, long black hair, yellow dress", voice: { en: ["ljspeech", 0, -3, 100], de: ["ramona", 0, -3, 100] },
+    body: { figure: "feminine", outfit: "skirt", shirt: "shortsleeve", top: "#FFFFFF", bottom: "#2F6BD8" } },
+  { group: "Women", reset: true, label: "Deep skin, long black hair, yellow dress", voice: { en: ["ljspeech", 0, -3, 100], de: ["ramona", 0, -3, 100] },
     face: { shape: "oval", hair: "long", nose: "natural", color: "#7A4A30", background: "#1E1A2E",
             "hair-color": "#140E0C", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#2A1810",
             lashes: "on", lips: "#8E2E42" },
     body: { figure: "feminine", outfit: "dress", top: "#F2B632" } },
-  { reset: true, label: "Light skin, auburn bangs, purple top", voice: { en: ["alba", 0, 0, 100], de: ["eva_k", 0, 0, 100] },
+  { group: "Women", reset: true, label: "Light skin, auburn bangs, purple turtleneck", voice: { en: ["alba", 0, 0, 100], de: ["eva_k", 0, 0, 100] },
     face: { shape: "oval", hair: "bangs", nose: "dot", color: "#F2C9A0", background: "#1B2433",
             "hair-color": "#8A3A1E", eyes: "#FFFFFF", pupils: "#2E5A3A", features: "#5A3A28",
             lashes: "on", lips: "#C8506A" },
-    body: { figure: "feminine", outfit: "skirt", top: "#7B4FCF", bottom: "#283593" } },
-  { reset: true, label: "Brown skin, short hair, green dress", voice: { en: ["cori", 0, 0, 100], de: ["ramona", 0, 4, 100] },
+    body: { figure: "feminine", outfit: "skirt", shirt: "turtleneck", top: "#7B4FCF", bottom: "#283593" } },
+  { group: "Women", reset: true, label: "Brown skin, short hair, green dress", voice: { en: ["cori", 0, 0, 100], de: ["ramona", 0, 4, 100] },
     face: { shape: "round", hair: "short", nose: "triangle", color: "#A0694A", background: "#1A2A24",
             "hair-color": "#1E1410", eyes: "#FFFFFF", pupils: "#1E1410", features: "#3A2418",
             lashes: "on", lips: "#9E3A4A" },
     body: { figure: "feminine", outfit: "dress", top: "#2E9E5E" } },
   // Men: the masculine figure, no lashes or lips, men's voices.
-  { reset: true, label: "Light skin, short brown hair, blue shirt", voice: { en: ["ryan", 0, 0, 100], de: ["thorsten", 0, 0, 100] },
+  { group: "Men", reset: true, label: "Light skin, short brown hair, blue shirt", voice: { en: ["ryan", 0, 0, 100], de: ["thorsten", 0, 0, 100] },
     face: { shape: "square", hair: "short", nose: "natural", color: "#F0C8A8", background: "#1B2433",
             "hair-color": "#5A3825", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#5A3A28" },
-    body: { figure: "masculine", outfit: "pants", top: "#2F6BD8", bottom: "#2B2F3A" } },
-  { reset: true, label: "Medium skin, black spiky hair, scrubs", voice: { en: ["joe", 0, 0, 100], de: ["karlsson", 0, 0, 100] },
+    body: { figure: "masculine", outfit: "pants", shirt: "longsleeve", top: "#2F6BD8", bottom: "#2B2F3A" } },
+  { group: "Men", reset: true, label: "Medium skin, black spiky hair, scrubs", voice: { en: ["joe", 0, 0, 100], de: ["karlsson", 0, 0, 100] },
     face: { shape: "full", hair: "spiky", nose: "triangle", color: "#D9A67A", background: "#16263A",
             "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#3A2418" },
-    body: { figure: "masculine", outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
-  { reset: true, label: "Deep skin, short black hair, grey suit", voice: { en: ["norman", 0, 0, 100], de: ["pavoque", 0, 0, 100] },
+    body: { figure: "masculine", outfit: "pants", shirt: "tshirt", top: "#1FA59A", bottom: "#1FA59A" } },
+  { group: "Men", reset: true, label: "Deep skin, short black hair, grey suit and tie", voice: { en: ["norman", 0, 0, 100], de: ["pavoque", 0, 0, 100] },
     face: { shape: "square", hair: "short", nose: "round", color: "#6E4028", background: "#1E1A2E",
             "hair-color": "#120C0A", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#24140C" },
-    body: { figure: "masculine", outfit: "pants", top: "#6B7280", bottom: "#374151" } },
-  { reset: true, label: "Tan skin, bald, orange shirt (British)", voice: { en: ["alan", 0, 0, 100], de: ["thorsten", 0, -6, 100] },
+    body: { figure: "masculine", outfit: "pants", shirt: "tie", top: "#6B7280", bottom: "#374151" } },
+  { group: "Men", reset: true, label: "Tan skin, bald, orange short-sleeve shirt (British)", voice: { en: ["alan", 0, 0, 100], de: ["thorsten", 0, -6, 100] },
     face: { shape: "round", hair: "none", nose: "triangle", color: "#B97A55", background: "#2A1C2E",
             eyes: "#FFFFFF", pupils: "#2A1810", features: "#3E2418" },
-    body: { figure: "masculine", outfit: "pants", top: "#E07B2E", bottom: "#3A3A3A" } },
-  { reset: true, label: "Light skin, red bangs, green shirt (Northern English)",
+    body: { figure: "masculine", outfit: "pants", shirt: "shortsleeve", top: "#E07B2E", bottom: "#3A3A3A" } },
+  { group: "Men", reset: true, label: "Light skin, red bangs, green T-shirt (Northern English)",
     voice: { en: ["northern_english_male", 0, 0, 100], de: ["karlsson", 0, 4, 100] },
     face: { shape: "full", hair: "bangs", nose: "dot", color: "#F5D5BE", background: "#1A2A24",
             "hair-color": "#A0461E", eyes: "#FFFFFF", pupils: "#2E5A3A", features: "#6A3A22" },
-    body: { figure: "masculine", outfit: "pants", top: "#2E9E5E", bottom: "#283593" } },
-  { label: "Nurse scrubs (any figure)",
+    body: { figure: "masculine", outfit: "pants", shirt: "tshirt", top: "#2E9E5E", bottom: "#283593" } },
+  // More tops (2026-12-14): shirts with collars and buttons, a tie, turtlenecks, T-shirts.
+  { group: "Women", reset: true, label: "Medium skin, black bun, black turtleneck",
+    voice: { en: ["lessac", 0, 0, 100], de: ["eva_k", 0, 0, 100] },
+    face: { shape: "oval", hair: "bun", nose: "natural", color: "#D9A67A", background: "#1B2433",
+            "hair-color": "#1A1414", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#4A2E22",
+            lashes: "on", lips: "#A8404E" },
+    body: { figure: "feminine", outfit: "pants", shirt: "turtleneck", top: "#23232B", bottom: "#3A3F4C" } },
+  { group: "Women", reset: true, label: "Light skin, long brown hair, light blue blouse",
+    voice: { en: ["amy", 0, 0, 100], de: ["kerstin", 0, 0, 100] },
+    face: { shape: "oval", hair: "long", nose: "dot", color: "#F2C9A0", background: "#16263A",
+            "hair-color": "#5A3825", eyes: "#FFFFFF", pupils: "#3A6A4A", features: "#5A3A28",
+            lashes: "on", lips: "#C8506A" },
+    body: { figure: "feminine", outfit: "skirt", shirt: "longsleeve", top: "#9EC9F0", bottom: "#2B2F3A" } },
+  { group: "Women", reset: true, label: "Deep skin, short black hair, red T-shirt",
+    voice: { en: ["cori", 0, 0, 100], de: ["ramona", 0, 0, 100] },
+    face: { shape: "round", hair: "short", nose: "natural", color: "#7A4A30", background: "#1E1A2E",
+            "hair-color": "#140E0C", eyes: "#FFFFFF", pupils: "#1A0E08", features: "#2A1810",
+            lashes: "on", lips: "#8E2E42" },
+    body: { figure: "feminine", outfit: "pants", shirt: "tshirt", top: "#D32F2F", bottom: "#2F4A7A" } },
+  { group: "Men", reset: true, label: "Light skin, short blonde hair, white shirt and tie",
+    voice: { en: ["ryan", 0, 0, 100], de: ["thorsten", 0, 0, 100] },
+    face: { shape: "square", hair: "short", nose: "natural", color: "#F5D5BE", background: "#1B2433",
+            "hair-color": "#D8B060", eyes: "#FFFFFF", pupils: "#3A5A90", features: "#6A4A3A" },
+    body: { figure: "masculine", outfit: "pants", shirt: "tie", top: "#F4F4F2", bottom: "#1F2A44" } },
+  { group: "Men", reset: true, label: "Brown skin, black hair, cream turtleneck",
+    voice: { en: ["joe", 0, 0, 100], de: ["karlsson", 0, 0, 100] },
+    face: { shape: "full", hair: "short", nose: "round", color: "#A0694A", background: "#2A1C2E",
+            "hair-color": "#1E1410", eyes: "#FFFFFF", pupils: "#1E1410", features: "#3A2418" },
+    body: { figure: "masculine", outfit: "pants", shirt: "turtleneck", top: "#EFE6D2", bottom: "#4A3A2E" } },
+  { group: "Men", reset: true, label: "Medium skin, spiky hair, navy T-shirt",
+    voice: { en: ["norman", 0, 0, 100], de: ["pavoque", 0, 0, 100] },
+    face: { shape: "full", hair: "spiky", nose: "triangle", color: "#D9A67A", background: "#16263A",
+            "hair-color": "#3A2418", eyes: "#FFFFFF", pupils: "#2A1A12", features: "#3A2418" },
+    body: { figure: "masculine", outfit: "pants", shirt: "tshirt", top: "#1F3A68", bottom: "#4A5568" } },
+  // Clothes only: the face, the figure and the voice stay.
+  { group: "Clothes only", label: "Nurse scrubs",
     face: {},
-    body: { outfit: "pants", top: "#1FA59A", bottom: "#1FA59A" } },
+    body: { outfit: "pants", shirt: "tshirt", top: "#1FA59A", bottom: "#1FA59A" } },
+  { group: "Clothes only", label: "Office: light blue shirt and tie",
+    face: {},
+    body: { outfit: "pants", shirt: "tie", top: "#A9CCEB", bottom: "#2B2F3A" } },
+  { group: "Clothes only", label: "Casual: white T-shirt and jeans",
+    face: {},
+    body: { outfit: "pants", shirt: "tshirt", top: "#F4F4F2", bottom: "#2F4A7A" } },
+  { group: "Clothes only", label: "Cosy: green turtleneck",
+    face: {},
+    body: { outfit: "pants", shirt: "turtleneck", top: "#2E7D4F", bottom: "#3A3A3A" } },
 ];
 
 function applyLook(look) {
@@ -1826,22 +1876,109 @@ function applyLook(look) {
   }
 }
 
+function lookInfo(look) {
+  const what = look.reset ? "the face, the figure and the clothes" : "the clothes (face and figure stay)";
+  return look.voice ? `${what}, and the voice: ${look.voice.en[0]} (English), ${look.voice.de[0]} (German)`
+    : `${what}; the voice stays`;
+}
+
 function setupLooks() {
-  const box = $("lookButtons");
-  for (const look of LOOKS) {
-    const b = document.createElement("button");
-    b.textContent = look.label;
-    b.title = "The face, the figure and the clothes" + (look.voice
-      ? `, and the voice: ${look.voice.en[0]} (English), ${look.voice.de[0]} (German)` : "; the voice stays");
-    b.onclick = () => applyLook(look);
-    box.append(b);
-  }
+  // A dropdown, grouped (2026-12-14: buttons took too much room as the looks grew).
+  const sel = $("lookSelect");
+  const groups = new Map();
+  LOOKS.forEach((look, i) => {
+    const name = look.group || "Other";
+    if (!groups.has(name)) {
+      const g = document.createElement("optgroup");
+      g.label = name;
+      groups.set(name, g);
+      sel.append(g);
+    }
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = look.label;
+    o.title = lookInfo(look);
+    groups.get(name).append(o);
+  });
+  sel.onchange = () => {
+    const look = LOOKS[Number(sel.value)];
+    if (!look) return;
+    applyLook(look);
+    $("lookInfo").textContent = `${look.label}: ${lookInfo(look)}`;
+  };
   document.querySelectorAll("select[data-body-choice]").forEach((sel) => {
     sel.onchange = () => send(`body ${sel.dataset.bodyChoice} ${sel.value}`);
   });
   document.querySelectorAll("input[data-body-color]").forEach((input) => {
     input.onchange = () => send(`body ${input.dataset.bodyColor} ${input.value}`);
   });
+}
+
+// The screenshot buttons: both screens in one PNG. The Looks card's shows it on the card (Save as … keeps it);
+// the menu's quick button downloads it at once (and the card shows it too).
+function setupScreenshot() {
+  const buttons = [...document.querySelectorAll("button[data-screenshot]")];
+  const quickLabel = $("qScreenshot").querySelector("span");
+  let shot = null; // { blob, name, url }
+  let clear = null;
+  const state = (text) => {
+    $("screenshotState").textContent = text;
+    quickLabel.textContent = text ? text.replace(/ …$/, "…") : "Screenshot";
+  };
+  const download = (blob, name) => {
+    const url = URL.createObjectURL(blob);
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const take = async (andDownload) => {
+    buttons.forEach((b) => (b.disabled = true));
+    clearTimeout(clear);
+    state("taking …");
+    try {
+      const resp = await fetch("/screenshot.png", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const m = (resp.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
+      const blob = await resp.blob();
+      if (shot) URL.revokeObjectURL(shot.url);
+      shot = { blob, name: m ? m[1] : "robot-screens.png", url: URL.createObjectURL(blob) };
+      $("screenshotImg").src = shot.url;
+      $("screenshotTime").textContent = shot.name;
+      $("screenshotShot").hidden = false;
+      if (andDownload) download(blob, shot.name);
+      state(andDownload ? "downloaded" : "");
+    } catch (e) {
+      state(`failed: ${e.message}`);
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+      clear = setTimeout(() => state(""), 6000);
+    }
+  };
+  $("screenshotBtn").onclick = () => take(false);
+  $("qScreenshot").onclick = () => take(true);
+  $("screenshotSave").onclick = async () => {
+    if (!shot) return;
+    if (window.showSaveFilePicker) {
+      // A real "Save as" dialog where the browser has one (Chrome, Edge); elsewhere a download.
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: shot.name,
+          types: [{ description: "PNG picture", accept: { "image/png": [".png"] } }],
+        });
+        const file = await handle.createWritable();
+        await file.write(shot.blob);
+        await file.close();
+        state("saved");
+      } catch (e) {
+        if (e.name !== "AbortError") state(`not saved: ${e.message}`);
+      }
+      return;
+    }
+    download(shot.blob, shot.name);
+    state("downloaded");
+  };
 }
 
 function setupFace() {
@@ -1862,6 +1999,7 @@ function setupFace() {
   $("bodyScale").onchange = (e) => send(`body scale ${e.target.value}`);
   $("bodyShift").oninput = (e) => ($("bodyShiftOut").textContent = e.target.value);
   $("bodyShift").onchange = (e) => send(`body shift ${e.target.value}`);
+  $("bodyHeart").onchange = (e) => send(`body heart ${e.target.checked ? "on" : "off"}`);
   document.querySelectorAll("input[data-body-shape]").forEach((el) => {
     el.oninput = (e) => ($(`${el.id}Out`).textContent = e.target.value);
     el.onchange = (e) => send(`body ${el.dataset.bodyShape} ${e.target.value}`);
@@ -2055,6 +2193,7 @@ setupEmotions();
 setupHead();
 setupGeneric();
 setupFace();
+setupScreenshot();
 setupLooks();
 setupTracking();
 setupVoice();

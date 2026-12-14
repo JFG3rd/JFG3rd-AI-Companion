@@ -19,9 +19,14 @@
 #include "BodyModel.h"
 #include "lvgl.h"
 
-// Same order as proto::Figure / proto::Outfit (checked in App.cpp).
+// Same order as proto::Figure / proto::Outfit / proto::Shirt (checked in App.cpp).
 enum class Figure : uint8_t { Neutral, Masculine, Feminine, Robot, Modern };
 enum class Outfit : uint8_t { Pants, Skirt, Dress };
+// The shirt over pants or a skirt (2026-12-14): plain (the classic look), buttoned long or short sleeves
+// (a collar and a button placket), a shirt with a tie in a colour that goes with the top, a turtleneck
+// sweater (a rolled collar up the neck, long sleeves), a T-shirt (a round neckline, short sleeves). A dress
+// and the robots have none.
+enum class Shirt : uint8_t { Plain, LongSleeve, ShortSleeve, Tie, Turtleneck, TShirt };
 
 struct BodyLook {
     Figure figure   = Figure::Neutral;
@@ -29,6 +34,7 @@ struct BodyLook {
     uint32_t top    = 0x1E88E5;  // shirt, or the whole dress
     uint32_t bottom = 0x283593;  // pants or skirt
     uint8_t scale_pct = 95;      // the figure's size around its neck (70..110 %), to fit the real head
+    Shirt shirt     = Shirt::Plain;  // in the struct's padding: a look saved before it loads as it was
 };
 
 class BodyView {
@@ -39,6 +45,8 @@ public:
                 float hip_width = 1.0f);
     // Hide the whole figure (a full-screen card is shown).
     void setHidden(bool hidden);
+    // The beating heart shown or not (the panel's switch, 2026-12-14); kept through rebuilds.
+    void setHeartShown(bool shown);
     // Hands and neck in the face's skin colour (0xRRGGBB). A very dark colour
     // (the classic black face) keeps the light-grey robot hands: black hands
     // would vanish on the dark screen.
@@ -79,6 +87,8 @@ private:
     // two-finger gripper on the robot, a paddle end on the modern robot (lines, cheap to redraw).
     struct Arm {
         lv_obj_t* line = nullptr;  // the upper arm
+        lv_obj_t* sleeve = nullptr;  // a short sleeve over the (bare) upper arm
+        lv_point_precise_t spts[2];
         lv_obj_t* fore = nullptr;  // the forearm
         lv_obj_t* hand[3] = {};    // lines, back to front: the palm last (on top)
         lv_point_precise_t hpts[3][2];
@@ -103,7 +113,7 @@ private:
     {
         if (o && _upper_count < static_cast<int>(sizeof(_upper) / sizeof(_upper[0]))) _upper[_upper_count++] = o;
     }
-    lv_obj_t* _upper[24] = {};
+    lv_obj_t* _upper[40] = {};
     int _upper_count = 0;
     int32_t _dy = 0;           // the dip as drawn
     int32_t _arm_w = 0;        // the arm lines' width
@@ -116,6 +126,17 @@ private:
     bool _modern = false;        // the modern robot figure (egg on a base)
     float _heart_k = 1.0f;       // heart size (a small light on the modern robot)
     Poly _collar;                // the modern robot's collar band
+    // The shirt's details (2026-12-14): the collar's wings, the tie's knot and blade, the T-shirt's neckline.
+    PolyN<4> _wing[2];
+    PolyN<4> _knot;
+    PolyN<6> _tie;
+    lv_obj_t* _neckline = nullptr;
+    lv_obj_t* _details[8] = {};  // the polygons and the neckline above, hidden with the rest
+    int _detail_count = 0;
+    bool _short_sleeves = false;
+    bool _heart_on = true;
+    bool _hidden = false;
+    void makeShirtDetails(lv_obj_t* screen);
     Poly _shade;                 // the modern robot's shaded side (it is turned ~15 degrees)
     body::Point _sh_left, _sh_right;  // where the arms attach (the layout's, or on the egg)
     int32_t _arm_len = 0;
@@ -125,7 +146,7 @@ private:
     Poly _shirt;                 // breathes: the chest widens
     Poly _hips;                  // pants from the waist to the hips, or the skirt
     lv_obj_t* _heart = nullptr;
-    lv_obj_t* _parts[16] = {};   // legs, shoes, soles, belt/sash, buckle, robot panels: static, hidden with the rest
+    lv_obj_t* _parts[28] = {};   // legs, shoes, soles, belt/sash, buckle, robot panels: static, hidden with the rest
     int _part_count = 0;
     lv_obj_t* _legs[2] = {};     // skin-coloured under a skirt or dress
     Arm _left;

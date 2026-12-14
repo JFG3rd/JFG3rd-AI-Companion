@@ -446,6 +446,10 @@ body's NVS. `reset: true` returns to the default look first. Anything malformed 
   `modern` (a companion bot: a glossy egg in the `top` colour on a round base, a collar and paddle arms in
   the `bottom` colour as the accent, the heart as a small light; it doesn't breathe).
 - `outfit`: `pants`, `skirt` (legs in skin colour below the hem), `dress` (top and skirt in the `top` colour).
+- `shirt` (2026-12-14): the top worn with pants or a skirt: `plain` (default), `longsleeve` and `shortsleeve`
+  (buttoned, with a collar), `tie` (a long-sleeve shirt with a tie in a colour chosen to go with `top`),
+  `turtleneck` (a sweater with a rolled collar), `tshirt` (a round neckline, short sleeves). A dress and the
+  robots have none. Part of the look (a `reset` returns to `plain`).
 - `top`, `bottom`: colours `"#RRGGBB"` (shirt; pants or skirt).
 - `scale`: 70…110, the figure's size in % around its neck, which stays under the real head (default 95).
   Above 100 only the width grows (the legs must stay above the status bar).
@@ -459,7 +463,10 @@ body's NVS. `reset: true` returns to the default look first. Anything malformed 
   keep their width; `hip_width` multiplies the figure's own hips, never narrower than its waist. The body's own
   settings like `shift` (a `reset` keeps them), saved on the body and reported in `body_state` under the same names.
 
-Console: `body figure|outfit NAME`, `body top|bottom #RRGGBB`, `body look reset`. The control panel has
+- `heart` (2026-12-14): `true` (default) or `false`, the beating heart on the chest (the robots' light too)
+  shown or hidden. The body's own setting like `shift` (a `reset` keeps it), reported as `body_state.heart`.
+
+Console: `body figure|outfit|shirt NAME`, `body heart on|off`, `body top|bottom #RRGGBB`, `body look reset`. The control panel has
 selectors and combined face + body looks.
 
 ```json
@@ -584,6 +591,14 @@ over HTTP"). 32 lowercase hex digits. The Pi makes it once (`state/secrets.json`
 body and every head session (both get the same key, only over the TLS link); the device saves it (NVS) and reports
 only `camera_locked` in `/api/status`. Nobody logs it. The head's routes are `GET /api/camera.jpg` (640 × 480) and
 `GET /api/camera.mjpg` (320 × 240, about 2 frames a second); its cap `camera_gc0308`.
+
+The key also opens `GET /api/screen.raw` on both devices (2026-12-13, the panel's combined screenshot): the
+screen as it is, a 12-byte header then RGB565 pixels. Header: `JFGS`, width and height (u16 little-endian),
+the format (u8: 0 = RGB565 big-endian, the head; 1 = little-endian, the body), the quarter turns clockwise
+that show it upright (u8), the head's x (u16 little-endian: on the body, where the head sits above the top
+edge of the upright picture, the neck's middle; 0 = none, as from the head). The head composes its 320 × 240 from the face it last drew (409
+while its status screen is up); the body copies its 1024 × 600 frame buffer. 401 without the key, 404 on
+older firmware.
 
 ```json
 {"v":1,"type":"camera_key","seq":3,"t_ms":1200,"request_id":"pi-2","key":"0123456789abcdef0123456789abcdef"}

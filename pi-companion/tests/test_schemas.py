@@ -254,3 +254,23 @@ def test_nose_size_validates():
         assert cmd and cmd.args == ("nose_size", 180)
     cmd = parse_command("face nose natural")
     assert cmd and cmd.args == ("nose", "natural")
+
+
+def test_body_shirt_and_heart_validate():
+    """The shirt and the heartbeat switch (2026-12-14), in body_style; heart reported in body_state."""
+    from companion.cli import CommandError, parse_command
+    from companion.stackchan.protocol import BODY_CHOICES, body_style_fields
+
+    enc = Encoder()
+    for shirt in BODY_CHOICES["shirt"]:
+        validate(json.loads(enc.encode(MsgType.BODY_STYLE, **body_style_fields(shirt=shirt))))
+    validate(json.loads(enc.encode(MsgType.BODY_STYLE, **body_style_fields(heart=False))))
+    with pytest.raises(ValueError):
+        body_style_fields(shirt="vest")
+    with pytest.raises(ValueError):
+        body_style_fields(heart="off")
+    assert parse_command("body shirt tie").args == ("shirt", "tie")
+    assert parse_command("body heart off").args == ("heart", "off")
+    for bad in ("body shirt vest", "body heart maybe", "body heart"):
+        with pytest.raises(CommandError):
+            parse_command(bad)

@@ -428,6 +428,38 @@ esp_err_t hCameraJpg(httpd_req_t* req)
     return r;
 }
 
+// GET /api/screen.raw (2026-12-13): the screen for the Pi's combined screenshot, behind the camera key.
+// "JFGS", width, height (u16 LE), format 0 (RGB565 big-endian), rotation 0, 2 reserved; then the pixels.
+esp_err_t hScreen(httpd_req_t* req)
+{
+    if (!cameraKeyOk(req)) {
+        ESP_LOGW(TAG, "screen: refused (no or wrong X-Camera-Key)");
+        return plainReply(req, "401 Unauthorized", "the screen needs the camera key");
+    }
+    if (!callbacks.screen_grab) return plainReply(req, "404 Not Found", "no screenshots");
+    constexpr size_t kHeader = 12, kCap = 320 * 240 * 2;
+    auto* buf = static_cast<uint8_t*>(heap_caps_malloc(kHeader + kCap, MALLOC_CAP_SPIRAM));
+    if (!buf) return plainReply(req, "503 Service Unavailable", "no memory for the screen");
+    int w = 0, h = 0;
+    const int code = callbacks.screen_grab(buf + kHeader, kCap, &w, &h);
+    esp_err_t r;
+    if (code == 200) {
+        const uint8_t head[kHeader] = {'J', 'F', 'G', 'S', static_cast<uint8_t>(w), static_cast<uint8_t>(w >> 8),
+                                       static_cast<uint8_t>(h), static_cast<uint8_t>(h >> 8), 0, 0, 0, 0};
+        std::memcpy(buf, head, kHeader);
+        httpd_resp_set_type(req, "application/octet-stream");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        r = httpd_resp_send(req, reinterpret_cast<const char*>(buf), static_cast<ssize_t>(kHeader + w * h * 2));
+        ESP_LOGI(TAG, "screen: %dx%d sent", w, h);
+    } else if (code == 409) {
+        r = plainReply(req, "409 Conflict", "the status screen is up");
+    } else {
+        r = plainReply(req, "503 Service Unavailable", "no screen picture yet");
+    }
+    heap_caps_free(buf);
+    return r;
+}
+
 // The live view's senders (2026-12-10): kLiveWorkers tasks started once, each waiting for a request.
 // Before, each live view started a task that deleted itself at the end (vTaskDeleteWithCaps on its PSRAM
 // stack); that path panicked in the scheduler (12-07, 12-10 09:03) and hung the head (12-10 00:41), each time
@@ -514,7 +546,10 @@ esp_err_t hCameraLive(httpd_req_t* req)
     return ESP_OK;
 }
 
-bool siteOpenRoute(const char* uri) { return std::strncmp(uri, "/api/camera", 11) == 0; }
+bool siteOpenRoute(const char* uri)
+{
+    return std::strncmp(uri, "/api/camera", 11) == 0 || std::strcmp(uri, "/api/screen.raw") == 0;
+}
 
 esp_err_t hStatus(httpd_req_t* r) { return queued(r, sendStatus); }
 
@@ -574,6 +609,7 @@ const httpd_uri_t kRoutes[] = {
     {"/reboot", HTTP_POST, nullptr, reinterpret_cast<void*>(hReboot)},
     {"/api/camera.jpg", HTTP_GET, nullptr, reinterpret_cast<void*>(hCameraJpg)},
     {"/api/camera.mjpg", HTTP_GET, nullptr, reinterpret_cast<void*>(hCameraLive)},
+    {"/api/screen.raw", HTTP_GET, nullptr, reinterpret_cast<void*>(hScreen)},
 };
 constexpr size_t kRouteCount = sizeof(kRoutes) / sizeof(kRoutes[0]);
 

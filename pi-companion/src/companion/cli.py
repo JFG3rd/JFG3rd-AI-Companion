@@ -32,6 +32,8 @@ body status         body display details (screen, card, privacy, speaker, keys)
 body captions on|off  captions under the body: what the robot says and what it heard;
                     body captions style plain|comic (a dark strip, or a speech bubble)
 body figure NAME    neutral masculine feminine robot modern   body outfit NAME  pants skirt dress
+body shirt NAME     plain longsleeve shortsleeve tie turtleneck tshirt (with pants or a skirt)
+body heart on|off   show the beating heart on the body's chest (default on)
 body top|bottom #RRGGBB  outfit colours (a dress uses top); body look reset
 body scale PCT      the body figure's size around its neck, 70..110 % (default 95)
 body shift MM       landscape: the body this far left, under the real head, 0..40 mm (default 26)
@@ -235,6 +237,8 @@ _BODY_SUBCOMMANDS = (
     "rotate",
     "figure",
     "outfit",
+    "shirt",
+    "heart",
     "top",
     "bottom",
     "look",
@@ -834,7 +838,11 @@ def _parse_body(line: str, raw_args: list[str]) -> Command:
         if not text:
             raise CommandError("body show: expected some text")
         return Command("body", ("show", text))
-    if sub in ("figure", "outfit"):
+    if sub == "heart":
+        if len(raw_args) != 2 or raw_args[1].lower() not in ("on", "off"):
+            raise CommandError("body heart on|off")
+        return Command("body", ("heart", raw_args[1].lower()))
+    if sub in ("figure", "outfit", "shirt"):
         if len(raw_args) != 2 or raw_args[1].lower() not in BODY_CHOICES[sub]:
             raise CommandError(f"body {sub}: one of {' '.join(BODY_CHOICES[sub])}")
         return Command("body", (sub, raw_args[1].lower()))
@@ -1968,7 +1976,11 @@ class CommandRunner:
                 fields = body_style_fields(**{str(name): args[1]})
                 reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
                 return _ack_text(reply, f"body {str(name).replace('_', ' ')} {fields[str(name)]} %")
-            case "figure" | "outfit" | "top" | "bottom" | "scale":
+            case "heart":
+                fields = body_style_fields(heart=args[1] == "on")
+                reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
+                return _ack_text(reply, f"heartbeat {'shown' if fields['heart'] else 'hidden'}")
+            case "figure" | "outfit" | "shirt" | "top" | "bottom" | "scale":
                 fields = body_style_fields(**{str(args[0]): args[1]})
                 reply = await server.request(MsgType.BODY_STYLE, to=Role.BODY, **fields)
                 text = _ack_text(reply, "body look saved")

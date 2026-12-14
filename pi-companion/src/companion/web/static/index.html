@@ -48,6 +48,9 @@
         <button id="qWhat" title="The body camera takes a picture of what you hold up; Claude says what it sees" disabled>📷 What is this?</button>
         <button id="qScan" title="The body camera reads a document you hold up: the text on the Workspace page, a short summary spoken" disabled>📷 Scan</button>
       </div>
+      <div class="quick-row">
+        <button id="qScreenshot" data-screenshot title="Capture the head&#x27;s and the body&#x27;s screens at the same moment, the head above the body&#x27;s neck as on the robot, and download it (PNG)"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="7" y="9" width="10" height="7.5" rx="1.5"/><circle cx="12" cy="12.75" r="2"/></svg><span>Screenshot</span></button>
+      </div>
     </div>
     <div class="theme" id="themeSwitch" role="group" aria-label="Colours">
       <button data-theme-set="auto" title="Follow this computer or phone">Auto</button>
@@ -305,10 +308,21 @@
       the head's face.</p>
   </section>
   <section class="card" id="looks">
-    <h2>Looks <small>face and body together, one click</small></h2>
-    <div class="buttons" id="lookButtons"></div>
+    <h2>Looks <small>face and body together, one choice</small></h2>
+    <label>Look <select title="Choose a look: it is applied at once (the face, the body&#x27;s figure and clothes, and the voice)" id="lookSelect">
+      <option value="" disabled selected>Choose a look …</option></select></label>
+    <p class="hint"><span id="lookInfo"></span></p>
     <p class="hint">Each look sets the head's face, the body's figure and clothes, and its voice in English and
-      German (hover over a look to see which). Fine-tune below; the Voice card changes the voice.</p>
+      German; the <em>Clothes only</em> looks change just the clothes. Fine-tune below; the Voice card changes the voice.</p>
+    <div class="buttons">
+      <button title="Capture the head&#x27;s and the body&#x27;s screens at the same moment, the head above the body&#x27;s neck as on the robot, and show it below" id="screenshotBtn" data-screenshot><svg class="ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><rect x="7" y="9" width="10" height="7.5" rx="1.5"/><circle cx="12" cy="12.75" r="2"/></svg><span>Screenshot of both screens</span></button>
+      <small id="screenshotState"></small>
+    </div>
+    <figure class="shot" id="screenshotShot" hidden>
+      <img id="screenshotImg" alt="The head&#x27;s and the body&#x27;s screens">
+      <figcaption><button id="screenshotSave" title="Save this screenshot as a PNG file (choose where, where the browser lets you)">Save as …</button>
+        <small id="screenshotTime"></small></figcaption>
+    </figure>
   </section>
 
   <section class="card" id="face">
@@ -386,6 +400,11 @@
         <option value="masculine">Masculine</option><option value="robot">Robot</option><option value="modern">Modern robot</option></select></label>
       <label>Outfit <select title="The clothes: pants, skirt or dress" data-body-choice="outfit">
         <option value="pants">Pants</option><option value="skirt">Skirt</option><option value="dress">Dress</option></select></label>
+      <label>Shirt <select title="The top worn with pants or a skirt (a dress and the robots have none)" data-body-choice="shirt">
+        <option value="plain">Plain</option><option value="longsleeve">Buttoned, long sleeves</option>
+        <option value="shortsleeve">Buttoned, short sleeves</option><option value="tie">Shirt and tie</option>
+        <option value="turtleneck">Turtleneck sweater</option><option value="tshirt">T-shirt</option></select></label>
+      <label title="Show the beating heart on the body&#x27;s chest (the robots&#x27; light too)"><input type="checkbox" id="bodyHeart" checked disabled> Heartbeat</label>
       <label>Top <input title="The colour of the top (and of a dress)" type="color" data-body-color="top" value="#1e88e5"></label>
       <label>Bottom <input title="The colour of the pants or the skirt" type="color" data-body-color="bottom" value="#283593"></label>
     </div>

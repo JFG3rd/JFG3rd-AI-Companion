@@ -41,9 +41,6 @@ core 0's load is cut (the network task from 34 % to ≤ 7 %; the screen task fro
 5. **M11 slices 3–5:** the morning briefing and shopping/to-do lists; news headlines and public-transport
    departures; internet radio.
 6. **Before moving back to the hospital:** add its network (with the fixed address) on the head's Wi-Fi page.
-7. **A combined screenshot (user, 2026-12-12):** the head's and the body's screens captured at the same moment
-   and put side by side in one picture, downloadable from the Companion Control panel. Needed to judge looks
-   remotely (the body has no screenshot route since the SpectraLab one was removed).
 
 Daily-use watch items: head taps nobody made (none since all three zones are needed); the body's keycap
 flicker (try a 5 V ≥ 3 A supply, then the keycaps' 3V3); caption size and the bubble's tail.

@@ -259,12 +259,18 @@ robot talks its hands move along now and then. Waking up, it stretches.
 is normal.
 
 **Change its looks.** On the control page (*Robot*):
-- **Looks:** ready-made styles in one click, with different skin tones, hair and outfits, a classic metal robot,
-  and a white modern robot.
+- **Looks:** ready-made styles chosen from one dropdown, grouped into robots, women, men and *Clothes only*
+  (just the clothes; the face, figure and voice stay). They come with different skin tones, hair, outfits and
+  tops, a classic metal robot and a white modern robot. **Screenshot of both screens** (on the same card) shows one picture of the
+  head's and the body's screens on the card, with **Save as …** under it to keep it as a file. Both are taken
+  at the same moment and laid out as on the robot: the head above the body's neck, both at their real sizes.
+  It's handy for judging a look from afar.
 - **Face:** face shape, hairstyle, nose (*Natural* is shaded in the face's own skin tones) and its size (*Nose size*, 50–250 %), colours, eyelashes and
   lips, plus the face's width and height so it fits the body.
 - **Body display:** the figure (feminine, masculine, neutral, metal robot or white modern robot), outfit (pants,
-  skirt, dress) and colours, plus the body's size and position under the head. Each figure remembers its own size.
+  skirt, dress), the **Shirt** worn with pants or a skirt (plain, buttoned with long or short sleeves, shirt and
+  tie, turtleneck sweater, T-shirt; the tie's colour is picked to go with the shirt) and colours, a
+  **Heartbeat** switch to show or hide the beating heart on the chest, plus the body's size and position under the head. Each figure remembers its own size.
   Five sliders shape the figure: **torso length and width, leg length and width, and hip width** (100 % is the
   standard shape). They stay when you choose another look. Longer legs reach further down; a caption is simply shown over
   the legs and feet. Only the status bar stops them.
@@ -346,8 +352,8 @@ page shows the same code. Accept only if the two codes match.
 | **Logs** | What the robot has been doing, for troubleshooting |
 | **Console** | Type commands directly (for the technically minded; type `help`) |
 
-The side menu also has the quick switches: volume, **Mute**, **Privacy**, the cameras, **✋ Head still** and
-**👀 Follow people**. At the bottom, **Auto · Light · Dark** chooses the colours.
+The side menu also has the quick switches: volume, **Mute**, **Privacy**, the cameras, **✋ Head still**,
+**👀 Follow people** and **Screenshot** (downloads it at once; it also shows on the *Looks* card). At the bottom, **Auto · Light · Dark** chooses the colours.
 
 > 💡 **Hold the mouse over any button** to see what it does.
 

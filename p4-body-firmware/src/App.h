@@ -138,6 +138,7 @@ private:
     static int webCameraSize(int w, int h);
     static int webLiveFrame(uint8_t* dst, size_t cap, size_t* len, uint32_t* seq, uint32_t timeout_ms);
     static void webForgetPi();
+    static int webScreenGrab(uint8_t* dst, size_t cap, int* w, int* h, int* rot, int* head_x);
     void applyTrust();                 // the credentials to the links, the certificate to HTTPS
     void showPairing(uint32_t now);    // the pairing code under the figure
     void postInput(const InputEvent& ev);
@@ -242,7 +243,8 @@ private:
     int _pressed_button = -1;                  // prompt button shown as tapped until the next card
     uint32_t _skin   = BodyView::kRobotSkin;   // hands and neck (face_style "face")
     bool _skin_dirty = false;
-    BodyLook _look;                            // body_style: figure, outfit, colours
+    BodyLook _look;                            // body_style: figure, outfit, shirt, colours
+    bool _heart_on = true;                     // body_style heart: the heart on the chest shown (NVS "heart")
     bool _look_dirty = false;                  // rebuild the figure
     uint32_t _background = kDefaultBackground; // face_style "background": the screen behind the body
     bool _background_dirty = false;

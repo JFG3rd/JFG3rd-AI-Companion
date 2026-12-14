@@ -872,6 +872,38 @@ static esp_err_t camera_get(httpd_req_t *req)
     return r;
 }
 
+/* GET /api/screen.raw: the screen for the Pi's combined screenshot (2026-12-13), behind the camera key.
+ * "JFGS", width, height (u16 LE), format 1 (RGB565 little-endian), rotation, 2 reserved; the pixels. */
+#define SCREEN_HEADER 12
+#define SCREEN_CAP    (1024 * 600 * 2)
+static esp_err_t screen_get(httpd_req_t *req)
+{
+    if (!camera_key_ok(req)) {
+        ESP_LOGW(TAG, "screen: refused (no or wrong X-Camera-Key)");
+        return ota_reply(req, "401 Unauthorized", "the screen needs the camera key");
+    }
+    if (!s_cb.screen_grab) return ota_reply(req, "404 Not Found", "no screenshots");
+    uint8_t *buf = heap_caps_malloc(SCREEN_HEADER + SCREEN_CAP, MALLOC_CAP_SPIRAM);
+    if (!buf) return ota_reply(req, "503 Service Unavailable", "no memory for the screen");
+    int w = 0, h = 0, rot = 0, head_x = 0;
+    const int code = s_cb.screen_grab(buf + SCREEN_HEADER, SCREEN_CAP, &w, &h, &rot, &head_x);
+    esp_err_t r;
+    if (code == 200 && w > 0 && h > 0 && (size_t)w * h * 2 <= SCREEN_CAP) {
+        const uint8_t head[SCREEN_HEADER] = {'J', 'F', 'G', 'S', (uint8_t)w, (uint8_t)(w >> 8), (uint8_t)h,
+                                             (uint8_t)(h >> 8), 1, (uint8_t)(rot & 3), (uint8_t)head_x,
+                                             (uint8_t)(head_x >> 8)};
+        memcpy(buf, head, SCREEN_HEADER);
+        httpd_resp_set_type(req, "application/octet-stream");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        r = httpd_resp_send(req, (const char *)buf, (ssize_t)(SCREEN_HEADER + (size_t)w * h * 2));
+        ESP_LOGI(TAG, "screen: %dx%d sent", w, h);
+    } else {
+        r = ota_reply(req, "503 Service Unavailable", "the screen could not be read");
+    }
+    heap_caps_free(buf);
+    return r;
+}
+
 /* GET /api/camera/size?set=1920x1080: the photo resolution. */
 static esp_err_t camera_size_get(httpd_req_t *req)
 {
@@ -961,7 +993,8 @@ static bool site_ap_mode(void)
 /* Their own check: the camera key (the Pi), the OTA password (tools/body_ota.sh). */
 static bool site_open_route(const char *uri)
 {
-    return strncmp(uri, "/api/camera", 11) == 0 || strcmp(uri, "/api/ota") == 0;
+    return strncmp(uri, "/api/camera", 11) == 0 || strcmp(uri, "/api/ota") == 0 ||
+           strcmp(uri, "/api/screen.raw") == 0;
 }
 
 static bool same_secret(const char *a, const char *b);
@@ -1043,6 +1076,7 @@ static const httpd_uri_t s_routes[] = {
     { .uri = "/api/camera.jpg",  .method = HTTP_GET,  .user_ctx = camera_get },
     { .uri = "/api/camera.mjpg", .method = HTTP_GET,  .user_ctx = live_get },
     { .uri = "/api/camera/size", .method = HTTP_GET,  .user_ctx = camera_size_get },
+    { .uri = "/api/screen.raw",  .method = HTTP_GET,  .user_ctx = screen_get },
     /* MUST stay last — see catch_all_get(). */
     { .uri = "/*",               .method = HTTP_GET,  .user_ctx = catch_all_get },
 };

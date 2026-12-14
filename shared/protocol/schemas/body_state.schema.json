@@ -181,6 +181,10 @@
       "minimum": 20,
       "maximum": 100,
       "description": "the speaker maximum: the codec's volume at volume 100 (2026-12-07); the volume spans the 40 dB below it"
+    },
+    "heart": {
+      "type": "boolean",
+      "description": "the heart on the chest shown or hidden (body_style heart)"
     }
   }
 }

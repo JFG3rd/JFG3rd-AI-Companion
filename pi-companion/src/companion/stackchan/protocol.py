@@ -222,6 +222,9 @@ FACE_SWITCHES = ("brows", "lashes")
 BODY_CHOICES = {
     "figure": ("neutral", "masculine", "feminine", "robot", "modern"),
     "outfit": ("pants", "skirt", "dress"),
+    # The top with pants or a skirt (2026-12-14): plain, buttoned long/short sleeves, shirt and tie,
+    # turtleneck, T-shirt. A dress and the robots have none.
+    "shirt": ("plain", "longsleeve", "shortsleeve", "tie", "turtleneck", "tshirt"),
 }
 BODY_COLORS = ("top", "bottom")
 NOSE_SIZE = (50, 250)  # face_style nose_size, % of the standard nose (2026-12-12)
@@ -307,6 +310,10 @@ def body_style_fields(reset: bool = False, **changes: Any) -> dict[str, Any]:
             if not lo <= pct <= hi:
                 raise ValueError(f"{key} must be {lo}..{hi} (%)")
             fields[key] = pct
+        elif key == "heart":  # the heart on the chest shown or not (the body's own setting, 2026-12-14)
+            if not isinstance(value, bool):
+                raise ValueError("heart must be on or off")
+            fields[key] = value
         else:
             raise ValueError(f"unknown body style field {key!r}")
     if reset:

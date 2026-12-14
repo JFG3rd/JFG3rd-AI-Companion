@@ -290,6 +290,7 @@ void App::begin()
         }
     };
     pc.camera_done = [this]() { _camera.done(); };
+    pc.screen_grab = [this](uint8_t* dst, size_t cap, int* w, int* h) { return _screen.grab(dst, cap, *w, *h, 1500); };
     pc.live_begin  = [this]() {
         switch (_camera.liveBegin()) {
             case HeadCamera::Result::Ok: return 200;
